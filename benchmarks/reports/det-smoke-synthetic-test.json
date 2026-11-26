@@ -1,0 +1,139 @@
+{
+  "by_layout": {
+    "form": {
+      "f_score": 0.976258,
+      "false_negatives": 16,
+      "false_positives": 9,
+      "iou_threshold": 0.5,
+      "mean_matched_iou": 0.85035,
+      "precision": 0.982792,
+      "recall": 0.969811,
+      "small_text_gt": 267,
+      "small_text_recall": 0.966292,
+      "true_positives": 514
+    },
+    "invoice": {
+      "f_score": 0.983769,
+      "false_negatives": 11,
+      "false_positives": 12,
+      "iou_threshold": 0.5,
+      "mean_matched_iou": 0.854736,
+      "precision": 0.983075,
+      "recall": 0.984463,
+      "small_text_gt": 327,
+      "small_text_recall": 0.972477,
+      "true_positives": 697
+    },
+    "paragraphs": {
+      "f_score": 0.970983,
+      "false_negatives": 131,
+      "false_positives": 148,
+      "iou_threshold": 0.5,
+      "mean_matched_iou": 0.833591,
+      "precision": 0.969269,
+      "recall": 0.972703,
+      "small_text_gt": 2891,
+      "small_text_recall": 0.961259,
+      "true_positives": 4668
+    },
+    "receipt": {
+      "f_score": 0.983711,
+      "false_negatives": 18,
+      "false_positives": 23,
+      "iou_threshold": 0.5,
+      "mean_matched_iou": 0.839478,
+      "precision": 0.981761,
+      "recall": 0.985669,
+      "small_text_gt": 880,
+      "small_text_recall": 0.989773,
+      "true_positives": 1238
+    },
+    "table": {
+      "f_score": 0.981971,
+      "false_negatives": 21,
+      "false_positives": 22,
+      "iou_threshold": 0.5,
+      "mean_matched_iou": 0.843265,
+      "precision": 0.981559,
+      "recall": 0.982383,
+      "small_text_gt": 714,
+      "small_text_recall": 0.97619,
+      "true_positives": 1171
+    }
+  },
+  "created_at": "2026-11-25T12:44:46.242806+00:00",
+  "dataset": {
+    "id": "strata-synth-pages-smoke",
+    "license": "LicenseRef-StrataOCR-Synthetic",
+    "manifest_sha256": "a72db21d7c03447e67130681735c36aaa90a7ffb8d73b271c9d5a63648938915",
+    "origin": "synthetic",
+    "split_annotations_sha256": "5a12bd332a833eb4585db8c7ef4c432269b92d3438ef83df85ef98adece389f6",
+    "version": "0.1.0"
+  },
+  "evaluator_git_commit": "unknown",
+  "hardware": {
+    "cpu_count": 10,
+    "cuda_available": false,
+    "cuda_device_name": null,
+    "machine": "arm64",
+    "mps_available": true,
+    "mps_built": true,
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "reason": "auto: Apple MPS available",
+    "requested": "auto",
+    "selected": "mps",
+    "total_memory_gb": 25.77
+  },
+  "limitations": [
+    "Synthetic pages only; real-document detection quality is unmeasured."
+  ],
+  "methodology": {
+    "batch_size": 1,
+    "matching": "one-to-one greedy, convex polygon IoU >= 0.5",
+    "max_side": 1280,
+    "metric_definitions": "strataocr/evaluation/detection_metrics.py",
+    "preprocessing": "det-pre-v1",
+    "timing": "per-page wall clock of detect() incl. pre/postprocessing; first page excluded"
+  },
+  "metrics": {
+    "f_score": 0.975805,
+    "false_negatives": 197,
+    "false_positives": 214,
+    "iou_threshold": 0.5,
+    "mean_matched_iou": 0.838655,
+    "precision": 0.974829,
+    "recall": 0.976783,
+    "small_text_gt": 5079,
+    "small_text_recall": 0.969285,
+    "true_positives": 8288
+  },
+  "model": {
+    "architecture": "strata-det-seg",
+    "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+    "family": "strataocr-detection-seg",
+    "parameter_count": 3275289,
+    "smoke_test": true,
+    "version": "0.1.0+det-smoke-20261125-121651"
+  },
+  "performance": {
+    "page_latency_ms": {
+      "p50": 145.46,
+      "p95": 317.67,
+      "p99": 398.87
+    },
+    "pages_per_second": 5.773
+  },
+  "report_version": 1,
+  "runtime": {
+    "numpy": "2.5.5",
+    "opencv": "5.1.0",
+    "pillow": "13.0.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.11",
+    "strataocr": "0.1.0",
+    "torch": "2.15.0"
+  },
+  "samples": 60,
+  "split": "test",
+  "task": "detection"
+}

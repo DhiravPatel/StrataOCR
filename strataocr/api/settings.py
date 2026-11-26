@@ -1,0 +1,119 @@
+"""API server settings. No telemetry and no outbound network access are configured anywhere."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from strataocr.preprocessing.input import InputLimits
+
+ENV_PREFIX = "STRATAOCR_"
+
+
+def _env(name: str, default: str | None = None) -> str | None:
+    v = os.environ.get(ENV_PREFIX + name)
+    return v if v not in (None, "") else default
+
+
+def _env_int(name: str, default: int) -> int:
+    v = _env(name)
+    return int(v) if v is not None else default
+
+
+def _env_float(name: str, default: float) -> float:
+    v = _env(name)
+    return float(v) if v is not None else default
+
+
+@dataclass
+class Settings:
+    data_dir: Path
+    artifacts: Path
+    device: str = "cpu"
+    limits: InputLimits = field(default_factory=InputLimits)
+    preview_max_bytes: int = 10 * 1024 * 1024
+    preview_timeout_s: float = 60.0
+    preview_concurrency: int = 1
+    max_queue: int = 16
+    workers: int = 1
+    job_timeout_s: float = 300.0
+    rate_limit_per_minute: int = 120
+    cors_origins: tuple[str, ...] = ()
+    retention_days: int = 0  # 0 = keep until explicitly deleted
+    datasets_root: Path | None = None
+    shutdown_grace_s: float = 10.0
+    # Worker processes (ADR-0011): cooperative-cancel grace before SIGKILL, and the per-job RLIMIT_CPU
+    # budget in CPU seconds (None = auto: timeout x CPU count + 30 s; 0 = disabled; POSIX only).
+    cancel_grace_s: float = 2.0
+    worker_cpu_limit_s: float | None = None
+    # TEST-ONLY hook: "module:callable" building a fake pipeline inside the worker child. Deliberately not
+    # read from the environment or any request, so it cannot be enabled in a deployed server.
+    worker_pipeline_factory: str | None = None
+
+    def __post_init__(self) -> None:
+        self.data_dir = Path(self.data_dir)
+        self.artifacts = Path(self.artifacts)
+        if self.datasets_root is not None:
+            self.datasets_root = Path(self.datasets_root)
+        self.cors_origins = tuple(self.cors_origins)
+        if self.max_queue < 1:
+            raise ValueError("max_queue must be >= 1")
+        if self.workers < 1:
+            raise ValueError("workers must be >= 1")
+        if self.preview_concurrency < 1:
+            raise ValueError("preview_concurrency must be >= 1")
+        if self.cancel_grace_s < 0:
+            raise ValueError("cancel_grace_s must be >= 0")
+        if self.rate_limit_per_minute < 1:
+            raise ValueError("rate_limit_per_minute must be >= 1")
+        if "*" in self.cors_origins:
+            raise ValueError("wildcard CORS origin is not allowed; list explicit origins")
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "metadata.sqlite"
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    @property
+    def results_dir(self) -> Path:
+        return self.data_dir / "results"
+
+    @property
+    def preview_limits(self) -> InputLimits:
+        return replace(self.limits, max_bytes=min(self.preview_max_bytes, self.limits.max_bytes), max_pdf_pages=1)
+
+    @classmethod
+    def from_env(cls, *, artifacts: str | Path | None = None, data_dir: str | Path | None = None) -> Settings:
+        """Read ``STRATAOCR_*`` environment variables; explicit arguments win over the environment."""
+        base = InputLimits()
+        limits = InputLimits(
+            max_bytes=_env_int("MAX_UPLOAD_BYTES", base.max_bytes),
+            max_pixels=_env_int("MAX_PIXELS", base.max_pixels),
+            max_side=_env_int("MAX_SIDE", base.max_side),
+            min_side=base.min_side,
+            max_pdf_pages=_env_int("MAX_PDF_PAGES", base.max_pdf_pages),
+            pdf_dpi=_env_int("PDF_DPI", base.pdf_dpi),
+            pdf_timeout_s=_env_float("PDF_TIMEOUT_S", base.pdf_timeout_s),
+        )
+        cors = tuple(o.strip() for o in (_env("CORS_ORIGINS", "") or "").split(",") if o.strip())
+        ds = _env("DATASETS_ROOT", "datasets")
+        return cls(
+            data_dir=Path(data_dir or _env("DATA_DIR", "var")),
+            artifacts=Path(artifacts or _env("ARTIFACTS", "artifacts")),
+            device=_env("DEVICE", "auto") or "auto",
+            limits=limits,
+            preview_max_bytes=_env_int("PREVIEW_MAX_BYTES", 10 * 1024 * 1024),
+            preview_timeout_s=_env_float("PREVIEW_TIMEOUT_S", 60.0),
+            max_queue=_env_int("MAX_QUEUE", 16),
+            workers=_env_int("WORKERS", 1),
+            job_timeout_s=_env_float("JOB_TIMEOUT_S", 300.0),
+            cancel_grace_s=_env_float("CANCEL_GRACE_S", 2.0),
+            rate_limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", 120),
+            cors_origins=cors,
+            retention_days=_env_int("RETENTION_DAYS", 0),
+            datasets_root=Path(ds) if ds else None,
+        )

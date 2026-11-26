@@ -1,0 +1,173 @@
+{
+  "created_at": "2026-11-25T17:03:18.394933+00:00",
+  "dataset": {
+    "id": "strata-synth-layout-smoke",
+    "license": "LicenseRef-StrataOCR-Synthetic",
+    "manifest_sha256": "f385e9b0743265262159855375d5f61050e3d1b83cd53201f27e6844e23898cf",
+    "origin": "synthetic",
+    "split_annotations_sha256": "12818bf2a2930af8ad16e93d119837712aed84d5d0ae5a0e4a45243ac84eb912",
+    "version": "0.1.0"
+  },
+  "evaluator_git_commit": "unknown",
+  "limitations": [
+    "Synthetic template layouts only; no real annotated documents."
+  ],
+  "methodology": {
+    "batch_size": 1,
+    "matching": "class-aware one-to-one IoU>=0.5",
+    "preprocessing": "layout-pre-v1"
+  },
+  "metrics": {
+    "class_agnostic_f_score": 0.955148,
+    "f_score": 0.955148,
+    "iou_threshold": 0.5,
+    "macro_f_score": 0.962794,
+    "pages": 80,
+    "per_class": {
+      "caption": {
+        "f_score": 0.9875,
+        "false_negatives": 0,
+        "false_positives": 2,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.808365,
+        "precision": 0.975309,
+        "recall": 1.0,
+        "small_text_gt": 25,
+        "small_text_recall": 1.0,
+        "true_positives": 79
+      },
+      "figure": {
+        "f_score": 0.934911,
+        "false_negatives": 0,
+        "false_positives": 11,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.947883,
+        "precision": 0.877778,
+        "recall": 1.0,
+        "small_text_gt": 0,
+        "small_text_recall": null,
+        "true_positives": 79
+      },
+      "form_field": {
+        "f_score": 0.96136,
+        "false_negatives": 10,
+        "false_positives": 15,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.779221,
+        "precision": 0.953988,
+        "recall": 0.968847,
+        "small_text_gt": 101,
+        "small_text_recall": 0.950495,
+        "true_positives": 311
+      },
+      "header": {
+        "f_score": 1.0,
+        "false_negatives": 0,
+        "false_positives": 0,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.831314,
+        "precision": 1.0,
+        "recall": 1.0,
+        "small_text_gt": 9,
+        "small_text_recall": 1.0,
+        "true_positives": 24
+      },
+      "heading": {
+        "f_score": 1.0,
+        "false_negatives": 0,
+        "false_positives": 0,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.835576,
+        "precision": 1.0,
+        "recall": 1.0,
+        "small_text_gt": 3,
+        "small_text_recall": 1.0,
+        "true_positives": 72
+      },
+      "list": {
+        "f_score": 0.947368,
+        "false_negatives": 0,
+        "false_positives": 1,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.970799,
+        "precision": 0.9,
+        "recall": 1.0,
+        "small_text_gt": 0,
+        "small_text_recall": null,
+        "true_positives": 9
+      },
+      "page_number": {
+        "f_score": 0.965517,
+        "false_negatives": 1,
+        "false_positives": 1,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.751761,
+        "precision": 0.965517,
+        "recall": 0.965517,
+        "small_text_gt": 28,
+        "small_text_recall": 0.964286,
+        "true_positives": 28
+      },
+      "paragraph": {
+        "f_score": 0.918239,
+        "false_negatives": 30,
+        "false_positives": 9,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.869238,
+        "precision": 0.960526,
+        "recall": 0.879518,
+        "small_text_gt": 16,
+        "small_text_recall": 0.8125,
+        "true_positives": 219
+      },
+      "table": {
+        "f_score": 0.913043,
+        "false_negatives": 0,
+        "false_positives": 8,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.935569,
+        "precision": 0.84,
+        "recall": 1.0,
+        "small_text_gt": 0,
+        "small_text_recall": null,
+        "true_positives": 42
+      },
+      "title": {
+        "f_score": 1.0,
+        "false_negatives": 0,
+        "false_positives": 0,
+        "iou_threshold": 0.5,
+        "mean_matched_iou": 0.821393,
+        "precision": 1.0,
+        "recall": 1.0,
+        "small_text_gt": 0,
+        "small_text_recall": null,
+        "true_positives": 74
+      }
+    },
+    "precision": 0.952236,
+    "recall": 0.958078,
+    "seconds_per_page": 0.0317,
+    "small_text_recall": null
+  },
+  "model": {
+    "checkpoint_sha256": "28d7bdf416507a587b67c0935bf58c47bf0f2cf22686ef4a88f61c41ad865efc",
+    "family": "strataocr-layout-seg",
+    "parameter_count": 4216675,
+    "smoke_test": true,
+    "version": "0.1.0+layout-smoke-20261125-145502"
+  },
+  "report_version": 1,
+  "runtime": {
+    "numpy": "2.5.5",
+    "opencv": "5.1.0",
+    "pillow": "13.0.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.11",
+    "strataocr": "0.1.0",
+    "torch": "2.15.0"
+  },
+  "samples": 80,
+  "split": "test",
+  "task": "layout"
+}

@@ -1,0 +1,246 @@
+{
+  "created_at": "2026-11-25T12:40:31.192570+00:00",
+  "dataset": {
+    "id": "strata-synth-lines-en-smoke",
+    "license": "LicenseRef-StrataOCR-Synthetic",
+    "manifest_sha256": "9e4916d55c6c22b2625eeb2a80b77af1a4060769b59b0127dae8993c30004a94",
+    "origin": "synthetic",
+    "split_annotations_sha256": "f63d389d5c76566055f691dcc664fdb24beab3d6871cf39e1aa144282e545a80",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "member received To.",
+      "id": "test-0000003",
+      "ref": "member received TO.",
+      "score": 0.9947
+    },
+    {
+      "hyp": "est:",
+      "id": "test-0000036",
+      "ref": "west:",
+      "score": 0.9963
+    },
+    {
+      "hyp": "government hospital iorth Price",
+      "id": "test-0000048",
+      "ref": "government hospital North Price",
+      "score": 0.974
+    },
+    {
+      "hyp": "CNHARGES balance",
+      "id": "test-0000143",
+      "ref": "CHARGES balance",
+      "score": 0.9273
+    },
+    {
+      "hyp": "due Until hey",
+      "id": "test-0000165",
+      "ref": "due Until they",
+      "score": 0.989
+    },
+    {
+      "hyp": "IN V-54520 ticket cash",
+      "id": "test-0000205",
+      "ref": "INV-54520 ticket cash",
+      "score": 0.9708
+    },
+    {
+      "hyp": "illage 91 79088 33822total source",
+      "id": "test-0000261",
+      "ref": "village +91 79088 33822 total source",
+      "score": 0.9662
+    },
+    {
+      "hyp": "UNTIL50%",
+      "id": "test-0000317",
+      "ref": "UNTIL 50%",
+      "score": 0.8236
+    },
+    {
+      "hyp": "customerght water",
+      "id": "test-0000322",
+      "ref": "customer Light water",
+      "score": 0.9915
+    }
+  ],
+  "evaluator_git_commit": "unknown",
+  "hardware": {
+    "cpu_count": 10,
+    "cuda_available": false,
+    "cuda_device_name": null,
+    "machine": "arm64",
+    "mps_available": true,
+    "mps_built": true,
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "reason": "auto: Apple MPS available",
+    "requested": "auto",
+    "selected": "mps",
+    "total_memory_gb": 25.77
+  },
+  "limitations": [
+    "Synthetic data results do not predict accuracy on real scanned documents.",
+    "Scores are raw model posteriors, not calibrated probabilities."
+  ],
+  "methodology": {
+    "batch_size": 32,
+    "decoder": "greedy",
+    "exclusions": "none",
+    "metric_definitions": "docs/evaluation/recognition-metrics.md",
+    "normalization": "NFC; 'normalized' mode also collapses whitespace; case preserved",
+    "preprocessing": "rec-pre-v1",
+    "timing": "wall-clock per batch after one warm-up batch, includes preprocessing and decoding; accelerator synchronized per batch"
+  },
+  "metrics": {
+    "normalized": {
+      "by_language": {
+        "en": {
+          "cer": 0.001507,
+          "char_errors": 13,
+          "chars": 8626,
+          "exact_line_accuracy": 0.982,
+          "ger": 0.001507,
+          "grapheme_errors": 13,
+          "graphemes": 8626,
+          "samples": 500,
+          "wer": 0.011494,
+          "word_errors": 15,
+          "words": 1305
+        }
+      },
+      "by_script": {
+        "Common": {
+          "cer": 0.0,
+          "char_errors": 0,
+          "chars": 133,
+          "exact_line_accuracy": 1.0,
+          "ger": 0.0,
+          "grapheme_errors": 0,
+          "graphemes": 133,
+          "samples": 16,
+          "wer": 0.0,
+          "word_errors": 0,
+          "words": 19
+        },
+        "Latin": {
+          "cer": 0.001531,
+          "char_errors": 13,
+          "chars": 8493,
+          "exact_line_accuracy": 0.981405,
+          "ger": 0.001531,
+          "grapheme_errors": 13,
+          "graphemes": 8493,
+          "samples": 484,
+          "wer": 0.011664,
+          "word_errors": 15,
+          "words": 1286
+        }
+      },
+      "mode": "normalized",
+      "overall": {
+        "cer": 0.001507,
+        "char_errors": 13,
+        "chars": 8626,
+        "exact_line_accuracy": 0.982,
+        "ger": 0.001507,
+        "grapheme_errors": 13,
+        "graphemes": 8626,
+        "samples": 500,
+        "wer": 0.011494,
+        "word_errors": 15,
+        "words": 1305
+      }
+    },
+    "strict": {
+      "by_language": {
+        "en": {
+          "cer": 0.001507,
+          "char_errors": 13,
+          "chars": 8626,
+          "exact_line_accuracy": 0.982,
+          "ger": 0.001507,
+          "grapheme_errors": 13,
+          "graphemes": 8626,
+          "samples": 500,
+          "wer": 0.011494,
+          "word_errors": 15,
+          "words": 1305
+        }
+      },
+      "by_script": {
+        "Common": {
+          "cer": 0.0,
+          "char_errors": 0,
+          "chars": 133,
+          "exact_line_accuracy": 1.0,
+          "ger": 0.0,
+          "grapheme_errors": 0,
+          "graphemes": 133,
+          "samples": 16,
+          "wer": 0.0,
+          "word_errors": 0,
+          "words": 19
+        },
+        "Latin": {
+          "cer": 0.001531,
+          "char_errors": 13,
+          "chars": 8493,
+          "exact_line_accuracy": 0.981405,
+          "ger": 0.001531,
+          "grapheme_errors": 13,
+          "graphemes": 8493,
+          "samples": 484,
+          "wer": 0.011664,
+          "word_errors": 15,
+          "words": 1286
+        }
+      },
+      "mode": "strict",
+      "overall": {
+        "cer": 0.001507,
+        "char_errors": 13,
+        "chars": 8626,
+        "exact_line_accuracy": 0.982,
+        "ger": 0.001507,
+        "grapheme_errors": 13,
+        "graphemes": 8626,
+        "samples": 500,
+        "wer": 0.011494,
+        "word_errors": 15,
+        "words": 1305
+      }
+    }
+  },
+  "model": {
+    "architecture": "strata-rec-ctc",
+    "architecture_version": "0.1.0",
+    "checkpoint_sha256": "69599424d5c8ca5d1dde920a087150121c31e592d2bc616a5a6bb299ba09078e",
+    "family": "strataocr-recognition-ctc",
+    "parameter_count": 2324752,
+    "smoke_test": true,
+    "version": "0.1.0+rec-smoke-en-20261125-115428"
+  },
+  "performance": {
+    "batch_latency_ms": {
+      "mean": 895.049,
+      "p50": 815.605,
+      "p95": 1200.764,
+      "p99": 1248.287
+    },
+    "lines_per_second": 34.91,
+    "total_seconds": 14.321
+  },
+  "report_version": 1,
+  "runtime": {
+    "numpy": "2.5.5",
+    "opencv": "5.1.0",
+    "pillow": "13.0.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.11",
+    "strataocr": "0.1.0",
+    "torch": "2.15.0"
+  },
+  "samples": 500,
+  "split": "test",
+  "task": "recognition"
+}

@@ -1,0 +1,194 @@
+{
+  "created_at": "2026-11-25T14:43:50.278419+00:00",
+  "dataset": {
+    "id": "strata-synth-pages-smoke",
+    "origin": "synthetic",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "Subtotal Tax",
+      "page": "test-000002",
+      "ref": "Subtotal"
+    },
+    {
+      "hyp": "valid",
+      "page": "test-000002",
+      "ref": "Valid"
+    },
+    {
+      "hyp": "summary you",
+      "page": "test-000002",
+      "ref": "summary"
+    },
+    {
+      "hyp": "Total 84%",
+      "page": "test-000002",
+      "ref": "Total"
+    },
+    {
+      "hyp": "Noteshospital",
+      "page": "test-000002",
+      "ref": "hospital"
+    },
+    {
+      "hyp": "signature",
+      "page": "test-000002",
+      "ref": "Signature"
+    },
+    {
+      "hyp": "+91 97078",
+      "page": "test-000002",
+      "ref": "+91 97078 12728"
+    },
+    {
+      "hyp": "with",
+      "page": "test-000002",
+      "ref": "With"
+    },
+    {
+      "hyp": "+91 79261 66607628.67",
+      "page": "test-000002",
+      "ref": "+91 79261 66607"
+    },
+    {
+      "hyp": "Subtotal North",
+      "page": "test-000002",
+      "ref": "Subtotal"
+    },
+    {
+      "hyp": "with",
+      "page": "test-000002",
+      "ref": "With"
+    },
+    {
+      "hyp": "+91 99970",
+      "page": "test-000002",
+      "ref": "+91 99970 66241"
+    },
+    {
+      "hyp": "OF Issued",
+      "page": "test-000002",
+      "ref": "Issued"
+    },
+    {
+      "hyp": "Y౦౪",
+      "page": "test-000004",
+      "ref": "YOU"
+    },
+    {
+      "hyp": "HOSPITALuntil",
+      "page": "test-000004",
+      "ref": "HOSPITAL"
+    },
+    {
+      "hyp": "per",
+      "page": "test-000017",
+      "ref": "we:"
+    },
+    {
+      "hyp": "vald:",
+      "page": "test-000017",
+      "ref": "valid:"
+    },
+    {
+      "hyp": "doCment",
+      "page": "test-000017",
+      "ref": "document:"
+    },
+    {
+      "hyp": "duer",
+      "page": "test-000017",
+      "ref": "due:"
+    },
+    {
+      "hyp": "dscountt",
+      "page": "test-000017",
+      "ref": "discount:"
+    },
+    {
+      "hyp": "wald",
+      "page": "test-000017",
+      "ref": "valid"
+    },
+    {
+      "hyp": "banc",
+      "page": "test-000017",
+      "ref": "bank:"
+    },
+    {
+      "hyp": "morning",
+      "page": "test-000017",
+      "ref": "morning:"
+    },
+    {
+      "hyp": "ooen",
+      "page": "test-000017",
+      "ref": "open"
+    },
+    {
+      "hyp": "opene",
+      "page": "test-000017",
+      "ref": "open:"
+    },
+    {
+      "hyp": "offce",
+      "page": "test-000017",
+      "ref": "office"
+    },
+    {
+      "hyp": "ડeg:",
+      "page": "test-000017",
+      "ref": "seat:"
+    },
+    {
+      "hyp": "ther",
+      "page": "test-000017",
+      "ref": "the:"
+    },
+    {
+      "hyp": "CTTY",
+      "page": "test-000017",
+      "ref": "CITY"
+    },
+    {
+      "hyp": "Senvicer",
+      "page": "test-000017",
+      "ref": "Service:"
+    }
+  ],
+  "language_filter": [
+    "en"
+  ],
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.96883,
+    "detection_recall": 0.958193,
+    "e2e_cer": 0.110976,
+    "gt_words": 2368,
+    "matched_word_accuracy": 0.894667,
+    "pred_words": 2342,
+    "word_accuracy": 0.857264
+  },
+  "models": {
+    "detector": {
+      "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+      "family": "strataocr-detection-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "317b75a12c958223be20c6ed93e7f33c690c2b6eab735676c4f38aeceeaed951",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rec-smoke-v2-crops-20261125-135619"
+    }
+  },
+  "pages": 21,
+  "split": "test",
+  "task": "end_to_end"
+}

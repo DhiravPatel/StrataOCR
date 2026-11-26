@@ -1,0 +1,155 @@
+{
+  "created_at": "2026-11-25T15:25:08.000776+00:00",
+  "dataset": {
+    "id": "strata-synth-layout-smoke",
+    "license": "LicenseRef-StrataOCR-Synthetic",
+    "manifest_sha256": "f385e9b0743265262159855375d5f61050e3d1b83cd53201f27e6844e23898cf",
+    "origin": "synthetic",
+    "split_annotations_sha256": "12818bf2a2930af8ad16e93d119837712aed84d5d0ae5a0e4a45243ac84eb912",
+    "version": "0.1.0"
+  },
+  "evaluator_git_commit": "unknown",
+  "limitations": [
+    "Labels are synthetic template types; trivially separable compared with real documents."
+  ],
+  "methodology": {
+    "batch_size": 1,
+    "decision": "argmax of raw softmax",
+    "preprocessing": "doccls-pre-v1"
+  },
+  "metrics": {
+    "accuracy": 0.9875,
+    "classes": [
+      "article",
+      "invoice",
+      "receipt",
+      "form",
+      "table_document",
+      "letter",
+      "book"
+    ],
+    "confusion": [
+      [
+        28,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        9,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        9,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        12,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        5,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    ],
+    "pages": 80,
+    "per_class": {
+      "article": {
+        "precision": 1.0,
+        "recall": 0.9655,
+        "support": 29
+      },
+      "book": {
+        "precision": 0.8571,
+        "recall": 1.0,
+        "support": 6
+      },
+      "form": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "support": 9
+      },
+      "invoice": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "support": 10
+      },
+      "letter": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "support": 5
+      },
+      "receipt": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "support": 9
+      },
+      "table_document": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "support": 12
+      }
+    }
+  },
+  "model": {
+    "checkpoint_sha256": "dea09f430d91fac2b589bcada1dd3b9e93395d645f2056d59028e3dca7ca259a",
+    "family": "strataocr-doc-classifier",
+    "parameter_count": 785719,
+    "smoke_test": true,
+    "version": "0.1.0+doccls-smoke-20261125-151101"
+  },
+  "report_version": 1,
+  "runtime": {
+    "numpy": "2.5.5",
+    "opencv": "5.1.0",
+    "pillow": "13.0.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.11",
+    "strataocr": "0.1.0",
+    "torch": "2.15.0"
+  },
+  "samples": 80,
+  "split": "test",
+  "task": "classification"
+}

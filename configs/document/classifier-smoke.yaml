@@ -1,0 +1,19 @@
+# Laptop smoke training for StrataDocNet (document type from synthetic templates). Synthetic templates make this
+# task far easier than real documents; results say nothing about real-world classification accuracy.
+task: classification
+experiment: {name: doccls-smoke, seed: 42, output_dir: artifacts/experiments, smoke_test: true}
+model: {family: strataocr-doc-classifier, version: 0.1.0, input_side: 384}
+data:
+  train_manifest: datasets/synthetic/strata-synth-layout-smoke/manifest.yaml
+  validation_manifest: datasets/synthetic/strata-synth-layout-smoke/manifest.yaml
+  batch_size: 16
+  workers: 2
+  augment_probability: 0.5
+training:
+  epochs: 8
+  learning_rate: 0.001
+  warmup_steps: 50
+  log_interval_steps: 25
+  eval_interval_steps: 250
+  checkpoint_interval_steps: 250
+  device: auto

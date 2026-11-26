@@ -1,0 +1,10 @@
+.venv
+artifacts
+datasets/raw
+datasets/processed
+datasets/synthetic
+assets/fonts/*.ttf
+studio/node_modules
+**/__pycache__
+.git
+var

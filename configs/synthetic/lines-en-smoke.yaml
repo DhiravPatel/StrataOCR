@@ -1,0 +1,15 @@
+# Laptop smoke dataset: English printed lines. Proves the pipeline, not production accuracy.
+generator: lines
+seed: 1234
+dataset:
+  id: strata-synth-lines-en-smoke
+  name: StrataOCR synthetic English lines (smoke)
+  version: 0.1.0
+  description: Small synthetic printed English text-line dataset for smoke training.
+output_dir: datasets/synthetic/strata-synth-lines-en-smoke
+languages: {en: 1.0}
+splits: {train: 6000, validation: 500, test: 500}
+text: {min_words: 1, max_words: 4, mix_prob: 0.0}
+render: {font_size: [24, 40], bold_prob: 0.3}
+degradation: {probability: 0.5, max_ops: 2}
+workers: 8

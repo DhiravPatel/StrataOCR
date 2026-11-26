@@ -1,0 +1,194 @@
+{
+  "created_at": "2026-11-25T12:47:35.864015+00:00",
+  "dataset": {
+    "id": "strata-synth-pages-smoke",
+    "origin": "synthetic",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "Subtotal Tax",
+      "page": "test-000002",
+      "ref": "Subtotal"
+    },
+    {
+      "hyp": "summary you",
+      "page": "test-000002",
+      "ref": "summary"
+    },
+    {
+      "hyp": "Total 84%",
+      "page": "test-000002",
+      "ref": "Total"
+    },
+    {
+      "hyp": "Noteshospital",
+      "page": "test-000002",
+      "ref": "hospital"
+    },
+    {
+      "hyp": "bf",
+      "page": "test-000002",
+      "ref": "of"
+    },
+    {
+      "hyp": "+91 97078",
+      "page": "test-000002",
+      "ref": "+91 97078 12728"
+    },
+    {
+      "hyp": "+91 79261 66607 628.67",
+      "page": "test-000002",
+      "ref": "+91 79261 66607"
+    },
+    {
+      "hyp": "Subtotal North",
+      "page": "test-000002",
+      "ref": "Subtotal"
+    },
+    {
+      "hyp": "iight",
+      "page": "test-000002",
+      "ref": "light"
+    },
+    {
+      "hyp": "fom",
+      "page": "test-000002",
+      "ref": "form"
+    },
+    {
+      "hyp": "P0-62198",
+      "page": "test-000002",
+      "ref": "PO-62198"
+    },
+    {
+      "hyp": "+91 99970",
+      "page": "test-000002",
+      "ref": "+91 99970 66241"
+    },
+    {
+      "hyp": "OF Issued",
+      "page": "test-000002",
+      "ref": "Issued"
+    },
+    {
+      "hyp": "$8,431,193",
+      "page": "test-000004",
+      "ref": "$8,431,195"
+    },
+    {
+      "hyp": "03-Aor-2016",
+      "page": "test-000004",
+      "ref": "03-Apr-2016"
+    },
+    {
+      "hyp": "₹7,945,160",
+      "page": "test-000004",
+      "ref": "$7,945,160"
+    },
+    {
+      "hyp": "due",
+      "page": "test-000004",
+      "ref": "due:"
+    },
+    {
+      "hyp": "hey",
+      "page": "test-000004",
+      "ref": "they"
+    },
+    {
+      "hyp": "qovemnment",
+      "page": "test-000004",
+      "ref": "government"
+    },
+    {
+      "hyp": "On",
+      "page": "test-000004",
+      "ref": "on"
+    },
+    {
+      "hyp": "$699,053",
+      "page": "test-000004",
+      "ref": "$699,053:"
+    },
+    {
+      "hyp": "ight",
+      "page": "test-000004",
+      "ref": "light"
+    },
+    {
+      "hyp": "HOSPITALuntil",
+      "page": "test-000004",
+      "ref": "HOSPITAL"
+    },
+    {
+      "hyp": "ahiooing",
+      "page": "test-000004",
+      "ref": "shipping"
+    },
+    {
+      "hyp": "raiway",
+      "page": "test-000007",
+      "ref": "railway"
+    },
+    {
+      "hyp": "tota",
+      "page": "test-000007",
+      "ref": "total"
+    },
+    {
+      "hyp": "er",
+      "page": "test-000017",
+      "ref": "we:"
+    },
+    {
+      "hyp": "aftt",
+      "page": "test-000017",
+      "ref": "valid:"
+    },
+    {
+      "hyp": "chaper.",
+      "page": "test-000017",
+      "ref": "chapter:"
+    },
+    {
+      "hyp": "domumene",
+      "page": "test-000017",
+      "ref": "document:"
+    }
+  ],
+  "language_filter": [
+    "en"
+  ],
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.968817,
+    "detection_recall": 0.95777,
+    "e2e_cer": 0.130767,
+    "gt_words": 2368,
+    "matched_word_accuracy": 0.814815,
+    "pred_words": 2341,
+    "word_accuracy": 0.780405
+  },
+  "models": {
+    "detector": {
+      "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+      "family": "strataocr-detection-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "69599424d5c8ca5d1dde920a087150121c31e592d2bc616a5a6bb299ba09078e",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rec-smoke-en-20261125-115428"
+    }
+  },
+  "pages": 21,
+  "split": "test",
+  "task": "end_to_end"
+}

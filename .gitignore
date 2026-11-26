@@ -1,0 +1,26 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.DS_Store
+*.egg-info/
+build/
+dist/
+# Large binaries: never commit
+assets/fonts/*.ttf
+artifacts/
+datasets/raw/*
+datasets/processed/*
+datasets/synthetic/*
+!datasets/**/.gitkeep
+*.safetensors
+*.pt
+*.ckpt
+*.onnx
+var/
+studio/node_modules/
+studio/dist/
+.env

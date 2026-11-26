@@ -1,0 +1,80 @@
+"""Detection metrics: one-to-one greedy IoU matching, precision / recall / F-score.
+
+Protocol (docs/evaluation/detection-metrics.md): a prediction matches a ground-truth word if their
+convex-polygon IoU >= threshold (default 0.5); pairs are matched greedily by descending IoU, each GT and
+prediction at most once. Ground-truth regions marked ``ignore`` neither count as misses nor penalize
+predictions that match them. A "small" breakdown uses GT words with shorter side < 16 px.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from strataocr.detection.geometry import polygon_iou, rect_of
+
+SMALL_SIDE_PX = 16
+
+
+@dataclass
+class DetectionAccumulator:
+    iou_threshold: float = 0.5
+    tp: int = 0
+    fp: int = 0
+    fn: int = 0
+    small_tp: int = 0
+    small_gt: int = 0
+    ious: list[float] = field(default_factory=list)
+
+    def add(self, gts: list[np.ndarray], preds: list[np.ndarray], ignore: list[np.ndarray] | None = None) -> None:
+        pairs = []
+        for i, g in enumerate(gts):
+            gx0, gy0 = np.min(g, axis=0)
+            gx1, gy1 = np.max(g, axis=0)
+            for j, p in enumerate(preds):
+                px0, py0 = np.min(p, axis=0)
+                px1, py1 = np.max(p, axis=0)
+                if px0 > gx1 or px1 < gx0 or py0 > gy1 or py1 < gy0:
+                    continue
+                iou = polygon_iou(g, p)
+                if iou >= self.iou_threshold:
+                    pairs.append((iou, i, j))
+        pairs.sort(reverse=True)
+        used_g, used_p = set(), set()
+        for iou, i, j in pairs:
+            if i in used_g or j in used_p:
+                continue
+            used_g.add(i)
+            used_p.add(j)
+            self.ious.append(iou)
+        unmatched_preds = [j for j in range(len(preds)) if j not in used_p]
+        if ignore:
+            unmatched_preds = [
+                j for j in unmatched_preds if not any(polygon_iou(preds[j], ig) >= self.iou_threshold for ig in ignore)
+            ]
+        self.tp += len(used_g)
+        self.fn += len(gts) - len(used_g)
+        self.fp += len(unmatched_preds)
+        for i, g in enumerate(gts):
+            (_, _), (w, h), _ = rect_of(g)
+            if min(w, h) < SMALL_SIDE_PX:
+                self.small_gt += 1
+                self.small_tp += int(i in used_g)
+
+    def result(self) -> dict:
+        p = self.tp / (self.tp + self.fp) if self.tp + self.fp else 0.0
+        r = self.tp / (self.tp + self.fn) if self.tp + self.fn else 0.0
+        f = 2 * p * r / (p + r) if p + r else 0.0
+        return {
+            "iou_threshold": self.iou_threshold,
+            "precision": round(p, 6),
+            "recall": round(r, 6),
+            "f_score": round(f, 6),
+            "true_positives": self.tp,
+            "false_positives": self.fp,
+            "false_negatives": self.fn,
+            "mean_matched_iou": round(float(np.mean(self.ious)), 6) if self.ious else None,
+            "small_text_recall": round(self.small_tp / self.small_gt, 6) if self.small_gt else None,
+            "small_text_gt": self.small_gt,
+        }

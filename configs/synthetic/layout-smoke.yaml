@@ -1,0 +1,17 @@
+# Synthetic pages with block-level layout regions (10 classes) and reading order, for StrataLayoutNet.
+generator: pages
+seed: 31337
+dataset:
+  id: strata-synth-layout-smoke
+  name: StrataOCR synthetic layout pages (smoke)
+  version: 0.1.0
+  description: Synthetic documents with word boxes plus block regions (title, heading, paragraph, list, table, figure, caption, header, page_number, form_field) and reading order.
+output_dir: datasets/synthetic/strata-synth-layout-smoke
+languages: {en: 3.0, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.0, ta: 1.0, te: 1.0, kn: 1.0, ml: 1.0, pa: 1.0}
+mix_language: en
+mix_prob: 0.1
+layouts: {paragraphs: 3.0, invoice: 1.0, receipt: 1.0, form: 1.0, table: 1.0, letter: 1.0, book: 1.0}
+splits: {train: 1500, validation: 60, test: 80}
+figure_probability: 0.35
+emit_blocks: true
+workers: 8

@@ -1,0 +1,232 @@
+# StrataOCR REST API (v1) and Python SDK
+
+Status: implemented in `strataocr/api/` (FastAPI) and `strataocr/sdk/` (httpx). Tested by
+`tests/integration/test_api.py`, `tests/integration/test_sdk.py` and `tests/security/test_api_security.py`.
+Design decisions: ADR-0009 (SQLite + files), ADR-0010 (versioning, envelope), ADR-0011 (limits, workers).
+
+## Running
+
+```bash
+strataocr admin create-key --workspace default --role admin --name me --data-dir var   # prints the key ONCE
+strataocr --artifacts artifacts serve --host 127.0.0.1 --port 8765 --data-dir var
+```
+
+`serve` binds loopback by default and refuses a non-loopback address without `--allow-public`.
+There is no telemetry and no outbound network access. Interactive docs (Swagger/ReDoc) are disabled;
+the OpenAPI schema is at `GET /api/v1/openapi.json` (unauthenticated, contains no data).
+
+### Configuration (`STRATAOCR_*` environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `STRATAOCR_DATA_DIR` | `var` (CLI `--data-dir` wins) | uploads, results, `metadata.sqlite` |
+| `STRATAOCR_ARTIFACTS` | `artifacts` (CLI `--artifacts` wins) | model registry + experiment tracking |
+| `STRATAOCR_DEVICE` | `auto` | `auto`, `cpu`, `mps`, `cuda` |
+| `STRATAOCR_MAX_UPLOAD_BYTES` | 52428800 (50 MB) | document upload limit |
+| `STRATAOCR_MAX_PIXELS` / `STRATAOCR_MAX_SIDE` | 40,000,000 / 12,000 | decoded image limits |
+| `STRATAOCR_MAX_PDF_PAGES` / `STRATAOCR_PDF_DPI` | 50 / 200 | PDF limits |
+| `STRATAOCR_PREVIEW_MAX_BYTES` / `STRATAOCR_PREVIEW_TIMEOUT_S` | 10 MB / 60 | `/ocr/preview` limits |
+| `STRATAOCR_MAX_QUEUE` | 16 | bounded job queue; full queue => 503 `queue_full` |
+| `STRATAOCR_WORKERS` | 1 | OCR worker processes (one supervised child process each) |
+| `STRATAOCR_JOB_TIMEOUT_S` | 300 | per-job wall-clock limit; the worker child is killed => job `failed` / `timeout` |
+| `STRATAOCR_CANCEL_GRACE_S` | 2 | after a cancel request, seconds before an unresponsive worker child is killed |
+| `STRATAOCR_RATE_LIMIT_PER_MINUTE` | 120 | per API key token bucket => 429 `rate_limited` |
+| `STRATAOCR_CORS_ORIGINS` | empty (no CORS) | comma-separated explicit origins; `*` is refused |
+| `STRATAOCR_RETENTION_DAYS` | 0 (keep) | documents older than N days are deleted at startup |
+| `STRATAOCR_DATASETS_ROOT` | `datasets` | root scanned by `GET /datasets` |
+
+## Authentication and roles
+
+API keys look like `sk_strata_<43 url-safe chars>`. They are shown once at creation (CLI
+`strataocr admin create-key` or `POST /admin/keys`); only the SHA-256 hash and a 16-character prefix are
+stored. Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`. Revoked keys get 401.
+Repeated failed authentication from one client address is rate limited too.
+
+Health endpoints are unauthenticated; every other endpoint needs a key. Each key belongs to one
+workspace and every data query is scoped to that workspace. Resources of another workspace return
+**404** (not 403), so their existence is not revealed.
+
+| Permission | readonly | reviewer | operator | admin |
+|---|:-:|:-:|:-:|:-:|
+| read capabilities, models, documents, jobs, results | yes | yes | yes | yes |
+| export results | | yes | yes | yes |
+| upload/delete documents, create/cancel jobs, preview | | | yes | yes |
+| API keys, audit log, model provenance, experiments, datasets, system | | | | yes |
+
+## Envelope
+
+Every JSON response (except file exports):
+
+```json
+{"data": {...}, "meta": {"request_id": "…", "api_version": "v1"}, "error": null}
+{"data": null, "meta": {"request_id": "…", "api_version": "v1"}, "error": {"code": "not_found", "message": "document not found"}}
+```
+
+List endpoints add `meta.pagination` (`limit`, `offset`, `total`). The request id is taken from a client
+`X-Request-ID` header if it matches `^[A-Za-z0-9-]{1,64}$`, otherwise generated; it is echoed in the
+`X-Request-ID` response header and stored on jobs (it becomes `OCRResult.request_id`).
+
+Error messages never contain stack traces or server filesystem paths; `StrataError.details` is never
+returned. Unexpected errors return 500 `internal_error` / `internal server error` and are logged
+server-side with the request id.
+
+Responses carry `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`,
+`Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cache-Control: no-store`.
+
+### Error codes
+
+| HTTP | code | when |
+|---|---|---|
+| 400 | `input_rejected` | content is not a supported image/PDF (sniffed from bytes), empty file, malformed multipart |
+| 401 | `unauthorized` | missing, invalid or revoked key |
+| 403 | `forbidden` | role lacks permission |
+| 404 | `not_found` | unknown id, other workspace, deleted document, unknown route |
+| 405 | `method_not_allowed` | |
+| 409 | `conflict` | `Idempotency-Key` reused with a different body; cancelling a finished job |
+| 409 | `result_not_ready` | result/export requested before a job succeeded |
+| 413 | `limit_exceeded` | upload larger than the limit (enforced while the body streams) |
+| 422 | `validation_failed` | invalid parameters/body, unsupported export format |
+| 429 | `rate_limited` | per-key limit; `Retry-After` header set |
+| 503 | `model_unavailable` | no active detector/recognizer (readiness, preview) |
+| 503 | `queue_full` | job queue or preview slot full; retry later |
+| 503 | `not_ready` | workers not running (readiness) |
+| 504 | `timeout` | preview exceeded its time limit (the preview worker child is killed) |
+| 500 | `worker_crashed` | the preview worker child died (signal, abnormal exit); a fresh child is started |
+| 500 | `internal_error` | unexpected server error |
+
+Job-level failures are reported in the job's `error` field: `model_unavailable`, `input_rejected`,
+`limit_exceeded`, `timeout` (wall-clock or CPU limit), `cancelled`, `interrupted` (server restarted/shut
+down), `worker_crashed` (the worker child process died while processing the job), `internal_error`.
+
+## Endpoints (prefix `/api/v1`)
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/health/live` | none | process is up |
+| GET | `/health/ready` | none | 200 when active detector + recognizer resolve and workers run, else 503 |
+| GET | `/capabilities` | any key | export formats, input types, limits, languages (status `experimental: synthetic-only evaluation`), backend, features |
+| GET | `/system` | admin | CPU/RAM/disk free, compute backend, queue state |
+| GET | `/models` | any key | families with active version/status |
+| GET | `/models/{family}/versions` | any key | registered versions (no filesystem paths) |
+| GET | `/models/{family}/versions/{version}` | admin | provenance (absolute paths redacted) |
+| POST | `/documents` | operator | multipart field `file`; type sniffed from content; 201 |
+| GET | `/documents` | any key | `limit` (1-200), `offset`, `status` (`uploaded` or a job status of the latest job) |
+| GET | `/documents/{id}` | any key | metadata |
+| DELETE | `/documents/{id}` | operator | deletes upload + all results, cancels queued jobs, audited |
+| GET | `/documents/{id}/export?format=json\|txt\|md\|csv` | reviewer | latest succeeded job; file download (not enveloped) |
+| POST | `/ocr/jobs` | operator | body `{"document_id": "…"}`, optional `Idempotency-Key` header; 202 (200 on replay) |
+| GET | `/ocr/jobs` | any key | `limit`, `offset`, `status`, `document_id` |
+| GET | `/ocr/jobs/{id}` | any key | status, error, timestamps, `progress` |
+| POST | `/ocr/jobs/{id}/cancel` | operator | queued: cancelled immediately; running: signalled (takes effect at the next pipeline checkpoint) |
+| GET | `/ocr/jobs/{id}/result` | any key | versioned `OCRResult` (409 unless succeeded) |
+| POST | `/ocr/preview` | operator | synchronous single image, max 10 MB, PDFs rejected, one at a time, time-limited; nothing stored |
+| GET | `/experiments` | admin | runs from `artifacts/tracking.sqlite` (run directories omitted) |
+| GET | `/experiments/{run_id}/metrics` | admin | metric series |
+| GET | `/datasets` | admin | `manifest.yaml` metadata under the datasets root: id, version, license, splits, languages |
+| POST | `/admin/keys` | admin | body `{"name", "role"}`; returns the raw key once; audited |
+| GET | `/admin/keys` | admin | keys of the caller's workspace (never hashes or raw keys) |
+| DELETE | `/admin/keys/{id}` | admin | revoke; audited |
+| GET | `/audit` | admin | caller's workspace audit events (never document text or filenames) |
+
+Job `progress` is `{"stage": <status>, "fraction": 0.0 | null | 1.0}`. The pipeline does not report
+per-page progress yet, so `fraction` is `null` while running.
+
+Idempotency: the same `Idempotency-Key` in the same workspace returns the original job (even if it
+has finished); with a different `document_id` it returns 409 `conflict`. Keys are per workspace. A request
+rejected with `queue_full` does not consume its key.
+
+### Not exposed over HTTP (by design)
+
+- **Training** (`strataocr train`), evaluation, dataset generation/validation: CLI only.
+- **Model registration, promotion, activation, rollback**: CLI only
+  (`strataocr models register|promote|activate|rollback`). The API is read-only over the registry.
+- Searchable-PDF export and table structure (not implemented yet).
+- Arbitrary filesystem paths or client-chosen model locations: never accepted.
+
+## Examples
+
+```bash
+KEY=sk_strata_...   # from `strataocr admin create-key`
+API=http://127.0.0.1:8765/api/v1
+
+curl -s $API/health/ready
+curl -s -H "Authorization: Bearer $KEY" $API/capabilities
+DOC=$(curl -s -H "Authorization: Bearer $KEY" -F file=@page.png $API/documents | jq -r .data.id)
+JOB=$(curl -s -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+       -H 'Content-Type: application/json' -d "{\"document_id\":\"$DOC\"}" $API/ocr/jobs | jq -r .data.id)
+curl -s -H "Authorization: Bearer $KEY" $API/ocr/jobs/$JOB            # poll until "succeeded"
+curl -s -H "Authorization: Bearer $KEY" $API/ocr/jobs/$JOB/result | jq .data.pages[0].text
+curl -s -H "Authorization: Bearer $KEY" "$API/documents/$DOC/export?format=md" -o page.md
+curl -s -X DELETE -H "Authorization: Bearer $KEY" $API/documents/$DOC
+```
+
+```python
+from strataocr.sdk import StrataOCRClient, NotFoundError, StrataOCRError
+
+with StrataOCRClient("http://127.0.0.1:8765", api_key=KEY, timeout=30.0) as client:
+    print(client.health().ready, client.capabilities().export_formats)
+    result = client.ocr_image("page.png")          # upload + job + wait + result -> OCRResult
+    print(result.text, [w.code for w in result.warnings])
+
+    doc = client.upload_document("scan.pdf")
+    job = client.create_job(doc.id)                # Idempotency-Key auto-generated
+    job = client.wait_for_job(job.id, poll_interval=1.0, timeout=600)
+    if job.status == "succeeded":
+        md = client.export(doc.id, "md")
+    client.delete_document(doc.id)
+```
+
+SDK exceptions (all subclass `StrataOCRError` with `.code`, `.status`, `.request_id`):
+`AuthenticationError` (401), `PermissionDeniedError` (403), `NotFoundError` (404), `ConflictError` (409),
+`RateLimitError` (429, `.retry_after`), `ValidationError` (400/413/422), `ServerError` (5xx incl.
+`queue_full`, `model_unavailable`), `TimeoutError` (client timeout, `wait_for_job` timeout, 504; also a
+builtin `TimeoutError`), `JobFailedError` (from `ocr_image`/`ocr_pdf` when the job fails).
+
+The SDK never retries automatically. To retry `create_job` safely, pass the same `idempotency_key`.
+Uploads are not idempotent; retrying an upload creates a second document. Inject a transport with
+`http_client=` (any `httpx.Client`, e.g. `fastapi.testclient.TestClient(app)`).
+
+## Operational notes and known limitations
+
+- OCR jobs and previews run in separate worker **child processes** (ADR-0011, `strataocr/api/worker.py`):
+  `STRATAOCR_WORKERS` job children (started with the server) plus one preview child
+  (`preview_concurrency`, started on first preview), all using the `spawn` context. Each child loads the
+  pipeline once (lazily, on its first job). The API process does
+  not decode uploaded documents or run models for jobs/previews; it supervises the children with one
+  thread per job slot and validates returned results against the `OCRResult` schema before storing them.
+- A job that exceeds `STRATAOCR_JOB_TIMEOUT_S` (or a preview that exceeds `STRATAOCR_PREVIEW_TIMEOUT_S`)
+  is ended by SIGKILL of the child's process group (including a PDF rasterizer grandchild) and a fresh
+  child is started. Cancelling a running job first asks the child to stop cooperatively (effective between
+  pipeline stages/pages); if it has not stopped after `STRATAOCR_CANCEL_GRACE_S` the child is killed.
+- If a child dies (segfault, `os._exit`, OOM kill), only that job fails with `worker_crashed` (a preview
+  returns 500 `worker_crashed`) and a fresh child is started; the API keeps serving.
+- Per-job CPU time is capped with `RLIMIT_CPU` in the child on POSIX (default budget: timeout x CPU
+  count + 30 s; exceeding it ends the job as `timeout`). Memory is **not** capped: `RLIMIT_AS` is
+  unreliable on macOS and breaks PyTorch's virtual reservations on Linux; use container/cgroup limits.
+  Process isolation is not a sandbox (no seccomp/namespaces; the child runs as the same user).
+- Graceful shutdown stops accepting jobs, fails queued jobs as `interrupted`, lets running jobs finish
+  for `shutdown_grace_s` (10 s), then cancels/kills them (`interrupted`) and joins every child.
+- `GET /documents/{id}/pages/{n}/image` and `format=pdf` export still decode the stored upload in the API
+  process (PDFs are rasterized in a short-lived subprocess); only OCR jobs and previews are isolated.
+- One API process per data directory: on startup, jobs left `queued`/`running` are marked `failed`
+  with `interrupted`; running two processes on the same data directory would misreport each other's jobs.
+- Rate-limit buckets are in memory (reset on restart, per process).
+- Retention purging runs only at startup.
+- Experiments, datasets and models are instance-wide metadata (not per workspace); they are admin-only
+  (models summary/version lists are readable by any key).
+- Deleting a document removes its upload and result files; metadata rows are kept soft-deleted (no
+  document text is ever stored in the database).
+
+## Studio (web UI)
+
+`studio/` contains StrataOCR Studio, a static React single-page app that uses only this API under
+`/api/v1` (same origin via the Vite dev/preview proxy or a reverse proxy; no CORS needed). See
+`studio/README.md` for setup, the proxy, production serving and security notes.
+
+Studio identifies the caller with `GET /api/v1/me` (any key): returns `{"key_id", "name", "role",
+"permissions"}` for the presented key — never the raw key or its hash. Unauthenticated requests get 401.
+
+Studio does not add capabilities the API lacks: page images are shown only for files selected in the
+browser (no document download/PDF rendering endpoint), text corrections are local to the browser tab,
+and promotion/rollback, dataset import/validation, training, evaluation and annotation are shown as
+CLI-only or unavailable.

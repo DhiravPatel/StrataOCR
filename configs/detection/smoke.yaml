@@ -1,0 +1,29 @@
+# Laptop smoke training for StrataDetNet (word-level). Proves the detector learns; not a production recipe.
+task: detection
+experiment: {name: det-smoke, seed: 42, output_dir: artifacts/experiments, smoke_test: true}
+model:
+  family: strataocr-detection-seg
+  version: 0.1.0
+  channels: [24, 48, 96, 160, 224]
+  fpn_channels: 64
+  shrink_ratio: 0.6
+  max_shrink_fraction: 0.25
+data:
+  train_manifest: datasets/synthetic/strata-synth-pages-smoke/manifest.yaml
+  validation_manifest: datasets/synthetic/strata-synth-pages-smoke/manifest.yaml
+  crop_size: 512
+  scale_range: [0.75, 1.25]
+  batch_size: 8
+  workers: 4
+  max_validation_pages: 40
+training:
+  epochs: 12
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 300
+  checkpoint_interval_steps: 150
+  device: auto
+evaluation: {iou_threshold: 0.5, max_side: 1280, threshold: 0.3, box_threshold: 0.5}

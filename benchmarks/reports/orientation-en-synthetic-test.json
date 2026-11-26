@@ -1,0 +1,9 @@
+{
+  "split": "test",
+  "pages": 21,
+  "trials": 84,
+  "correct": 84,
+  "failures": [],
+  "recognizer": "0.1.0+rec-smoke-en-20261125-115428",
+  "detector": "0.1.0+det-smoke-20261125-121651"
+}

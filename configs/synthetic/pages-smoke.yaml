@@ -1,0 +1,18 @@
+# Laptop smoke dataset for the word-level detector: synthetic pages in all 10 priority languages.
+generator: pages
+seed: 777
+dataset:
+  id: strata-synth-pages-smoke
+  name: StrataOCR synthetic pages (smoke)
+  version: 0.1.0
+  description: Synthetic documents (paragraphs, invoices, receipts, forms, tables) with word boxes.
+output_dir: datasets/synthetic/strata-synth-pages-smoke
+languages: {en: 3.0, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.0, ta: 1.0, te: 1.0, kn: 1.0, ml: 1.0, pa: 1.0}
+mix_language: en
+mix_prob: 0.1
+splits: {train: 1200, validation: 60, test: 60}
+page_width: [760, 960]
+body_font_size: [14, 24]
+degradation_probability: 0.6
+geometric_probability: 0.3
+workers: 8

@@ -1,0 +1,240 @@
+{
+  "created_at": "2026-11-25T17:06:21.318608+00:00",
+  "error_samples": [
+    {
+      "gt": [
+        "રાજ્ય",
+        "₹1,007,613"
+      ],
+      "page": "test-000000",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "છે",
+        "42%"
+      ],
+      "page": "test-000005",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "open",
+        "313.10"
+      ],
+      "page": "test-000007",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ট",
+        "পাহাড় টাকা বই"
+      ],
+      "page": "test-000008",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "শাখা",
+        "নমস্কার নমস্কার জল"
+      ],
+      "page": "test-000008",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "branch",
+        "യൄഞ മ ഢം ബബൊ"
+      ],
+      "page": "test-000017",
+      "pred_same_key": [
+        [
+          "branch",
+          "യ മ ഢം ബബാ"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "57%",
+        "യാത്രക്കാരൻ light"
+      ],
+      "page": "test-000017",
+      "pred_same_key": [
+        [
+          "57%",
+          "യാതരക്കാരൻ light"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "੨੦/੦੩/੨੦੦੬",
+        "₹483,547"
+      ],
+      "page": "test-000021",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ਸਤਿ",
+        "ਓਭ at ਐਬਜੇ"
+      ],
+      "page": "test-000021",
+      "pred_same_key": [
+        [
+          "ਸਤਿ",
+          "ਓਭ at ਅਬਜੇ"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "હવામાન",
+        "₹2,123,734"
+      ],
+      "page": "test-000024",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ਪਿੰਡ",
+        "ਮੂਰ ਕੁੱਲ ਗਾਹਕ ਵਿ"
+      ],
+      "page": "test-000025",
+      "pred_same_key": [
+        [
+          "ਪਿੰਡ",
+          "ਮੌੁਰ ঈॅु ਗਾਹਕ टि"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "ਜ",
+        ""
+      ],
+      "page": "test-000025",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "paid",
+        "ದ್ಚೌಱ್ಜೌ ಭೇಂನ್ಧಢ ಸರ್ಕಾರ"
+      ],
+      "page": "test-000028",
+      "pred_same_key": [
+        [
+          "paid",
+          "ದ್ರಿಱ್ಿ ಭೀಂನ್ಡ ಸರ್ಕಾರ"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "ರೈತ",
+        "96%"
+      ],
+      "page": "test-000028",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "water",
+        "+91 78636 75951"
+      ],
+      "page": "test-000029",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ವಿಳಾಸ",
+        "ಬೆಟ್ಟ"
+      ],
+      "page": "test-000030",
+      "pred_same_key": [
+        [
+          "ವಿಳಾಸ",
+          ""
+        ],
+        [
+          "ವಿಳಾಸ",
+          "ಬೆಟ್ಟು"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "$6,978,606",
+        "ದಿನಾಂಕ ಜಿ"
+      ],
+      "page": "test-000030",
+      "pred_same_key": [
+        [
+          "$6,978,606",
+          "ದಿನಾಂಕ జీ"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "$2,673,838",
+        "857.65"
+      ],
+      "page": "test-000033",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "charges",
+        "3464"
+      ],
+      "page": "test-000033",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "balance",
+        "17-nov-2018"
+      ],
+      "page": "test-000039",
+      "pred_same_key": []
+    }
+  ],
+  "f_score": 0.582857,
+  "gt_pairs": 275,
+  "key_recall": 0.654545,
+  "methodology": "exact (key, value) match after casefold; key strips trailing ':'; values joined by spaces",
+  "models": {
+    "classifier": {
+      "checkpoint_sha256": "dea09f430d91fac2b589bcada1dd3b9e93395d645f2056d59028e3dca7ca259a",
+      "family": "strataocr-doc-classifier",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+doccls-smoke-20261125-151101"
+    },
+    "detector": {
+      "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+      "family": "strataocr-detection-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "317b75a12c958223be20c6ed93e7f33c690c2b6eab735676c4f38aeceeaed951",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rec-smoke-v2-crops-20261125-135619"
+    }
+  },
+  "pages": 28,
+  "precision": 0.612,
+  "pred_pairs": 250,
+  "recall": 0.556364,
+  "split": "test",
+  "task": "key_value_extraction"
+}

@@ -1,0 +1,245 @@
+inventory_version: 1
+description: Approved fonts for synthetic data generation. Only fonts listed here with matching SHA-256 may be used. Font binaries are not committed; fetch with `make fonts`.
+fonts:
+- id: notosans-bold
+  file: NotoSans-Bold.ttf
+  family: NotoSans
+  style: Bold
+  weight: bold
+  scripts:
+  - Latin
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSans/hinted/ttf/NotoSans-Bold.ttf
+  sha256: 1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913
+- id: notosans-regular
+  file: NotoSans-Regular.ttf
+  family: NotoSans
+  style: Regular
+  weight: regular
+  scripts:
+  - Latin
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf
+  sha256: 478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823
+- id: notosansbengali-bold
+  file: NotoSansBengali-Bold.ttf
+  family: NotoSansBengali
+  style: Bold
+  weight: bold
+  scripts:
+  - Bengali
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansBengali/hinted/ttf/NotoSansBengali-Bold.ttf
+  sha256: 923c6a4c2eb618a57ed83f4bca855b4f5287b87906a4d9df40a2ffa8ebd8c2e8
+- id: notosansbengali-regular
+  file: NotoSansBengali-Regular.ttf
+  family: NotoSansBengali
+  style: Regular
+  weight: regular
+  scripts:
+  - Bengali
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansBengali/hinted/ttf/NotoSansBengali-Regular.ttf
+  sha256: b55c62ee531e3214da6c0701daecea89a52ba42db7d8206b92e6b51f397a3193
+- id: notosansdevanagari-bold
+  file: NotoSansDevanagari-Bold.ttf
+  family: NotoSansDevanagari
+  style: Bold
+  weight: bold
+  scripts:
+  - Devanagari
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansDevanagari/hinted/ttf/NotoSansDevanagari-Bold.ttf
+  sha256: 6a09c8d797cfc803d32cdc731e809424d74cbaff59f503de34ade421a08e5bc2
+- id: notosansdevanagari-regular
+  file: NotoSansDevanagari-Regular.ttf
+  family: NotoSansDevanagari
+  style: Regular
+  weight: regular
+  scripts:
+  - Devanagari
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansDevanagari/hinted/ttf/NotoSansDevanagari-Regular.ttf
+  sha256: 4e3c66638958c3e2ab5d37f47a8deb89fffeb7be9985c665a519bbc7ba762313
+- id: notosansgujarati-bold
+  file: NotoSansGujarati-Bold.ttf
+  family: NotoSansGujarati
+  style: Bold
+  weight: bold
+  scripts:
+  - Gujarati
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansGujarati/hinted/ttf/NotoSansGujarati-Bold.ttf
+  sha256: 7c1da9cad53f83804a330bad413b015987f4b6520da54263b0e39b7b8736525b
+- id: notosansgujarati-regular
+  file: NotoSansGujarati-Regular.ttf
+  family: NotoSansGujarati
+  style: Regular
+  weight: regular
+  scripts:
+  - Gujarati
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansGujarati/hinted/ttf/NotoSansGujarati-Regular.ttf
+  sha256: 9b5a7aaeeb649a2e75a49d8b006a1f87db1b61c0df3b001609f4e0725d88dbf6
+- id: notosansgurmukhi-bold
+  file: NotoSansGurmukhi-Bold.ttf
+  family: NotoSansGurmukhi
+  style: Bold
+  weight: bold
+  scripts:
+  - Gurmukhi
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansGurmukhi/hinted/ttf/NotoSansGurmukhi-Bold.ttf
+  sha256: 4f1bb4b1a05a0ebe1520678132a9448fce8f1741552c5292d7df7a7786d2c956
+- id: notosansgurmukhi-regular
+  file: NotoSansGurmukhi-Regular.ttf
+  family: NotoSansGurmukhi
+  style: Regular
+  weight: regular
+  scripts:
+  - Gurmukhi
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansGurmukhi/hinted/ttf/NotoSansGurmukhi-Regular.ttf
+  sha256: 658d0207da305a1411c539a8b0bbeda64d4146e54fb4827facddb890b6b90d74
+- id: notosanskannada-bold
+  file: NotoSansKannada-Bold.ttf
+  family: NotoSansKannada
+  style: Bold
+  weight: bold
+  scripts:
+  - Kannada
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansKannada/hinted/ttf/NotoSansKannada-Bold.ttf
+  sha256: 3db1507b3f856185fc7c00dc0addfd4797a8ea6955b86d1d21fa659cc9d5e849
+- id: notosanskannada-regular
+  file: NotoSansKannada-Regular.ttf
+  family: NotoSansKannada
+  style: Regular
+  weight: regular
+  scripts:
+  - Kannada
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansKannada/hinted/ttf/NotoSansKannada-Regular.ttf
+  sha256: 9ad74dc64838c6855b96f671fc08e425a58921b9d0c71712ea79c328a27e6e38
+- id: notosansmalayalam-bold
+  file: NotoSansMalayalam-Bold.ttf
+  family: NotoSansMalayalam
+  style: Bold
+  weight: bold
+  scripts:
+  - Malayalam
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansMalayalam/hinted/ttf/NotoSansMalayalam-Bold.ttf
+  sha256: d5c52d4fdf019feb21cdb748573308fa5fdd94a81d5bc71c603c076207039590
+- id: notosansmalayalam-regular
+  file: NotoSansMalayalam-Regular.ttf
+  family: NotoSansMalayalam
+  style: Regular
+  weight: regular
+  scripts:
+  - Malayalam
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansMalayalam/hinted/ttf/NotoSansMalayalam-Regular.ttf
+  sha256: c08de7fa8d032a5d6a4d120fb82c78cec60b362a4e73fa26360d89759ff2a7f9
+- id: notosansmono-regular
+  file: NotoSansMono-Regular.ttf
+  family: NotoSansMono
+  style: Regular
+  weight: regular
+  scripts:
+  - Latin
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansMono/hinted/ttf/NotoSansMono-Regular.ttf
+  sha256: 65b5e2b2c4a1fba9ae8be1f026cb35b03dcb8886d9b2a4147054fde12f7e767d
+- id: notosanstamil-bold
+  file: NotoSansTamil-Bold.ttf
+  family: NotoSansTamil
+  style: Bold
+  weight: bold
+  scripts:
+  - Tamil
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansTamil/hinted/ttf/NotoSansTamil-Bold.ttf
+  sha256: 683682d585698b8b44da066d4903762d8aaa471bdffb919ac869753689ba3950
+- id: notosanstamil-regular
+  file: NotoSansTamil-Regular.ttf
+  family: NotoSansTamil
+  style: Regular
+  weight: regular
+  scripts:
+  - Tamil
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansTamil/hinted/ttf/NotoSansTamil-Regular.ttf
+  sha256: 3c0a186feb3c63c7f6d63e1511dcdc144e745ae09b98e217c83f3e317974f6f9
+- id: notosanstelugu-bold
+  file: NotoSansTelugu-Bold.ttf
+  family: NotoSansTelugu
+  style: Bold
+  weight: bold
+  scripts:
+  - Telugu
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansTelugu/hinted/ttf/NotoSansTelugu-Bold.ttf
+  sha256: ec98c4f82abfe52ebe00be298d39c469deb86cf027929987759ba1eab361fbb4
+- id: notosanstelugu-regular
+  file: NotoSansTelugu-Regular.ttf
+  family: NotoSansTelugu
+  style: Regular
+  weight: regular
+  scripts:
+  - Telugu
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansTelugu/hinted/ttf/NotoSansTelugu-Regular.ttf
+  sha256: b274780b69d1d23fe84b55e809a152cb2ac5306d33864b1f87622f6971871aae
+- id: notoserif-bold
+  file: NotoSerif-Bold.ttf
+  family: NotoSerif
+  style: Bold
+  weight: bold
+  scripts:
+  - Latin
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSerif/hinted/ttf/NotoSerif-Bold.ttf
+  sha256: 96656aa5cec8f1d6fd0e804c1fad397e1a1cfa082e6642124e0bda68cd8363ce
+- id: notoserif-regular
+  file: NotoSerif-Regular.ttf
+  family: NotoSerif
+  style: Regular
+  weight: regular
+  scripts:
+  - Latin
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSerif/hinted/ttf/NotoSerif-Regular.ttf
+  sha256: 19e72cd8d595fae5bd74a5206f5d938512e1183d4fed7abb1ec1be1d7efa5f88
+- id: notoserifdevanagari-regular
+  file: NotoSerifDevanagari-Regular.ttf
+  family: NotoSerifDevanagari
+  style: Regular
+  weight: regular
+  scripts:
+  - Devanagari
+  license: OFL-1.1
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  source_url: https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSerifDevanagari/hinted/ttf/NotoSerifDevanagari-Regular.ttf
+  sha256: e272d11d271c61a8d5d0f65764fd368ae53b9f9dabcce244a8941aa8f32ccc70

@@ -1,0 +1,762 @@
+"""Synthetic full-page generator for text detection (and later layout/table work).
+
+Each word is rendered as a tight ink mask and placed on a shared baseline, so word boxes are exact.
+Regions are word-level (``level: word``) with ``category`` (layout role) and ``group``
+(``b<block>-l<line>`` or ``t<table>-r<row>-c<col>``) so lines, blocks, reading order and table cells
+can be reconstructed. Geometric page degradations transform every polygon with the same homography.
+
+Layouts: paragraphs (1-3 columns, header/footer/page number), invoice (key-value + ruled table),
+receipt (narrow column, right-aligned prices), form (labels, underlines, checkboxes), table page.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+import cv2
+import numpy as np
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+from strataocr import __version__
+from strataocr.core.errors import ValidationFailed
+from strataocr.core.hashing import sha256_file, sha256_json
+from strataocr.core.io import atomic_write_text
+from strataocr.core.unicode import LANGUAGE_SCRIPTS, scripts_in
+from strataocr.data.manifest import (
+    AnnotationFormat,
+    DatasetInfo,
+    DatasetManifest,
+    LicenseInfo,
+    Origin,
+    OriginType,
+    Permission,
+    Privacy,
+    SplitEntry,
+    SplitPolicy,
+    Task,
+    dump_manifest,
+)
+from strataocr.synthetic.corpus import CORPUS_VERSION, TextSampler
+from strataocr.synthetic.degrade import DegradationConfig, apply_homography, degrade
+from strataocr.synthetic.fonts import DEFAULT_FONT_DIR, DEFAULT_INVENTORY, FontRegistry, require_complex_shaping
+from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, to_uint8
+
+GENERATOR_ID = f"strataocr.synthetic.pages {__version__}"
+SPLIT_ORDER = ("test", "validation", "train")
+LAYOUTS = ("paragraphs", "invoice", "receipt", "form", "table", "letter", "book")
+
+
+def _block_key(category: str, group: str) -> str:
+    """Layout block a word belongs to: key/value words form one field per row; others group by block."""
+    return group if category in ("key", "value") else group.split("-")[0]
+
+
+class _Cfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PagesDatasetMeta(_Cfg):
+    id: str
+    name: str
+    version: str = "0.1.0"
+    description: str
+    maintainer: str = "StrataOCR contributors"
+
+
+class PagesConfig(_Cfg):
+    generator: str = "pages"
+    seed: int = 99
+    dataset: PagesDatasetMeta
+    output_dir: str
+    languages: dict[str, float]
+    mix_language: str = "en"
+    mix_prob: float = Field(0.1, ge=0, le=1)
+    layouts: dict[str, float] = Field(default_factory=lambda: {k: 1.0 for k in LAYOUTS})
+    splits: dict[str, int]
+    page_width: tuple[int, int] = (760, 960)
+    body_font_size: tuple[int, int] = (14, 24)
+    degradation_probability: float = 0.6
+    geometric_probability: float = 0.3
+    figure_probability: float = Field(0.0, ge=0, le=1, description="per-column chance of a figure+caption")
+    emit_blocks: bool = Field(False, description="also emit block-level layout regions with reading order")
+    workers: int = Field(4, ge=1, le=32)
+
+
+def load_pages_config(path: str | Path) -> PagesConfig:
+    return PagesConfig.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+
+
+_REGISTRY: FontRegistry | None = None
+
+
+def _registry() -> FontRegistry:
+    global _REGISTRY
+    if _REGISTRY is None:
+        _REGISTRY = FontRegistry.load(DEFAULT_INVENTORY, DEFAULT_FONT_DIR)
+    return _REGISTRY
+
+
+@dataclass
+class _Composer:
+    rng: np.random.Generator
+    reg: FontRegistry
+    sampler: TextSampler
+    lang: str
+    mix_lang: str
+    mix_prob: float
+    width: int
+    height: int
+    ink: np.ndarray = field(init=False)
+    regions: list[dict] = field(default_factory=list)
+    fonts: dict[tuple[str, str], str] = field(default_factory=dict)
+    figure_prob: float = 0.0
+    figures: list[dict] = field(default_factory=list)
+    sequence: list[str] = field(default_factory=list)  # block keys in generation (= reading) order
+
+    def __post_init__(self) -> None:
+        self.ink = np.zeros((self.height, self.width), np.float32)
+        for weight in ("regular", "bold"):
+            for script in {LANGUAGE_SCRIPTS[self.lang], LANGUAGE_SCRIPTS[self.mix_lang], "Latin"}:
+                opts = self.reg.for_script(script, weight)
+                self.fonts[(script, weight)] = opts[int(self.rng.integers(0, len(opts)))].id
+
+    def sample_word(self, lang: str | None = None) -> tuple[str, str]:
+        if lang is None:
+            lang = self.mix_lang if self.rng.random() < self.mix_prob else self.lang
+        for _ in range(20):
+            w = self.sampler.word(lang, self.rng)
+            present = scripts_in(w)
+            if not present or LANGUAGE_SCRIPTS[lang] in present:
+                return w, lang
+        return w, lang
+
+    def _render(self, text: str, size: int, bold: bool) -> tuple[np.ndarray, int]:
+        weight = "bold" if bold else "regular"
+        primary = {s: self.reg.by_id[self.fonts[(s, weight)]] for s in scripts_in(text) if (s, weight) in self.fonts}
+        primary.setdefault(
+            LANGUAGE_SCRIPTS[self.lang], self.reg.by_id[self.fonts[(LANGUAGE_SCRIPTS[self.lang], weight)]]
+        )
+        fallback = self.reg.by_id[self.fonts[("Latin", weight)]]
+        return render_mask_with_baseline(segment_runs(text, primary, fallback), size)
+
+    def word_width(self, text: str, size: int, bold: bool = False) -> int:
+        return self._render(text, size, bold)[0].shape[1]
+
+    def place(
+        self, text: str, lang: str, x: int, baseline: int, size: int, *, bold: bool = False, category: str, group: str
+    ) -> int | None:
+        """Place a word with its baseline at ``baseline``; returns the right edge or None if it doesn't fit."""
+        present = scripts_in(text)
+        if present and LANGUAGE_SCRIPTS[lang] not in present:
+            # e.g. "INV-123" or "12-Mar-2024" sampled for an Indic page: label by the script actually written.
+            lang = "en" if "Latin" in present else lang
+        mask, base_off = self._render(text, size, bold)
+        h, w = mask.shape
+        y = baseline - base_off
+        if x < 0 or y < 0 or x + w > self.width or y + h > self.height:
+            return None
+        region = self.ink[y : y + h, x : x + w]
+        np.maximum(region, mask, out=region)
+        key = _block_key(category, group)
+        if key not in self.sequence:
+            self.sequence.append(key)
+        self.regions.append(
+            {
+                "polygon": [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+                "level": "word",
+                "text": text,
+                "language": lang,
+                "category": category,
+                "group": group,
+            }
+        )
+        return x + w
+
+    def line_of_words(
+        self,
+        x0: int,
+        x1: int,
+        baseline: int,
+        size: int,
+        *,
+        bold=False,
+        category: str,
+        group: str,
+        max_words: int = 50,
+        words: list[tuple[str, str]] | None = None,
+    ) -> int:
+        """Fill [x0, x1] with words; returns the number placed."""
+        space = max(3, int(size * 0.33))
+        x = x0
+        n = 0
+        while n < max_words:
+            if words is not None:
+                if n >= len(words):
+                    break
+                text, lang = words[n]
+            else:
+                text, lang = self.sample_word()
+            w = self.word_width(text, size, bold)
+            if x + w > x1:
+                break
+            end = self.place(text, lang, x, baseline, size, bold=bold, category=category, group=group)
+            if end is None:
+                break
+            x = end + space
+            n += 1
+        return n
+
+    def figure(self, x0: int, y0: int, w: int, h: int, key: str) -> None:
+        """Draw a synthetic figure (frame + chart-like shapes) and record it as a block (no text)."""
+        rng = self.rng
+        cv2.rectangle(self.ink, (x0, y0), (x0 + w, y0 + h), float(rng.uniform(0.5, 1.0)), 1)
+        kind = int(rng.integers(0, 3))
+        if kind == 0:  # bar chart
+            n = int(rng.integers(3, 9))
+            bw = max(2, (w - 20) // (2 * n))
+            for i in range(n):
+                bh = int(rng.uniform(0.15, 0.85) * (h - 20))
+                bx = x0 + 10 + i * 2 * bw
+                cv2.rectangle(
+                    self.ink, (bx, y0 + h - 10 - bh), (bx + bw, y0 + h - 10), float(rng.uniform(0.3, 0.9)), -1
+                )
+        elif kind == 1:  # line plot
+            xs = np.linspace(x0 + 10, x0 + w - 10, 12)
+            ys = y0 + 10 + rng.uniform(0, 1, 12) * (h - 20)
+            pts = np.stack([xs, ys], 1).astype(np.int32)
+            cv2.polylines(self.ink, [pts], False, 1.0, 2)
+        else:  # photo-like blobs
+            for _ in range(int(rng.integers(3, 8))):
+                cx, cy = int(rng.integers(x0 + 5, x0 + w - 5)), int(rng.integers(y0 + 5, y0 + h - 5))
+                rad = int(rng.integers(5, max(6, min(w, h) // 4)))
+                cv2.circle(self.ink, (cx, cy), rad, float(rng.uniform(0.2, 0.8)), -1)
+            self.ink[y0 + 1 : y0 + h, x0 + 1 : x0 + w] = cv2.GaussianBlur(
+                self.ink[y0 + 1 : y0 + h, x0 + 1 : x0 + w], (0, 0), 2.0
+            )
+        if key not in self.sequence:
+            self.sequence.append(key)
+        self.figures.append({"key": key, "box": (x0, y0, x0 + w, y0 + h)})
+
+    def hline(self, x0: int, x1: int, y: int, thickness: int = 1) -> None:
+        cv2.line(self.ink, (x0, y), (x1, y), 1.0, thickness)
+
+    def vline(self, x: int, y0: int, y1: int, thickness: int = 1) -> None:
+        cv2.line(self.ink, (x, y0), (x, y1), 1.0, thickness)
+
+
+def _layout_paragraphs(c: _Composer, body: int) -> None:
+    rng = c.rng
+    margin = int(c.width * rng.uniform(0.06, 0.1))
+    cols = int(rng.choice([1, 1, 2, 2, 3]))
+    gutter = int(c.width * 0.04)
+    y = margin
+    block = 0
+    if rng.random() < 0.6:  # running header
+        c.line_of_words(
+            margin,
+            c.width - margin,
+            y + body,
+            max(10, body - 4),
+            category="header",
+            group=f"b{block}-l0",
+            max_words=int(rng.integers(2, 6)),
+        )
+        block += 1
+        y += int(body * 2.2)
+    title = int(body * rng.uniform(1.5, 2.2))
+    c.line_of_words(
+        margin,
+        c.width - margin,
+        y + title,
+        title,
+        bold=True,
+        category="title",
+        group=f"b{block}-l0",
+        max_words=int(rng.integers(1, 6)),
+    )
+    block += 1
+    y += int(title * 1.8)
+    col_w = (c.width - 2 * margin - (cols - 1) * gutter) // cols
+    bottom = c.height - margin - body * 3
+    for col in range(cols):
+        x0 = margin + col * (col_w + gutter)
+        yy = y
+        line = 0
+        while yy + body * 2 < bottom:
+            if rng.random() < 0.08:  # heading inside column
+                block += 1
+                line = 0
+                yy += body
+                c.line_of_words(
+                    x0,
+                    x0 + col_w,
+                    yy + body,
+                    int(body * 1.2),
+                    bold=True,
+                    category="heading",
+                    group=f"b{block}-l0",
+                    max_words=4,
+                )
+                yy += int(body * 2)
+                block += 1
+                continue
+            if c.figure_prob > 0 and line == 0 and rng.random() < c.figure_prob:
+                fh = int(body * rng.uniform(5, 10))
+                if yy + fh + body * 3 < bottom:
+                    block += 1
+                    fw = int(col_w * rng.uniform(0.6, 1.0))
+                    c.figure(x0, yy, fw, fh, f"f{block}")
+                    yy += fh + int(body * 0.6)
+                    block += 1
+                    c.line_of_words(
+                        x0,
+                        x0 + col_w,
+                        yy + body,
+                        max(10, body - 3),
+                        category="caption",
+                        group=f"c{block}-l0",
+                        max_words=int(rng.integers(3, 9)),
+                    )
+                    yy += int(body * 2.2)
+                    block += 1
+                    continue
+            ls = rng.uniform(1.3, 1.7)
+            c.line_of_words(x0, x0 + col_w, yy + body, body, category="paragraph", group=f"b{block}-l{line}")
+            line += 1
+            yy += int(body * ls) + 2
+            if rng.random() < 0.15:  # paragraph break
+                block += 1
+                line = 0
+                yy += body
+        block += 1
+    if rng.random() < 0.7:  # page number footer
+        num = str(int(rng.integers(1, 400)))
+        c.place(
+            num, "en", c.width // 2, c.height - margin, max(10, body - 2), category="page_number", group=f"b{block}-l0"
+        )
+
+
+def _table(c: _Composer, x0: int, y0: int, width: int, rows: int, cols: int, body: int, tid: int) -> int:
+    rng = c.rng
+    row_h = int(body * 2.0)
+    weights = rng.uniform(0.6, 1.6, size=cols)
+    widths = (weights / weights.sum() * width).astype(int)
+    xs = [x0, *list(x0 + np.cumsum(widths))]
+    for r in range(rows + 1):
+        c.hline(x0, xs[-1], y0 + r * row_h)
+    for x in xs:
+        c.vline(x, y0, y0 + rows * row_h)
+    for r in range(rows):
+        for k in range(cols):
+            pad = max(3, body // 3)
+            numeric = k == cols - 1 and r > 0
+            words = [(c.sampler.numeric_token(c.lang, rng), c.lang)] if numeric else None
+            c.line_of_words(
+                xs[k] + pad,
+                xs[k + 1] - pad,
+                y0 + r * row_h + int(row_h * 0.7),
+                body,
+                bold=(r == 0),
+                category="table_header" if r == 0 else "table_cell",
+                group=f"t{tid}-r{r}-c{k}",
+                max_words=int(rng.integers(1, 4)),
+                words=words,
+            )
+    return y0 + rows * row_h
+
+
+def _layout_invoice(c: _Composer, body: int) -> None:
+    rng = c.rng
+    m = int(c.width * 0.07)
+    y = m + body * 2
+    c.line_of_words(m, c.width // 2, y, int(body * 2), bold=True, category="title", group="b0-l0", max_words=2)
+    y += body * 3
+    for i in range(int(rng.integers(3, 6))):
+        key, lang = c.sample_word()
+        end = c.place(key + ":", lang, m, y, body, bold=True, category="key", group=f"b1-l{i}")
+        if end:
+            c.line_of_words(end + body, c.width // 2 - 10, y, body, category="value", group=f"b1-l{i}", max_words=3)
+        tok = c.sampler.numeric_token(c.lang, rng)
+        c.place(tok, c.lang, int(c.width * 0.62), y, body, category="value", group=f"b2-l{i}")
+        y += int(body * 1.8)
+    y += body
+    y = _table(c, m, y, c.width - 2 * m, int(rng.integers(3, 8)), int(rng.integers(3, 6)), body, 0)
+    y += body * 2
+    for i in range(int(rng.integers(1, 4))):
+        key, lang = c.sample_word()
+        c.place(key, lang, int(c.width * 0.55), y, body, bold=True, category="key", group=f"b3-l{i}")
+        c.place(
+            c.sampler.numeric_token(c.lang, rng),
+            c.lang,
+            int(c.width * 0.75),
+            y,
+            body,
+            category="value",
+            group=f"b3-l{i}",
+        )
+        y += int(body * 1.8)
+
+
+def _layout_receipt(c: _Composer, body: int) -> None:
+    rng = c.rng
+    w = int(c.width * rng.uniform(0.45, 0.6))
+    x0 = (c.width - w) // 2
+    y = int(c.height * 0.06) + body
+    c.line_of_words(x0 + w // 6, x0 + w, y, int(body * 1.4), bold=True, category="title", group="b0-l0", max_words=3)
+    y += body * 2
+    c.hline(x0, x0 + w, y)
+    y += body * 2
+    i = 0
+    while y < c.height * 0.8:
+        c.line_of_words(x0, x0 + int(w * 0.6), y, body, category="item", group=f"b1-l{i}", max_words=3)
+        price = c.sampler.numeric_token("en", rng)
+        pw = c.word_width(price, body)
+        c.place(price, "en", x0 + w - pw, y, body, category="price", group=f"b1-l{i}")
+        y += int(body * 1.6)
+        i += 1
+    c.hline(x0, x0 + w, y)
+    y += body * 2
+    total, lang = c.sample_word()
+    c.place(total, lang, x0, y, body, bold=True, category="key", group="b2-l0")
+    val = c.sampler.numeric_token("en", rng)
+    c.place(val, "en", x0 + w - c.word_width(val, body, True), y, body, bold=True, category="value", group="b2-l0")
+
+
+def _layout_form(c: _Composer, body: int) -> None:
+    rng = c.rng
+    m = int(c.width * 0.08)
+    y = m + body * 2
+    c.line_of_words(m, c.width - m, y, int(body * 1.6), bold=True, category="title", group="b0-l0", max_words=4)
+    y += body * 3
+    i = 0
+    while y < c.height - m - body * 2:
+        key, lang = c.sample_word()
+        end = c.place(key + ":", lang, m, y, body, category="key", group=f"b1-l{i}")
+        if end is None:
+            break
+        if rng.random() < 0.25:  # checkbox
+            s = body
+            cv2.rectangle(c.ink, (end + body, y - s), (end + body + s, y), 1.0, 1)
+        else:
+            c.hline(end + body // 2, c.width - m, y + 3)
+            if rng.random() < 0.7:
+                c.line_of_words(
+                    end + body,
+                    c.width - m,
+                    y,
+                    body,
+                    category="value",
+                    group=f"b1-l{i}",
+                    max_words=int(rng.integers(1, 5)),
+                )
+        y += int(body * rng.uniform(2.0, 2.8))
+        i += 1
+
+
+def _layout_table(c: _Composer, body: int) -> None:
+    m = int(c.width * 0.06)
+    y = m + body * 2
+    c.line_of_words(m, c.width - m, y, int(body * 1.5), bold=True, category="title", group="b0-l0", max_words=5)
+    y += body * 2
+    tid = 0
+    while y < c.height * 0.6:
+        rows, cols = int(c.rng.integers(3, 9)), int(c.rng.integers(2, 6))
+        if y + rows * body * 2 > c.height - m:
+            break
+        y = _table(c, m, y, c.width - 2 * m, rows, cols, body, tid) + body * 3
+        tid += 1
+
+
+def _layout_letter(c: _Composer, body: int) -> None:
+    rng = c.rng
+    m = int(c.width * 0.1)
+    y = m + body
+    for i in range(int(rng.integers(2, 4))):  # sender address block
+        c.line_of_words(m, c.width // 2, y, body, category="address", group=f"b0-l{i}", max_words=4)
+        y += int(body * 1.5)
+    date = c.sampler.numeric_token("en", rng)
+    c.place(date, "en", int(c.width * 0.65), m + body, body, category="date", group="b1-l0")
+    y += body * 2
+    c.line_of_words(m, c.width - m, y, body, category="salutation", group="b2-l0", max_words=3)
+    y += body * 2
+    block = 3
+    while y < c.height - m - body * 8:
+        for li in range(int(rng.integers(3, 7))):
+            if y >= c.height - m - body * 8:
+                break
+            c.line_of_words(m, c.width - m, y, body, category="paragraph", group=f"b{block}-l{li}")
+            y += int(body * 1.5)
+        block += 1
+        y += body
+    y += body
+    for i in range(2):  # closing + signature name
+        c.line_of_words(m, c.width // 2, y, body, category="signature", group=f"b{block}-l{i}", max_words=3)
+        y += int(body * 2.5)
+
+
+def _layout_book(c: _Composer, body: int) -> None:
+    rng = c.rng
+    m = int(c.width * 0.12)
+    y = m
+    c.line_of_words(m, c.width - m, y, max(10, body - 4), category="header", group="b0-l0", max_words=4)
+    y += body * 3
+    block = 1
+    if rng.random() < 0.5:
+        c.line_of_words(
+            m, c.width - m, y + body, int(body * 1.8), bold=True, category="title", group="b1-l0", max_words=4
+        )
+        y += body * 4
+        block = 2
+    li = 0
+    while y < c.height - m - body * 3:
+        c.line_of_words(
+            m + (body * 2 if li == 0 else 0), c.width - m, y, body, category="paragraph", group=f"b{block}-l{li}"
+        )
+        y += int(body * 1.45)
+        li += 1
+        if rng.random() < 0.12:
+            block += 1
+            li = 0
+    num = str(int(rng.integers(1, 600)))
+    c.place(
+        num, "en", c.width // 2, c.height - m // 2, max(10, body - 2), category="page_number", group=f"b{block + 1}-l0"
+    )
+
+
+LAYOUT_FNS = {
+    "paragraphs": _layout_paragraphs,
+    "invoice": _layout_invoice,
+    "receipt": _layout_receipt,
+    "form": _layout_form,
+    "table": _layout_table,
+    "letter": _layout_letter,
+    "book": _layout_book,
+}
+
+
+WORD_TO_LAYOUT = {
+    "title": "title",
+    "heading": "heading",
+    "paragraph": "paragraph",
+    "header": "header",
+    "page_number": "page_number",
+    "key": "form_field",
+    "value": "form_field",
+    "table_header": "table",
+    "table_cell": "table",
+    "item": "list",
+    "price": "list",
+    "address": "paragraph",
+    "date": "paragraph",
+    "salutation": "paragraph",
+    "signature": "paragraph",
+    "caption": "caption",
+}
+LAYOUT_CLASSES = (
+    "title",
+    "heading",
+    "paragraph",
+    "list",
+    "table",
+    "figure",
+    "caption",
+    "header",
+    "page_number",
+    "form_field",
+)
+
+
+def _block_regions(comp: _Composer, matrix: np.ndarray, w: int, h: int) -> list[dict]:
+    """Block-level layout regions (union of member words, or figure boxes), in generation = reading order."""
+    from collections import Counter
+
+    boxes: dict[str, list[float]] = {}
+    cats: dict[str, Counter] = {}
+    for r in comp.regions:
+        key = _block_key(r["category"], r["group"])
+        (x0, y0), _, (x1, y1), _ = r["polygon"]
+        b = boxes.setdefault(key, [x0, y0, x1, y1])
+        b[0], b[1], b[2], b[3] = min(b[0], x0), min(b[1], y0), max(b[2], x1), max(b[3], y1)
+        cats.setdefault(key, Counter())[WORD_TO_LAYOUT.get(r["category"], "paragraph")] += 1
+    for f in comp.figures:
+        boxes[f["key"]] = list(f["box"])
+        cats[f["key"]] = Counter({"figure": 1})
+    out = []
+    for order, key in enumerate(k for k in comp.sequence if k in boxes):
+        x0, y0, x1, y1 = boxes[key]
+        pts = apply_homography(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float), matrix)
+        pts[:, 0] = np.clip(pts[:, 0], 0, w)
+        pts[:, 1] = np.clip(pts[:, 1], 0, h)
+        out.append(
+            {
+                "polygon": [[round(float(x), 2), round(float(y), 2)] for x, y in pts],
+                "level": "block",
+                "category": cats[key].most_common(1)[0][0],
+                "group": key,
+                "order": order,
+            }
+        )
+    return out
+
+
+def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray, list[dict], dict]:
+    cfg = PagesConfig.model_validate(cfg_dict)
+    rng = np.random.default_rng([cfg.seed, split_idx, index])
+    reg = _registry()
+    langs = sorted(cfg.languages)
+    p = np.array([cfg.languages[k] for k in langs], float)
+    lang = langs[int(rng.choice(len(langs), p=p / p.sum()))]
+    lays = sorted(cfg.layouts)
+    lp = np.array([cfg.layouts[k] for k in lays], float)
+    layout = lays[int(rng.choice(len(lays), p=lp / lp.sum()))]
+    width = int(rng.integers(cfg.page_width[0], cfg.page_width[1] + 1))
+    height = int(width * rng.uniform(1.3, 1.45))
+    body = int(rng.integers(cfg.body_font_size[0], cfg.body_font_size[1] + 1))
+    comp = _Composer(
+        rng, reg, TextSampler(), lang, cfg.mix_language, cfg.mix_prob if lang != cfg.mix_language else 0, width, height
+    )
+    comp.figure_prob = cfg.figure_probability
+    LAYOUT_FNS[layout](comp, body)
+    bg = rng.uniform(0.82, 1.0)
+    ink_level = rng.uniform(0.0, 0.35)
+    img = bg + (ink_level - bg) * comp.ink
+    deg = DegradationConfig(probability=cfg.degradation_probability, max_ops=3)
+    allow_geo = bool(rng.random() < cfg.geometric_probability)
+    if allow_geo:
+        deg.weights = {**deg.weights, "rotate": 3.0, "perspective": 1.0, "shear": 0.0}
+    else:
+        deg.weights = {k: v for k, v in deg.weights.items() if k not in ("rotate", "perspective", "shear")}
+    img, ops, matrix = degrade(img, rng, deg, allow_geometric=allow_geo)
+    h, w = img.shape
+    regions = []
+    for r in comp.regions:
+        pts = apply_homography(np.array(r["polygon"], float), matrix)
+        pts[:, 0] = np.clip(pts[:, 0], 0, w)
+        pts[:, 1] = np.clip(pts[:, 1], 0, h)
+        regions.append({**r, "polygon": [[round(float(x), 2), round(float(y), 2)] for x, y in pts]})
+    if cfg.emit_blocks:
+        regions += _block_regions(comp, matrix, w, h)
+    meta = {
+        "layout": layout,
+        "language": lang,
+        "body_font_size": body,
+        "degradations": ops,
+        "fonts": {f"{s}/{wt}": fid for (s, wt), fid in comp.fonts.items()},
+        "text_source": CORPUS_VERSION,
+    }
+    return to_uint8(img), regions, meta
+
+
+def _render_job(args: tuple[dict, str, int, int, str]) -> dict:
+    cfg_dict, split, split_idx, index, out_dir = args
+    img, regions, meta = render_page(cfg_dict, split_idx, index)
+    rid = f"{split}-{index:06d}"
+    rel = f"images/{split}/{rid}.png"
+    path = Path(out_dir) / rel
+    if not cv2.imwrite(str(path), img, [cv2.IMWRITE_PNG_COMPRESSION, 6]):
+        raise OSError(f"failed to write {path}")
+    return {
+        "id": rid,
+        "image": rel,
+        "sha256": sha256_file(path),
+        "width": int(img.shape[1]),
+        "height": int(img.shape[0]),
+        "regions": regions,
+        "meta": meta,
+    }
+
+
+def generate_pages(cfg: PagesConfig, *, overwrite: bool = False, repo_root: Path | None = None) -> Path:
+    require_complex_shaping()
+    out = ((repo_root or Path.cwd()) / cfg.output_dir).resolve()
+    if out.exists():
+        if not overwrite:
+            raise ValidationFailed(f"output directory {cfg.output_dir} exists; pass overwrite to replace it")
+        if not (out / "manifest.yaml").exists() and any(out.iterdir()):
+            raise ValidationFailed("refusing to overwrite a non-empty directory that is not a StrataOCR dataset")
+    final_out, out = out, out.parent / f".{out.name}.partial"
+    if out.exists():
+        shutil.rmtree(out)
+    cfg_dict = cfg.model_dump(mode="json")
+    jobs = []
+    for split in SPLIT_ORDER:
+        (out / "images" / split).mkdir(parents=True, exist_ok=True)
+        jobs += [(cfg_dict, split, SPLIT_ORDER.index(split), i, str(out)) for i in range(cfg.splits.get(split, 0))]
+    if cfg.workers > 1:
+        with ProcessPoolExecutor(max_workers=cfg.workers) as pool:
+            records = list(pool.map(_render_job, jobs, chunksize=4))
+    else:
+        records = [_render_job(j) for j in jobs]
+    splits = {}
+    for split in SPLIT_ORDER:
+        recs = [r for r in records if r["id"].startswith(f"{split}-")]
+        if not recs:
+            continue
+        ann = out / f"{split}.jsonl"
+        ann.write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in recs), "utf-8")
+        splits[split] = SplitEntry(annotations=f"{split}.jsonl", sha256=sha256_file(ann), count=len(recs))
+    langs = sorted(set(cfg.languages) | ({cfg.mix_language} if cfg.mix_prob > 0 else set()))
+    config_hash = sha256_json(cfg_dict)
+    manifest = DatasetManifest(
+        dataset=DatasetInfo(
+            id=cfg.dataset.id,
+            name=cfg.dataset.name,
+            version=cfg.dataset.version,
+            description=cfg.dataset.description,
+            maintainer=cfg.dataset.maintainer,
+            collection_date=date.today(),
+        ),
+        origin=Origin(
+            type=OriginType.synthetic,
+            generator=GENERATOR_ID,
+            generator_config_sha256=config_hash,
+            source_description="Synthetic pages rendered by StrataOCR from repository-authored lexicons, "
+            "syllable generators and structured tokens with approved OFL-1.1 fonts.",
+        ),
+        license=LicenseInfo(
+            spdx="LicenseRef-StrataOCR-Synthetic",
+            license_url="docs/data-governance/license-policy.md",
+            evidence="All inputs are repository-authored (CC0-1.0) or OFL-1.1 fonts pinned by SHA-256.",
+            verified=True,
+            verified_by=f"automated: {GENERATOR_ID}",
+            verified_on=date.today(),
+            commercial_use=Permission.allowed,
+            redistribution=Permission.allowed,
+            derivatives=Permission.allowed,
+            model_weights_redistribution=Permission.allowed,
+            attribution_required=False,
+            components=["OFL-1.1: Noto fonts (configs/fonts/inventory.yaml)", "CC0-1.0: StrataOCR lexicons"],
+        ),
+        privacy=Privacy(
+            contains_personal_data=False,
+            consent_status="not_applicable",
+            notes="Synthetic text; numbers and IDs are random.",
+        ),
+        tasks=[Task.detection, Task.layout],
+        languages=langs,
+        scripts=sorted({LANGUAGE_SCRIPTS[k] for k in langs}),
+        annotation=AnnotationFormat(format="strata-pages-jsonl", version=1),
+        split_policy=SplitPolicy(
+            description="Pages are rendered from independent seeds per split; words from the "
+            "small lexicons necessarily recur across splits.",
+            isolate_by=["image"],
+        ),
+        splits=splits,
+        notes=f"seed={cfg.seed}; generator config sha256={config_hash}",
+        known_limitations=[
+            "Synthetic layouts are simple templates; real documents are far more varied.",
+            "No photographs, stamps, handwriting or figures yet.",
+        ],
+    )
+    atomic_write_text(out / "manifest.yaml", dump_manifest(manifest))
+    atomic_write_text(out / "generator_config.yaml", yaml.safe_dump(cfg_dict, allow_unicode=True))
+    if final_out.exists():
+        shutil.rmtree(final_out)
+    out.rename(final_out)
+    return final_out / "manifest.yaml"

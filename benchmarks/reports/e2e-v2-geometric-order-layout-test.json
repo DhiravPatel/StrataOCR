@@ -1,0 +1,194 @@
+{
+  "created_at": "2026-11-25T15:04:20.875798+00:00",
+  "dataset": {
+    "id": "strata-synth-layout-smoke",
+    "origin": "synthetic",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "Rver",
+      "page": "test-000000",
+      "ref": "River"
+    },
+    {
+      "hyp": "પવિ",
+      "page": "test-000000",
+      "ref": "પસિ"
+    },
+    {
+      "hyp": "ને",
+      "page": "test-000000",
+      "ref": "નદી"
+    },
+    {
+      "hyp": "ગ.१९",
+      "page": "test-000000",
+      "ref": "૭૮૦.૯૫"
+    },
+    {
+      "hyp": "ఖ",
+      "page": "test-000000",
+      "ref": "નમસ્તે"
+    },
+    {
+      "hyp": "2043008",
+      "page": "test-000000",
+      "ref": "26/02/2008"
+    },
+    {
+      "hyp": "ખતಗ્",
+      "page": "test-000000",
+      "ref": "આરોગ્ય"
+    },
+    {
+      "hyp": "ષ",
+      "page": "test-000000",
+      "ref": "ણાં"
+    },
+    {
+      "hyp": "ದ",
+      "page": "test-000000",
+      "ref": "છે"
+    },
+    {
+      "hyp": "9678",
+      "page": "test-000000",
+      "ref": "9676"
+    },
+    {
+      "hyp": "ષ",
+      "page": "test-000000",
+      "ref": "પજગ્યિં"
+    },
+    {
+      "hyp": "ழં્ંં",
+      "page": "test-000000",
+      "ref": "ક્ઞેંણૌસ"
+    },
+    {
+      "hyp": "$6.54",
+      "page": "test-000000",
+      "ref": "464.54"
+    },
+    {
+      "hyp": "કt",
+      "page": "test-000000",
+      "ref": "કિંમત"
+    },
+    {
+      "hyp": "শ",
+      "page": "test-000000",
+      "ref": "ગામ"
+    },
+    {
+      "hyp": "Ra7",
+      "page": "test-000000",
+      "ref": "tax"
+    },
+    {
+      "hyp": "7900609",
+      "page": "test-000000",
+      "ref": "$9,606,103"
+    },
+    {
+      "hyp": "ఖ",
+      "page": "test-000000",
+      "ref": "ગ્રાહક"
+    },
+    {
+      "hyp": "ழ",
+      "page": "test-000000",
+      "ref": "પ્રકરણ"
+    },
+    {
+      "hyp": "यૌೇ",
+      "page": "test-000000",
+      "ref": "રસીદ"
+    },
+    {
+      "hyp": "+91 8093",
+      "page": "test-000000",
+      "ref": "+91 88529 22829"
+    },
+    {
+      "hyp": "बరర4డ",
+      "page": "test-000000",
+      "ref": "₹6,646,762"
+    },
+    {
+      "hyp": "પ:",
+      "page": "test-000000",
+      "ref": "પાણી"
+    },
+    {
+      "hyp": "બર",
+      "page": "test-000000",
+      "ref": "શહેર"
+    },
+    {
+      "hyp": "10/102090",
+      "page": "test-000000",
+      "ref": "10/10/2030"
+    },
+    {
+      "hyp": "બૌ",
+      "page": "test-000000",
+      "ref": "દંધી"
+    },
+    {
+      "hyp": "વिसಣ",
+      "page": "test-000000",
+      "ref": "શિક્ષણ"
+    },
+    {
+      "hyp": "/",
+      "page": "test-000000",
+      "ref": "હવામાન"
+    },
+    {
+      "hyp": "₹41o1290",
+      "page": "test-000000",
+      "ref": "₹4,101,890"
+    },
+    {
+      "hyp": "amountf",
+      "page": "test-000000",
+      "ref": "amount"
+    }
+  ],
+  "language_filter": null,
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; reading order = fraction of matched word pairs ordered as in GT (block order, line/row, column, x); unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.94709,
+    "detection_recall": 0.972745,
+    "e2e_cer": 0.149366,
+    "gt_words": 11961,
+    "matched_word_accuracy": 0.794757,
+    "pred_words": 12285,
+    "reading_order_accuracy": 0.962554,
+    "reading_order_pairs": 1246796,
+    "word_accuracy": 0.773096
+  },
+  "models": {
+    "detector": {
+      "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+      "family": "strataocr-detection-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "317b75a12c958223be20c6ed93e7f33c690c2b6eab735676c4f38aeceeaed951",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rec-smoke-v2-crops-20261125-135619"
+    }
+  },
+  "pages": 80,
+  "split": "test",
+  "task": "end_to_end"
+}

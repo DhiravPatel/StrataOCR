@@ -1,0 +1,4 @@
+# Held-out evaluation of the active English smoke recognizer on the synthetic test split.
+model: active   # the activated recognizer; or a registered version / artifact dir
+manifest: datasets/synthetic/strata-synth-lines-en-smoke/manifest.yaml
+split: test

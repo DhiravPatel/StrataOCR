@@ -1,0 +1,143 @@
+"""Evaluate a recognition artifact on a dataset split and write a methodology-complete report."""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+
+from strataocr.core.device import detect_device
+from strataocr.core.env import git_commit, runtime_versions
+from strataocr.core.errors import ValidationFailed
+from strataocr.core.hashing import sha256_file
+from strataocr.core.io import atomic_write_json, safe_join
+from strataocr.data.manifest import load_manifest
+from strataocr.data.validate import validate_dataset
+from strataocr.evaluation.metrics import evaluate_pairs
+from strataocr.recognition.inference import PREPROCESSING_VERSION, Recognizer
+from strataocr.training.data import load_line_records
+
+REPORT_VERSION = 1
+
+
+def _percentiles(values: list[float]) -> dict:
+    if not values:
+        return {}
+    arr = np.asarray(values)
+    return {f"p{p}": round(float(np.percentile(arr, p)), 3) for p in (50, 95, 99)} | {
+        "mean": round(float(arr.mean()), 3)
+    }
+
+
+def evaluate_recognizer(
+    artifact_dir: str | Path,
+    manifest_path: str | Path,
+    split: str = "test",
+    *,
+    device: str = "auto",
+    batch_size: int = 32,
+    beam_width: int = 0,
+    max_samples: int | None = None,
+    write_report: bool = True,
+) -> dict:
+    manifest_path = Path(manifest_path)
+    report = validate_dataset(manifest_path, purpose="evaluation")
+    if not report.passed:
+        raise ValidationFailed(
+            "evaluation dataset failed validation: " + "; ".join(f"{i.code}: {i.message}" for i in report.errors[:5])
+        )
+    manifest = load_manifest(manifest_path)
+    rec = Recognizer.from_artifact(artifact_dir, device)
+    prov = rec.provenance
+    # Guard against evaluating on data the model was trained/tuned on.
+    for ds in prov.datasets:
+        if ds.id == manifest.dataset.id and split in ds.splits_used:
+            raise ValidationFailed(f"split {split!r} of {ds.id} was used for training/validation of this model")
+    root, records = load_line_records(manifest_path, split, max_samples)
+    images = []
+    for r in records:
+        img = cv2.imread(str(safe_join(root, r.image)), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            raise ValidationFailed(f"cannot decode {r.id}")
+        images.append(img)
+
+    # Warm-up (excluded from timing), then timed batched inference.
+    rec.recognize(images[: min(len(images), batch_size)], batch_size=batch_size, beam_width=beam_width)
+    batch_latencies_ms: list[float] = []
+    outputs = []
+    t0 = time.perf_counter()
+    for start in range(0, len(images), batch_size):
+        chunk = images[start : start + batch_size]
+        tb = time.perf_counter()
+        outputs.extend(rec.recognize(chunk, batch_size=batch_size, beam_width=beam_width))
+        if rec.device == "mps":
+            torch.mps.synchronize()
+        elif rec.device == "cuda":
+            torch.cuda.synchronize()
+        batch_latencies_ms.append((time.perf_counter() - tb) * 1000)
+    total = time.perf_counter() - t0
+    pairs = [(r.text, o.text, r.language) for r, o in zip(records, outputs, strict=True)]
+    metrics = evaluate_pairs(pairs)
+    errors = [
+        {"id": r.id, "ref": r.text, "hyp": o.text, "score": round(o.score, 4)}
+        for r, o in zip(records, outputs, strict=True)
+        if r.text != o.text
+    ][:50]
+    out = {
+        "report_version": REPORT_VERSION,
+        "created_at": datetime.now(UTC).isoformat(),
+        "task": "recognition",
+        "model": {
+            "family": prov.model_family,
+            "version": prov.model_version,
+            "checkpoint_sha256": prov.checkpoint_sha256,
+            "architecture": prov.architecture,
+            "architecture_version": prov.architecture_version,
+            "smoke_test": prov.smoke_test,
+            "parameter_count": prov.parameter_count,
+        },
+        "dataset": {
+            "id": manifest.dataset.id,
+            "version": manifest.dataset.version,
+            "license": manifest.license.spdx,
+            "origin": manifest.origin.type.value,
+            "manifest_sha256": sha256_file(manifest_path),
+            "split_annotations_sha256": manifest.splits[split].sha256,
+        },
+        "split": split,
+        "samples": len(records),
+        "methodology": {
+            "preprocessing": PREPROCESSING_VERSION,
+            "decoder": f"beam(width={beam_width})" if beam_width > 1 else "greedy",
+            "normalization": "NFC; 'normalized' mode also collapses whitespace; case preserved",
+            "metric_definitions": "docs/evaluation/recognition-metrics.md",
+            "batch_size": batch_size,
+            "timing": "wall-clock per batch after one warm-up batch, includes preprocessing and decoding; "
+            "accelerator synchronized per batch",
+            "exclusions": "none",
+        },
+        "hardware": detect_device(device).to_dict(),
+        "runtime": runtime_versions(),
+        "evaluator_git_commit": git_commit(),
+        "metrics": metrics,
+        "performance": {
+            "lines_per_second": round(len(records) / total, 2) if total else None,
+            "batch_latency_ms": _percentiles(batch_latencies_ms),
+            "total_seconds": round(total, 3),
+        },
+        "error_samples": errors,
+        "limitations": [
+            "Synthetic data results do not predict accuracy on real scanned documents."
+            if manifest.origin.type.value == "synthetic"
+            else "See dataset card for limitations.",
+            "Scores are raw model posteriors, not calibrated probabilities.",
+        ],
+    }
+    if write_report:
+        name = f"{manifest.dataset.id}-{manifest.dataset.version}-{split}.json"
+        atomic_write_json(Path(artifact_dir) / "evaluations" / name, out)
+    return out

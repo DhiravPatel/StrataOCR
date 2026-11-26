@@ -1,0 +1,3 @@
+model: active
+manifest: datasets/synthetic/strata-synth-pages-smoke/manifest.yaml
+split: test

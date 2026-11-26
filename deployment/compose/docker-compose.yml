@@ -1,0 +1,31 @@
+# Single-node self-hosted deployment. Publishes the API on localhost only; put a TLS reverse proxy in front
+# for remote access. Models are mounted read-write so the registry can record evaluations.
+services:
+  strataocr:
+    image: strataocr:local
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - strata-data:/data
+      - ../../artifacts:/artifacts
+    environment:
+      STRATAOCR_DEVICE: cpu
+      STRATAOCR_MAX_QUEUE: "16"
+      STRATAOCR_WORKERS: "1"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 6g
+    restart: unless-stopped
+volumes:
+  strata-data:

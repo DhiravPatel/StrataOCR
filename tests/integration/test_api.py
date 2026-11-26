@@ -1,0 +1,683 @@
+"""End-to-end REST API tests with really trained (tiny) models — no fake OCR results.
+
+Fake pipelines are used only where noted to hold a worker busy (queue_full, cancel, timeout, crash
+isolation); those tests never produce or assert OCR output. They run inside the worker child processes
+(``worker_fakes.py``, selected via the test-only ``Settings.worker_pipeline_factory``).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+import psutil
+import pytest
+from fastapi.testclient import TestClient
+
+from strataocr.api.app import create_app
+from strataocr.api.settings import Settings
+from strataocr.api.storage import Store
+from strataocr.pipeline.schema import OCRResult
+
+
+def page_png(tiny_pages_dataset) -> bytes:
+    return sorted((tiny_pages_dataset.parent / "images" / "test").glob("*.png"))[0].read_bytes()
+
+
+def make_settings(data_dir: Path, artifacts: Path, **kw) -> Settings:
+    kw.setdefault("rate_limit_per_minute", 100_000)
+    return Settings(data_dir=data_dir, artifacts=artifacts, device="cpu", **kw)
+
+
+def make_key(settings: Settings, role: str, workspace: str = "ws-a") -> dict:
+    st = Store(settings.data_dir)
+    ws = st.ensure_workspace(workspace)
+    raw, _ = st.create_key(ws["id"], f"{role}-key", role)
+    return {"Authorization": f"Bearer {raw}"}
+
+
+def upload(c: TestClient, h: dict, data: bytes, name: str = "page.png"):
+    return c.post("/api/v1/documents", headers=h, files={"file": (name, data, "application/octet-stream")})
+
+
+def wait_job(c: TestClient, h: dict, job_id: str, timeout: float = 180.0, until=("succeeded", "failed", "cancelled")):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        r = c.get(f"/api/v1/ocr/jobs/{job_id}", headers=h)
+        assert r.status_code == 200, r.text
+        if r.json()["data"]["status"] in until:
+            return r.json()["data"]
+        time.sleep(0.1)
+    raise AssertionError(f"job {job_id} did not reach {until}")
+
+
+# ----------------------------------------------------------------------------- real-model app
+@pytest.fixture(scope="module")
+def api(tiny_models, tmp_path_factory):
+    s = make_settings(tmp_path_factory.mktemp("api") / "var", tiny_models["artifacts"])
+    app = create_app(s)
+    keys = {r: make_key(s, r) for r in ("admin", "operator", "reviewer", "readonly")}
+    with TestClient(app) as c:
+        yield c, s, keys, app
+
+
+@pytest.fixture(scope="module")
+def done_job(api, tiny_pages_dataset):
+    c, s, keys, _ = api
+    h = keys["operator"]
+    doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+    r = c.post("/api/v1/ocr/jobs", headers={**h, "X-Request-ID": "req-e2e-1"}, json={"document_id": doc["id"]})
+    assert r.status_code == 202, r.text
+    job = wait_job(c, h, r.json()["data"]["id"])
+    return doc, job
+
+
+def test_health_live_and_ready(api):
+    c, *_ = api
+    r = c.get("/api/v1/health/live")
+    assert r.status_code == 200 and r.json()["data"]["status"] == "live"
+    assert r.json()["meta"]["api_version"] == "v1" and r.json()["error"] is None
+    r = c.get("/api/v1/health/ready")
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert set(d["models"]) == {"strataocr-recognition-ctc", "strataocr-detection-seg"}
+    assert d["workers"] == 1
+
+
+def test_security_headers_and_request_id(api):
+    c, _, keys, _ = api
+    r = c.get("/api/v1/health/live", headers={"X-Request-ID": "client-abc-123"})
+    assert r.headers["x-request-id"] == "client-abc-123" == r.json()["meta"]["request_id"]
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["content-security-policy"].startswith("default-src 'none'")
+    assert r.headers["referrer-policy"] == "no-referrer"
+    r = c.get("/api/v1/health/live", headers={"X-Request-ID": "bad id with spaces/../"})
+    assert r.headers["x-request-id"] != "bad id with spaces/../"
+    assert r.headers["x-request-id"] == r.json()["meta"]["request_id"]
+    assert (
+        "access-control-allow-origin"
+        not in c.get("/api/v1/health/live", headers={"Origin": "https://evil.example"}).headers
+    )
+
+
+def test_capabilities(api):
+    c, _, keys, _ = api
+    assert c.get("/api/v1/capabilities").status_code == 401
+    r = c.get("/api/v1/capabilities", headers=keys["readonly"])
+    assert r.status_code == 200
+    d = r.json()["data"]
+    assert d["export_formats"] == ["json", "txt", "md", "csv", "html", "table_csv", "pdf"]
+    assert d["limits"]["preview_max_bytes"] == 10 * 1024 * 1024
+    assert all(lang["status"] == "experimental: synthetic-only evaluation" for lang in d["languages"])
+    assert {"en", "hi", "ta"} <= {lang["code"] for lang in d["languages"]}
+    assert d["backend"]["selected"] == "cpu"
+    assert d["features"]["training_api"] is False and d["features"]["model_promotion_api"] is False
+
+
+def test_me_reports_caller_role_without_secrets(api):
+    c, _, keys, _ = api
+    assert c.get("/api/v1/me").status_code == 401
+    for role, h in keys.items():
+        r = c.get("/api/v1/me", headers=h)
+        assert r.status_code == 200, r.text
+        d = r.json()["data"]
+        assert d["role"] == role and d["name"] == f"{role}-key" and d["key_id"]
+        assert "capabilities:read" in d["permissions"]
+        assert ("keys:manage" in d["permissions"]) == (role == "admin")
+        raw = h["Authorization"].split(" ", 1)[1]
+        assert raw not in r.text and "hash" not in r.text
+
+
+def test_models_endpoints(api):
+    c, _, keys, _ = api
+    r = c.get("/api/v1/models", headers=keys["readonly"])
+    fams = {m["family"]: m for m in r.json()["data"]}
+    assert fams["strataocr-recognition-ctc"]["active_version"]
+    rv = c.get("/api/v1/models/strataocr-recognition-ctc/versions", headers=keys["readonly"]).json()["data"]
+    assert rv and all("artifact_dir" not in v for v in rv)
+    ver = fams["strataocr-recognition-ctc"]["active_version"]
+    path = f"/api/v1/models/strataocr-recognition-ctc/versions/{ver}"
+    assert c.get(path, headers=keys["readonly"]).status_code == 403
+    r = c.get(path, headers=keys["admin"])
+    assert r.status_code == 200
+    assert r.json()["data"]["provenance"]["model_version"] == ver
+    assert "/Users/" not in r.text and "artifact_dir" not in r.json()["data"]
+    assert c.get("/api/v1/models/nope/versions", headers=keys["readonly"]).status_code == 404
+
+
+def test_upload_job_result_export_end_to_end(api, done_job):
+    c, s, keys, _ = api
+    h = keys["operator"]
+    doc, job = done_job
+    assert doc["mime"] == "image/png" and doc["filename"] == "page.png" and len(doc["sha256"]) == 64
+    assert job["status"] == "succeeded", job
+    assert job["progress"]["fraction"] == 1.0 and job["result_available"]
+    r = c.get(f"/api/v1/ocr/jobs/{job['id']}/result", headers=keys["readonly"])
+    assert r.status_code == 200
+    res = OCRResult.model_validate(r.json()["data"])
+    assert res.document_id == doc["id"] and res.request_id == "req-e2e-1"
+    assert len(res.pages) == 1 and res.pages[0].error is None
+    assert "smoke_test_model" in {w.code for w in res.warnings}
+    d = c.get(f"/api/v1/documents/{doc['id']}", headers=keys["readonly"]).json()["data"]
+    assert d["status"] == "succeeded" and d["pages"] == 1
+    # result file stored under generated ids only
+    rpath = c.app.state.store.result_path(_ws(s, "ws-a"), job["id"])
+    assert rpath.is_file() and rpath.name == f"{job['id']}.json"
+    formats = (("json", "application/json"), ("txt", "text/plain"), ("md", "text/markdown"), ("csv", "text/csv"))
+    for fmt, media in formats:
+        assert (
+            c.get(f"/api/v1/documents/{doc['id']}/export", params={"format": fmt}, headers=keys["readonly"]).status_code
+            == 403
+        )
+        r = c.get(f"/api/v1/documents/{doc['id']}/export", params={"format": fmt}, headers=keys["reviewer"])
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"].startswith(media)
+        assert r.headers["content-disposition"] == f'attachment; filename="{doc["id"]}.{fmt}"'
+        assert r.content
+    OCRResult.model_validate_json(
+        c.get(f"/api/v1/documents/{doc['id']}/export", params={"format": "json"}, headers=keys["reviewer"]).content
+    )
+    r = c.get(f"/api/v1/documents/{doc['id']}/export", params={"format": "exe"}, headers=keys["reviewer"])
+    assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"
+    lst = c.get("/api/v1/ocr/jobs", headers=h, params={"status": "succeeded"}).json()
+    assert job["id"] in {j["id"] for j in lst["data"]} and lst["meta"]["pagination"]["total"] >= 1
+    docs = c.get("/api/v1/documents", headers=h, params={"status": "succeeded", "limit": 10}).json()
+    assert doc["id"] in {x["id"] for x in docs["data"]}
+
+
+def _ws(s: Settings, name: str) -> str:
+    return Store(s.data_dir).ensure_workspace(name)["id"]
+
+
+def test_result_conflict_when_not_succeeded(api, tiny_pages_dataset):
+    c, _, keys, app = api
+    h = keys["operator"]
+    doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+    ws = _ws(app.state.settings, "ws-a")
+    job, _ = app.state.store.create_job(ws, doc["id"], None, None)  # row only, never enqueued
+    r = c.get(f"/api/v1/ocr/jobs/{job['id']}/result", headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "result_not_ready"
+    r = c.get(f"/api/v1/documents/{doc['id']}/export", headers=keys["reviewer"])
+    assert r.status_code == 409
+
+
+def test_idempotency(api, tiny_pages_dataset):
+    c, _, keys, _ = api
+    h = keys["operator"]
+    d1 = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+    d2 = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+    hk = {**h, "Idempotency-Key": "idem-key-1"}
+    r1 = c.post("/api/v1/ocr/jobs", headers=hk, json={"document_id": d1["id"]})
+    r2 = c.post("/api/v1/ocr/jobs", headers=hk, json={"document_id": d1["id"]})
+    assert r1.status_code == 202 and r2.status_code == 200
+    assert r1.json()["data"]["id"] == r2.json()["data"]["id"]
+    assert r2.json()["meta"]["idempotent_replay"] is True
+    r3 = c.post("/api/v1/ocr/jobs", headers=hk, json={"document_id": d2["id"]})
+    assert r3.status_code == 409 and r3.json()["error"]["code"] == "conflict"
+    bad = c.post("/api/v1/ocr/jobs", headers={**h, "Idempotency-Key": "bad key!"}, json={"document_id": d1["id"]})
+    assert bad.status_code == 422
+    assert c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": d1["id"], "x": 1}).status_code == 422
+    assert c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": "0" * 32}).status_code == 404
+    wait_job(c, h, r1.json()["data"]["id"])
+
+
+def test_preview(api, tiny_pages_dataset):
+    c, _, keys, _ = api
+    files = {"file": ("p.png", page_png(tiny_pages_dataset), "image/png")}
+    assert c.post("/api/v1/ocr/preview", headers=keys["reviewer"], files=files).status_code == 403
+    r = c.post("/api/v1/ocr/preview", headers=keys["operator"], files=files)
+    assert r.status_code == 200, r.text
+    res = OCRResult.model_validate(r.json()["data"])
+    assert res.document_id is None and len(res.pages) == 1
+    r = c.post(
+        "/api/v1/ocr/preview",
+        headers=keys["operator"],
+        files={"file": ("x.pdf", b"%PDF-1.4\n%fake\n", "application/pdf")},
+    )
+    assert r.status_code == 400 and r.json()["error"]["code"] == "input_rejected"
+
+
+def test_delete_document(api, done_job, tiny_pages_dataset):
+    c, s, keys, app = api
+    h = keys["operator"]
+    doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+    job = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+    wait_job(c, h, job["id"])
+    ws = _ws(s, "ws-a")
+    upath = app.state.store.upload_path(ws, doc["id"])
+    rpath = app.state.store.result_path(ws, job["id"])
+    assert upath.is_file() and rpath.is_file()
+    assert c.delete(f"/api/v1/documents/{doc['id']}", headers=keys["reviewer"]).status_code == 403
+    r = c.delete(f"/api/v1/documents/{doc['id']}", headers=h)
+    assert r.status_code == 200 and r.json()["data"]["deleted"] is True
+    assert not upath.exists() and not rpath.exists()
+    for path in (
+        f"/api/v1/documents/{doc['id']}",
+        f"/api/v1/ocr/jobs/{job['id']}",
+        f"/api/v1/ocr/jobs/{job['id']}/result",
+        f"/api/v1/documents/{doc['id']}/export",
+    ):
+        assert c.get(path, headers=keys["admin"]).status_code == 404, path
+    assert c.delete(f"/api/v1/documents/{doc['id']}", headers=h).status_code == 404
+    audit = c.get("/api/v1/audit", headers=keys["admin"]).json()["data"]
+    actions = [(a["action"], a["target"]) for a in audit]
+    assert ("document.delete", doc["id"]) in actions and ("document.upload", doc["id"]) in actions
+    assert c.get("/api/v1/audit", headers=h).status_code == 403
+
+
+def test_admin_keys_system_experiments_datasets(api, tiny_models):
+    c, s, keys, _ = api
+    a = keys["admin"]
+    r = c.post("/api/v1/admin/keys", headers=a, json={"name": "ci", "role": "readonly"})
+    assert r.status_code == 201
+    new = r.json()["data"]
+    assert new["key"].startswith("sk_strata_") and new["role"] == "readonly"
+    assert c.post("/api/v1/admin/keys", headers=a, json={"name": "x", "role": "root"}).status_code == 422
+    r = c.post("/api/v1/admin/keys", headers=keys["operator"], json={"name": "x", "role": "admin"})
+    assert r.status_code == 403
+    listed = c.get("/api/v1/admin/keys", headers=a).json()["data"]
+    assert new["id"] in {k["id"] for k in listed} and all("key" not in k and "key_hash" not in k for k in listed)
+    nh = {"X-API-Key": new["key"]}
+    assert c.get("/api/v1/documents", headers=nh).status_code == 200
+    assert c.delete(f"/api/v1/admin/keys/{new['id']}", headers=a).json()["data"]["revoked_at"]
+    assert c.get("/api/v1/documents", headers=nh).status_code == 401
+    sysr = c.get("/api/v1/system", headers=a)
+    assert sysr.status_code == 200 and sysr.json()["data"]["backend"]["selected"] == "cpu"
+    assert c.get("/api/v1/system", headers=keys["operator"]).status_code == 403
+    exps = c.get("/api/v1/experiments", headers=a)
+    assert exps.status_code == 200
+    runs = exps.json()["data"]
+    assert runs and all("run_dir" not in r for r in runs) and "/Users/" not in exps.text
+    m = c.get(f"/api/v1/experiments/{runs[0]['run_id']}/metrics", headers=a)
+    assert m.status_code == 200 and isinstance(m.json()["data"], list)
+    assert c.get("/api/v1/experiments/nope/metrics", headers=a).status_code == 404
+    assert c.get("/api/v1/experiments", headers=keys["operator"]).status_code == 403
+    ds = c.get("/api/v1/datasets", headers=a)
+    assert ds.status_code == 200 and ds.json()["data"] == []  # no datasets_root configured in this app
+
+
+def test_datasets_listing(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", datasets_root=tiny_pages_dataset.parent.parent)
+    with TestClient(create_app(s)) as c:
+        r = c.get("/api/v1/datasets", headers=make_key(s, "admin"))
+    d = r.json()["data"]
+    assert [x["id"] for x in d] == ["tiny-pages"]
+    assert d[0]["splits"] == {"train": 6, "validation": 2, "test": 3}
+    assert d[0]["license"]["spdx"] and d[0]["version"]
+
+
+# ----------------------------------------------------------------------------- no-model app
+def test_readiness_503_and_model_unavailable_job(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty-artifacts")
+    with TestClient(create_app(s)) as c:
+        r = c.get("/api/v1/health/ready")
+        assert r.status_code == 503
+        assert r.json()["data"] is None and r.json()["error"]["code"] == "model_unavailable"
+        assert not (tmp_path / "empty-artifacts").exists()  # readiness probe has no side effects
+        h = make_key(s, "operator")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        job = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        final = wait_job(c, h, job["id"], timeout=30)
+        assert final["status"] == "failed" and final["error"]["code"] == "model_unavailable"
+        r = c.get(f"/api/v1/ocr/jobs/{job['id']}/result", headers=h)
+        assert r.status_code == 409
+        r = c.post("/api/v1/ocr/preview", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
+        assert r.status_code == 503 and r.json()["error"]["code"] == "model_unavailable"
+        assert c.get("/api/v1/models", headers=h).json()["data"] == []
+
+
+def test_queue_full_and_cancel(tmp_path, tiny_pages_dataset):
+    # the blocking fake holds the single worker child; it produces no results
+    s = make_settings(tmp_path / "var", tmp_path / "empty", max_queue=1, workers=1,
+                      worker_pipeline_factory="worker_fakes:blocking")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j1 = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        assert wait_job(c, h, j1["id"], until=("running",))["status"] == "running"
+        j2 = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]})
+        assert j2.status_code == 202
+        j3 = c.post("/api/v1/ocr/jobs", headers={**h, "Idempotency-Key": "k3"}, json={"document_id": doc["id"]})
+        assert j3.status_code == 503 and j3.json()["error"]["code"] == "queue_full"
+        assert c.get("/api/v1/ocr/jobs", headers=h).json()["meta"]["pagination"]["total"] == 2
+        # cancel the queued job: immediate
+        r = c.post(f"/api/v1/ocr/jobs/{j2.json()['data']['id']}/cancel", headers=h)
+        assert r.status_code == 200 and r.json()["data"]["status"] == "cancelled"
+        # cancel the running job: cooperative cancel message to the child (no kill needed)
+        r = c.post(f"/api/v1/ocr/jobs/{j1['id']}/cancel", headers=h)
+        assert r.status_code == 200 and r.json()["data"]["cancel_requested"] is True
+        final = wait_job(c, h, j1["id"], timeout=10)
+        assert final["status"] == "cancelled" and final["error"]["code"] == "cancelled"
+        r = c.post(f"/api/v1/ocr/jobs/{j1['id']}/cancel", headers=h)
+        assert r.status_code == 200 and r.json()["data"]["status"] == "cancelled"
+        # queue drained: the idempotent retry of the rejected request now succeeds
+        j3b = c.post("/api/v1/ocr/jobs", headers={**h, "Idempotency-Key": "k3"}, json={"document_id": doc["id"]})
+        assert j3b.status_code == 202
+        c.post(f"/api/v1/ocr/jobs/{j3b.json()['data']['id']}/cancel", headers=h)
+        assert app.state.jobs.job_workers[0].restarts == 0  # cooperative cancel did not kill the child
+        pids = [w.pid for w in (*app.state.jobs.job_workers, *app.state.jobs.preview_workers)]
+    assert app.state.jobs.alive_workers() == 0  # graceful shutdown joined the supervisor thread
+    _assert_reaped(app, pids)
+
+
+def _assert_reaped(app, pids):
+    """Every worker child was joined (no zombies, nothing left running)."""
+    assert all(w.proc is None for w in (*app.state.jobs.job_workers, *app.state.jobs.preview_workers))
+    pids = [pid for pid in pids if pid is not None]  # preview children start lazily
+    assert pids and os.getpid() not in pids
+    assert not any(psutil.pid_exists(pid) for pid in pids)
+    assert not psutil.Process().children(recursive=True) or all(
+        ch.pid not in pids for ch in psutil.Process().children(recursive=True))
+
+
+def test_job_timeout(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", job_timeout_s=0.5,
+                      worker_pipeline_factory="worker_fakes:blocking")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        w = app.state.jobs.job_workers[0]
+        pid0 = w.pid
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        final = wait_job(c, h, j["id"], timeout=15)
+        assert final["status"] == "failed" and final["error"]["code"] == "timeout"
+        # hard timeout: the child was killed and replaced by a fresh one
+        assert w.restarts == 1 and w.pid != pid0 and w.is_alive() and not psutil.pid_exists(pid0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX-only")
+def test_timeout_kill_reaches_grandchildren(tmp_path, tiny_pages_dataset):
+    from worker_fakes import grandchild_pid_file
+
+    pid_file = grandchild_pid_file(os.getpid())
+    pid_file.unlink(missing_ok=True)
+    s = make_settings(tmp_path / "var", tmp_path / "empty", job_timeout_s=3,
+                      worker_pipeline_factory="worker_fakes:spawns_grandchild")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        final = wait_job(c, h, j["id"], timeout=15)
+        assert final["error"]["code"] == "timeout"
+    gpid = int(pid_file.read_text())
+    pid_file.unlink()
+    deadline = time.monotonic() + 5
+    while psutil.pid_exists(gpid) and psutil.Process(gpid).status() != psutil.STATUS_ZOMBIE:
+        assert time.monotonic() < deadline, "grandchild survived the process-group kill"
+        time.sleep(0.05)
+
+
+def test_cancel_kills_unresponsive_worker(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", cancel_grace_s=0.3,
+                      worker_pipeline_factory="worker_fakes:stubborn")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        w = app.state.jobs.job_workers[0]
+        pid0 = w.pid
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        wait_job(c, h, j["id"], until=("running",), timeout=10)
+        t0 = time.monotonic()
+        assert c.post(f"/api/v1/ocr/jobs/{j['id']}/cancel", headers=h).status_code == 200
+        final = wait_job(c, h, j["id"], timeout=10)
+        assert final["status"] == "cancelled" and final["error"]["code"] == "cancelled"
+        assert time.monotonic() - t0 < 5  # killed after the grace period, not after the 60 s sleep
+        assert w.restarts == 1 and w.pid != pid0 and w.is_alive()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="RLIMIT_CPU is POSIX-only")
+def test_worker_cpu_rlimit(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", job_timeout_s=30, worker_cpu_limit_s=1,
+                      worker_pipeline_factory="worker_fakes:spinning")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        final = wait_job(c, h, j["id"], timeout=20)  # SIGXCPU long before the 30 s wall-clock timeout
+        assert final["status"] == "failed" and final["error"]["code"] == "timeout"
+        assert "CPU" in final["error"]["message"]
+        assert app.state.jobs.job_workers[0].restarts == 1
+
+
+def test_shutdown_interrupts_running_job_and_reaps_children(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", shutdown_grace_s=0.3, cancel_grace_s=0.3,
+                      worker_pipeline_factory="worker_fakes:stubborn")
+    app = create_app(s)
+    st = Store(s.data_dir)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        wait_job(c, h, j["id"], until=("running",), timeout=10)
+        pids = [w.pid for w in (*app.state.jobs.job_workers, *app.state.jobs.preview_workers)]
+        t0 = time.monotonic()
+    assert time.monotonic() - t0 < 10
+    row = st.get_job(_ws(s, "ws-a"), j["id"])
+    assert row["status"] == "failed" and row["error_code"] == "interrupted"
+    _assert_reaped(app, pids)
+
+
+def test_worker_crash_isolation(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", worker_pipeline_factory="worker_fakes:exploding")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        for _ in range(2):
+            j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+            final = wait_job(c, h, j["id"], timeout=15)
+            assert final["status"] == "failed" and final["error"]["code"] == "internal_error"
+            assert "/Users/" not in json.dumps(final)
+        assert app.state.jobs.alive_workers() == 1
+        assert app.state.jobs.job_workers[0].restarts == 0  # a Python exception does not kill the child
+
+
+@pytest.mark.parametrize("marker,exit_desc", [(b"CRASH-EXIT", "exit code 139"), (b"CRASH-SEGV", "SIGSEGV")])
+def test_worker_process_crash_is_isolated(tmp_path, tiny_pages_dataset, marker, exit_desc):
+    if exit_desc == "SIGSEGV" and sys.platform == "win32":
+        pytest.skip("POSIX signals")
+    s = make_settings(tmp_path / "var", tmp_path / "empty", worker_pipeline_factory="worker_fakes:crashing")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        w = app.state.jobs.job_workers[0]
+        pid0 = w.pid
+        bad = upload(c, h, page_png(tiny_pages_dataset) + marker).json()["data"]
+        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": bad["id"]}).json()["data"]
+        final = wait_job(c, h, j["id"], timeout=15)
+        assert final["status"] == "failed" and final["error"]["code"] == "worker_crashed"
+        assert exit_desc in final["error"]["message"]
+        assert c.get("/api/v1/health/live").status_code == 200  # the API process is unaffected
+        assert w.restarts == 1 and w.pid != pid0 and w.is_alive()
+        # the next job is served by the fresh child (structured error from the fake, not a crash)
+        good = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j2 = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": good["id"]}).json()["data"]
+        final2 = wait_job(c, h, j2["id"], timeout=15)
+        assert final2["status"] == "failed" and final2["error"]["code"] == "input_rejected"
+        assert f"pid {w.pid}" in final2["error"]["message"]
+        # preview crashes are isolated the same way
+        r = c.post("/api/v1/ocr/preview", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset) + marker)})
+        assert r.status_code == 500 and r.json()["error"]["code"] == "worker_crashed"
+        assert app.state.jobs.preview_workers[0].restarts == 1
+        r = c.post("/api/v1/ocr/preview", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
+        assert r.status_code == 400 and r.json()["error"]["code"] == "input_rejected"
+
+
+def test_preview_timeout_kills_preview_worker(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", preview_timeout_s=0.5,
+                      worker_pipeline_factory="worker_fakes:stubborn")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        pw = app.state.jobs.preview_workers[0]
+        assert pw.pid is None  # preview children start on first use
+        t0 = time.monotonic()
+        r = c.post("/api/v1/ocr/preview", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
+        assert r.status_code == 504 and r.json()["error"]["code"] == "timeout"
+        assert time.monotonic() - t0 < 10
+        assert pw.restarts == 1 and pw.is_alive()
+        pid1 = pw.pid
+        r = c.post("/api/v1/ocr/preview", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
+        assert r.status_code == 504 and pw.restarts == 2 and pw.pid != pid1 and not psutil.pid_exists(pid1)
+        assert app.state.jobs.job_workers[0].restarts == 0  # job workers are separate processes
+
+
+def test_restart_marks_stale_jobs_interrupted(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty")
+    st = Store(s.data_dir)
+    ws = st.ensure_workspace("ws-a")["id"]
+    doc = st.create_document(ws, "p.png", "image/png", page_png(tiny_pages_dataset), 1)
+    j1, _ = st.create_job(ws, doc["id"], None, None)
+    j2, _ = st.create_job(ws, doc["id"], None, None)
+    st.mark_running(ws, j2["id"])
+    with TestClient(create_app(s)):
+        pass
+    for j in (j1, j2):
+        row = st.get_job(ws, j["id"])
+        assert row["status"] == "failed" and row["error_code"] == "interrupted"
+
+
+def test_retention_purge(tmp_path, tiny_pages_dataset):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", retention_days=7)
+    st = Store(s.data_dir)
+    ws = st.ensure_workspace("ws-a")["id"]
+    old = st.create_document(ws, "old.png", "image/png", page_png(tiny_pages_dataset), 1)
+    new = st.create_document(ws, "new.png", "image/png", page_png(tiny_pages_dataset), 1)
+    with sqlite3.connect(s.db_path) as conn:
+        conn.execute("UPDATE documents SET created_at='2000-01-01T00:00:00.000+00:00' WHERE id=?", (old["id"],))
+    with TestClient(create_app(s)):
+        pass
+    assert not st.upload_path(ws, old["id"]).exists() and st.upload_path(ws, new["id"]).exists()
+    ids = {d["id"] for d in st.list_documents(ws, 10, 0, None)[0]}
+    assert ids == {new["id"]}
+
+
+def test_schema_migration_table(tmp_path):
+    st = Store(tmp_path / "var")
+    assert st.schema_version() == 1
+    assert Store(tmp_path / "var").migrate() == 1  # idempotent
+    with sqlite3.connect(st.db_path) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_cli_admin_create_and_list_keys(tmp_path, capsys):
+    from strataocr.cli.main import main
+
+    data_dir = tmp_path / "var"
+    assert (
+        main(
+            [
+                "--json",
+                "admin",
+                "create-key",
+                "--workspace",
+                "team1",
+                "--role",
+                "reviewer",
+                "--name",
+                "laptop",
+                "--data-dir",
+                str(data_dir),
+            ]
+        )
+        == 0
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert out["key"].startswith("sk_strata_") and out["role"] == "reviewer"
+    assert main(["admin", "list-keys", "--data-dir", str(data_dir)]) == 0
+    listing = capsys.readouterr().out
+    assert "team1" in listing and "reviewer" in listing and out["key"] not in listing
+    assert (
+        main(
+            [
+                "admin",
+                "create-key",
+                "--workspace",
+                "../bad",
+                "--role",
+                "admin",
+                "--name",
+                "x",
+                "--data-dir",
+                str(data_dir),
+            ]
+        )
+        == 2
+    )
+    s = make_settings(data_dir, tmp_path / "empty")
+    with TestClient(create_app(s)) as c:
+        r = c.get("/api/v1/documents", headers={"Authorization": f"Bearer {out['key']}"})
+        assert r.status_code == 200
+        assert (
+            c.post(
+                "/api/v1/documents",
+                headers={"Authorization": f"Bearer {out['key']}"},
+                files={"file": ("a.png", b"\x89PNG\r\n\x1a\n" + b"0" * 32)},
+            ).status_code
+            == 403
+        )
+
+
+def test_settings_from_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("STRATAOCR_MAX_QUEUE", "3")
+    monkeypatch.setenv("STRATAOCR_WORKERS", "2")
+    monkeypatch.setenv("STRATAOCR_RATE_LIMIT_PER_MINUTE", "7")
+    monkeypatch.setenv("STRATAOCR_CORS_ORIGINS", "http://localhost:5173, http://127.0.0.1:5173")
+    monkeypatch.setenv("STRATAOCR_MAX_UPLOAD_BYTES", "1234")
+    s = Settings.from_env(artifacts=tmp_path / "a", data_dir=tmp_path / "d")
+    assert (s.max_queue, s.workers, s.rate_limit_per_minute, s.limits.max_bytes) == (3, 2, 7, 1234)
+    assert s.cors_origins == ("http://localhost:5173", "http://127.0.0.1:5173")
+    assert s.device == "auto" and s.data_dir == tmp_path / "d"
+    with pytest.raises(ValueError):
+        Settings(data_dir=tmp_path, artifacts=tmp_path, cors_origins=("*",))
+
+
+def test_cors_only_for_configured_origins(tmp_path):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", cors_origins=("http://localhost:5173",))
+    with TestClient(create_app(s)) as c:
+        ok = c.get("/api/v1/health/live", headers={"Origin": "http://localhost:5173"})
+        assert ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        bad = c.get("/api/v1/health/live", headers={"Origin": "https://evil.example"})
+        assert "access-control-allow-origin" not in bad.headers
+
+
+def test_page_image_and_searchable_pdf_export(api, done_job):
+    import io
+
+    import pypdfium2 as pdfium
+    from PIL import Image
+
+    c, s, keys, _ = api
+    doc, job = done_job
+    r = c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=keys["readonly"])
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    res = OCRResult.model_validate(
+        c.get(f"/api/v1/ocr/jobs/{job['id']}/result", headers=keys["readonly"]).json()["data"]
+    )
+    img = Image.open(io.BytesIO(r.content))
+    assert img.size == (res.pages[0].width, res.pages[0].height)  # overlay geometry matches the served image
+    assert c.get(f"/api/v1/documents/{doc['id']}/pages/5/image", headers=keys["readonly"]).status_code == 404
+    r = c.get(f"/api/v1/documents/{doc['id']}/export?format=pdf", headers=keys["operator"])
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    text = pdfium.PdfDocument(r.content)[0].get_textpage().get_text_range()
+    for word in res.pages[0].text.split()[:5]:
+        assert word in text
+
+
+def test_html_export_and_table_csv_refusal_without_tables(api, done_job):
+    c, s, keys, _ = api
+    doc, _job = done_job
+    r = c.get(f"/api/v1/documents/{doc['id']}/export?format=html", headers=keys["operator"])
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert b"may contain recognition errors" in r.content
+    r = c.get(f"/api/v1/documents/{doc['id']}/export?format=table_csv", headers=keys["operator"])
+    assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"  # no table: refused, not faked

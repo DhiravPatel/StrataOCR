@@ -1,0 +1,584 @@
+"""End-to-end OCR: validate -> decode/rasterize -> quality -> detect -> deskew -> crop -> recognize ->
+script hints -> reading order -> structured result.
+
+Only StrataOCR's own registered models are used. If a model is missing, ``ModelUnavailable`` is raised —
+the pipeline never substitutes fabricated output. A failure on one page is recorded on that page and
+does not affect other pages.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from strataocr.core.errors import Cancelled, ModelUnavailable, StrataError, TimeoutExceeded
+from strataocr.core.unicode import SCRIPT_LANGUAGES, dominant_script
+from strataocr.detection.geometry import order_clockwise
+from strataocr.detection.inference import PREPROCESSING_VERSION as DET_PRE
+from strataocr.detection.inference import Detector
+from strataocr.pipeline.reading_order import Box, assemble_blocks, group_lines
+from strataocr.pipeline.schema import (
+    Block,
+    DocumentAnalysis,
+    DocumentClass,
+    Line,
+    ModelRef,
+    OCRResult,
+    Page,
+    PageQuality,
+    Table,
+    TableCell,
+    Warning_,
+    Word,
+    WordRef,
+)
+from strataocr.preprocessing.input import InputLimits, decode_image, sniff_mime
+from strataocr.preprocessing.pdf import rasterize_pdf
+from strataocr.recognition.inference import PREPROCESSING_VERSION as REC_PRE
+from strataocr.recognition.inference import Recognizer
+
+REC_FAMILY = "strataocr-recognition-ctc"
+DET_FAMILY = "strataocr-detection-seg"
+LAYOUT_FAMILY = "strataocr-layout-seg"
+CLS_FAMILY = "strataocr-doc-classifier"
+PIPELINE_VERSION = f"pipeline-v1/{DET_PRE}/{REC_PRE}"
+
+
+@dataclass
+class PipelineConfig:
+    max_side: int = 1280
+    det_threshold: float = 0.3
+    det_box_threshold: float = 0.5
+    crop_pad: float = 0.25  # tuned on the validation split (see IMPLEMENTATION_STATUS.md)
+    crop_pad_x: float = 0.0
+    low_confidence: float = 0.6
+    deskew_min_degrees: float = 1.0
+    detect_orientation: bool = True
+    use_layout: bool = True
+    orientation_sample: int = 24
+    orientation_candidates: str = "all"  # "all" = score 0/90/180/270; "axis" = box-aspect vote first
+    rec_batch_size: int = 64
+    document_timeout_s: float = 300.0
+    limits: InputLimits = InputLimits()
+
+
+def _quality(gray: np.ndarray) -> tuple[float, float]:
+    small = (
+        gray
+        if max(gray.shape) <= 1600
+        else cv2.resize(gray, None, fx=1600 / max(gray.shape), fy=1600 / max(gray.shape))
+    )
+    return float(cv2.Laplacian(small, cv2.CV_64F).var()), float(small.std() / 255.0)
+
+
+def crop_word(gray: np.ndarray, poly: np.ndarray, pad: float, pad_x: float | None = None) -> np.ndarray:
+    (cx, cy), (w, h), ang = cv2.minAreaRect(np.asarray(poly, np.float32))
+    if w < h:  # make width the long side so text is horizontal
+        w, h, ang = h, w, ang - 90
+    p = pad * h
+    px = (pad if pad_x is None else pad_x) * h  # small horizontal pad: neighbouring words are ~0.3h away
+    src = order_clockwise(cv2.boxPoints(((cx, cy), (w + 2 * px, h + 2 * p), ang))).astype(np.float32)
+    ow, oh = max(4, int(round(w + 2 * px))), max(4, int(round(h + 2 * p)))
+    dst = np.float32([[0, 0], [ow, 0], [ow, oh], [0, oh]])
+    m = cv2.getPerspectiveTransform(src, dst)
+    return cv2.warpPerspective(gray, m, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+_ROT = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+
+
+def rotate_page(gray: np.ndarray, k: int) -> np.ndarray:
+    """Rotate clockwise by k in {0, 90, 180, 270}."""
+    return gray if k == 0 else cv2.rotate(gray, _ROT[k])
+
+
+def unrotate_points(pts: np.ndarray, k: int, w: int, h: int) -> np.ndarray:
+    """Map points from a page rotated clockwise by k back to the original (w x h) page."""
+    p = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    x, y = p[:, 0], p[:, 1]
+    if k == 0:
+        return p
+    if k == 90:
+        return np.stack([y, h - x], axis=1)
+    if k == 180:
+        return np.stack([w - x, h - y], axis=1)
+    if k == 270:
+        return np.stack([w - y, x], axis=1)
+    raise ValueError(f"unsupported rotation {k}")
+
+
+def _box_poly(b: Box, k: int, w: int, h: int) -> list[tuple[float, float]]:
+    pts = np.array([[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]], dtype=np.float64)
+    return [(round(float(x), 2), round(float(y), 2)) for x, y in order_clockwise(unrotate_points(pts, k, w, h))]
+
+
+def _model_ref(prov, status: str) -> ModelRef:
+    return ModelRef(
+        family=prov.model_family,
+        version=prov.model_version,
+        checkpoint_sha256=prov.checkpoint_sha256,
+        status=status,
+        smoke_test=prov.smoke_test,
+        track=prov.track,
+    )
+
+
+def _has_real_heldout_eval(artifact_dir: Path) -> bool:
+    ev = artifact_dir / "evaluations"
+    if not ev.is_dir():
+        return False
+    for f in ev.glob("*.json"):
+        r = json.loads(f.read_text(encoding="utf-8"))
+        if r.get("split") == "test" and r.get("dataset", {}).get("origin") != "synthetic":
+            return True
+    return False
+
+
+class OCRPipeline:
+    def __init__(
+        self,
+        detector: Detector,
+        recognizer: Recognizer,
+        *,
+        det_status: str = "unregistered",
+        rec_status: str = "unregistered",
+        det_dir: Path | None = None,
+        rec_dir: Path | None = None,
+        config: PipelineConfig | None = None,
+        layout=None,
+        layout_status: str = "unregistered",
+        classifier=None,
+        classifier_status: str = "unregistered",
+    ):
+        self.classifier = classifier
+        self.cls_ref = _model_ref(classifier.provenance, classifier_status) if classifier is not None else None
+        self.detector = detector
+        self.layout = layout
+        self.layout_ref = _model_ref(layout.provenance, layout_status) if layout is not None else None
+        self.recognizer = recognizer
+        self.cfg = config or PipelineConfig()
+        self.det_ref = _model_ref(detector.provenance, det_status)
+        self.rec_ref = _model_ref(recognizer.provenance, rec_status)
+        self.real_eval = bool(
+            rec_dir and det_dir and _has_real_heldout_eval(rec_dir) and _has_real_heldout_eval(det_dir)
+        )
+        self._lock = threading.Lock()  # models are not re-entrant across threads on all backends
+
+    @classmethod
+    def from_registry(
+        cls,
+        artifacts: str | Path = "artifacts",
+        *,
+        device: str = "auto",
+        recognizer_ref: str | None = None,
+        detector_ref: str | None = None,
+        layout_ref: str | None = None,
+        config: PipelineConfig | None = None,
+    ) -> OCRPipeline:
+        from strataocr.registry.registry import ModelRegistry
+
+        reg = ModelRegistry(artifacts)
+
+        def resolve(ref: str | None, family: str) -> tuple[Path, str]:
+            if ref:
+                p = Path(ref)
+                if p.is_dir():
+                    return p, "unregistered"
+                e = reg.find_version(ref)
+                return Path(e["artifact_dir"]), e["status"]
+            e = reg.active(family)
+            if e is None:
+                raise ModelUnavailable(
+                    f"no active {family} model. Train one and run `strataocr models activate <version>`; "
+                    "StrataOCR does not fall back to any external OCR engine."
+                )
+            return Path(e["artifact_dir"]), e["status"]
+
+        rec_dir, rec_status = resolve(recognizer_ref, REC_FAMILY)
+        det_dir, det_status = resolve(detector_ref, DET_FAMILY)
+        layout, layout_status = None, "unregistered"
+        if (config is None or config.use_layout) and (layout_ref or reg.active(LAYOUT_FAMILY) is not None):
+            from strataocr.layout.inference import LayoutModel
+
+            lay_dir, layout_status = resolve(layout_ref, LAYOUT_FAMILY)  # optional model: absent = geometric only
+            layout = LayoutModel.from_artifact(lay_dir, device)
+        classifier, cls_status = None, "unregistered"
+        if reg.active(CLS_FAMILY) is not None:
+            from strataocr.document.classifier import DocClassifier
+
+            cls_dir, cls_status = resolve(None, CLS_FAMILY)
+            classifier = DocClassifier.from_artifact(cls_dir, device)
+        return cls(
+            Detector.from_artifact(det_dir, device),
+            Recognizer.from_artifact(rec_dir, device),
+            det_status=det_status,
+            rec_status=rec_status,
+            det_dir=det_dir,
+            rec_dir=rec_dir,
+            config=config,
+            layout=layout,
+            layout_status=layout_status,
+            classifier=classifier,
+            classifier_status=cls_status,
+        )
+
+    # ------------------------------------------------------------------ public entry points
+    def process_bytes(
+        self,
+        data: bytes,
+        *,
+        filename: str | None = None,
+        document_id: str | None = None,
+        cancel: threading.Event | None = None,
+        request_id: str | None = None,
+    ) -> OCRResult:
+        mime = sniff_mime(data)
+        t0 = time.perf_counter()
+        pages = (
+            rasterize_pdf(data, self.cfg.limits) if mime == "application/pdf" else [decode_image(data, self.cfg.limits)]
+        )
+        decode_ms = (time.perf_counter() - t0) * 1000
+        source = {
+            "mime": mime,
+            "bytes": len(data),
+            "filename": Path(filename).name if filename else None,
+            "pages": len(pages),
+        }
+        return self.process_pages(
+            pages,
+            source=source,
+            document_id=document_id,
+            cancel=cancel,
+            request_id=request_id,
+            extra_timings={"decode": decode_ms},
+        )
+
+    def process_image_file(self, path: str | Path) -> OCRResult:
+        return self.process_bytes(Path(path).read_bytes(), filename=str(path))
+
+    def process_pdf_file(self, path: str | Path, dpi: int | None = None) -> OCRResult:
+        if dpi:
+            from dataclasses import replace
+
+            self.cfg.limits = replace(self.cfg.limits, pdf_dpi=dpi)
+        return self.process_bytes(Path(path).read_bytes(), filename=str(path))
+
+    def process_pages(
+        self,
+        pages: list[np.ndarray],
+        *,
+        source: dict,
+        document_id: str | None = None,
+        cancel: threading.Event | None = None,
+        request_id: str | None = None,
+        extra_timings: dict | None = None,
+    ) -> OCRResult:
+        deadline = time.monotonic() + self.cfg.document_timeout_s
+        t0 = time.perf_counter()
+        out_pages: list[Page] = []
+        for i, gray in enumerate(pages):
+            if cancel is not None and cancel.is_set():
+                raise Cancelled("job cancelled")
+            if time.monotonic() > deadline:
+                raise TimeoutExceeded("document processing exceeded its time limit")
+            try:
+                out_pages.append(self._process_page(gray, i, cancel))
+            except Cancelled:
+                raise
+            except StrataError as exc:
+                out_pages.append(self._failed_page(gray, i, exc.code, exc.message))
+            except Exception as exc:  # noqa: BLE001 - isolate unexpected failures to this page
+                out_pages.append(self._failed_page(gray, i, "page_failed", type(exc).__name__))
+        warnings = []
+        for ref in (r for r in (self.det_ref, self.rec_ref, self.layout_ref, self.cls_ref) if r is not None):
+            if ref.status != "stable":
+                warnings.append(
+                    Warning_(
+                        code="model_not_stable",
+                        message=f"{ref.family}@{ref.version} status is {ref.status}; output is not release quality",
+                    )
+                )
+            if ref.smoke_test:
+                warnings.append(
+                    Warning_(
+                        code="smoke_test_model",
+                        message=f"{ref.family}@{ref.version} is a laptop "
+                        "smoke-test model trained on synthetic data only",
+                    )
+                )
+        if not self.real_eval:
+            warnings.append(
+                Warning_(
+                    code="accuracy_unmeasured_on_real_documents",
+                    message="models have no held-out evaluation on real (non-synthetic) documents",
+                )
+            )
+        result = OCRResult(
+            request_id=request_id or uuid.uuid4().hex,
+            document_id=document_id,
+            created_at=datetime.now(UTC),
+            source=source,
+            models={
+                "detector": self.det_ref,
+                "recognizer": self.rec_ref,
+                **({"layout": self.layout_ref} if self.layout_ref else {}),
+                **({"classifier": self.cls_ref} if self.cls_ref else {}),
+            },
+            preprocessing_version=PIPELINE_VERSION,
+            pages=out_pages,
+            warnings=warnings,
+            timings_ms={**(extra_timings or {}), "total": round((time.perf_counter() - t0) * 1000, 2)},
+        )
+        if out_pages:
+            result.document = self._analyze_document(result, pages[0])
+        return result
+
+    def _analyze_document(self, result: OCRResult, first_page: np.ndarray) -> DocumentAnalysis:
+        """Evidence-only fields for every document; classification only when a classifier model is active."""
+        from strataocr.document.fields import extract_fields
+
+        classification = None
+        if self.classifier is not None and self.cls_ref is not None:
+            with self._lock:
+                ranked = self.classifier.classify(first_page)
+            classification = DocumentClass(label=ranked[0][0], score=ranked[0][1], alternatives=ranked[1:4],
+                                           model=self.cls_ref)
+        return DocumentAnalysis(classification=classification, fields=extract_fields(result))
+
+    # ------------------------------------------------------------------ internals
+    def _failed_page(self, gray: np.ndarray, i: int, code: str, msg: str) -> Page:
+        h, w = gray.shape[:2]
+        return Page(
+            index=i,
+            width=w,
+            height=h,
+            quality=PageQuality(blur_variance=0, contrast=0, skew_degrees=0),
+            blocks=[],
+            text="",
+            warnings=[],
+            timings_ms={},
+            error=Warning_(code=code, message=msg),
+        )
+
+    def _detect(self, gray: np.ndarray):
+        c = self.cfg
+        return self.detector.detect(
+            gray, max_side=c.max_side, threshold=c.det_threshold, box_threshold=c.det_box_threshold
+        )
+
+    def _sample_score(self, img: np.ndarray, boxes) -> float:
+        sample = sorted(boxes, key=lambda b: -float(np.ptp(b.polygon[:, 0]) * np.ptp(b.polygon[:, 1])))
+        sample = sample[: self.cfg.orientation_sample]
+        if not sample:
+            return 0.0
+        crops = [crop_word(img, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x) for b in sample]
+        with self._lock:
+            recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size)
+        nonempty = [r.score for r in recs if r.text.strip()]
+        return float(np.mean(nonempty)) * len(nonempty) / len(recs) if nonempty else 0.0
+
+    def _orient(self, gray: np.ndarray, boxes, timings: dict) -> tuple[int, np.ndarray, list]:
+        """Choose the clockwise rotation (0/90/180/270) that makes text upright, using our own models only:
+        box aspect ratios pick the axis, recognizer confidence on a sample of words picks the direction."""
+        if not self.cfg.detect_orientation or len(boxes) < 3:
+            return 0, gray, boxes
+        t = time.perf_counter()
+        vertical = sum(
+            1 for b in boxes if np.ptp(b.polygon[:, 1]) > 1.5 * np.ptp(b.polygon[:, 0])
+        )
+        if self.cfg.orientation_candidates == "all":
+            candidates = [0, 90, 180, 270]
+        else:
+            candidates = [90, 270] if vertical > 0.5 * len(boxes) else [0, 180]
+        best: tuple[float, int, np.ndarray, list] | None = None
+        for k in candidates:
+            img = rotate_page(gray, k)
+            if k == 0:
+                bx = boxes
+            else:
+                with self._lock:
+                    bx = self._detect(img)
+            score = self._sample_score(img, bx)
+            if best is None or score > best[0]:
+                best = (score, k, img, bx)
+        timings["orientation"] = (time.perf_counter() - t) * 1000
+        assert best is not None
+        return best[1], best[2], best[3]
+
+    def _table(self, upright, unit, groups, wboxes, lines, orient, w, h, warnings) -> Table | None:
+        """Structure recognition for a layout 'table' block; cell polygons mapped back to the original page."""
+        from strataocr.core.errors import ValidationFailed
+        from strataocr.tables.structure import STRUCTURE_VERSION, recognize_table
+
+        refs, boxes, texts = [], [], []
+        for line, li in zip(lines, unit.lines, strict=True):
+            for k, wi in enumerate(groups[li].word_indices):
+                b = wboxes[wi]
+                refs.append(WordRef(line_id=line.id, word_index=k))
+                boxes.append((b.x0, b.y0, b.x1, b.y1))
+                texts.append(line.words[k].text)
+        try:
+            st = recognize_table(upright, (unit.box.x0, unit.box.y0, unit.box.x1, unit.box.y1), boxes, texts)
+        except ValidationFailed as exc:
+            warnings.append(Warning_(code="table_structure_failed", message=exc.message))
+            return None
+        cells = [
+            TableCell(row=c.row, col=c.col, row_span=c.row_span, col_span=c.col_span, text=c.text,
+                      polygon=_box_poly(Box(*c.box), orient, w, h), words=[refs[i] for i in c.word_indices])
+            for c in st.cells
+        ]
+        return Table(structure_version=STRUCTURE_VERSION, n_rows=st.n_rows, n_cols=st.n_cols, ruled=st.ruled,
+                     csv_valid=st.csv_valid, cells=cells, warnings=st.warnings)
+
+    def _process_page(self, gray: np.ndarray, index: int, cancel: threading.Event | None) -> Page:
+        timings: dict[str, float] = {}
+        warnings: list[Warning_] = []
+        h, w = gray.shape[:2]
+        blur, contrast = _quality(gray)
+        if blur < 50:
+            warnings.append(Warning_(code="blurry_page", message=f"low sharpness (laplacian variance {blur:.1f})"))
+        if contrast < 0.08:
+            warnings.append(Warning_(code="low_contrast", message=f"low contrast ({contrast:.3f})"))
+        t = time.perf_counter()
+        with self._lock:
+            boxes = self._detect(gray)
+        timings["detect"] = (time.perf_counter() - t) * 1000
+        orient, upright, boxes = self._orient(gray, boxes, timings)
+        if orient:
+            warnings.append(Warning_(code="page_rotated", message=f"page rotated {orient} degrees clockwise to read"))
+        uh, uw = upright.shape[:2]
+
+        angles = []
+        for b in boxes:
+            (_, _), (bw, bh), a = cv2.minAreaRect(b.polygon.astype(np.float32))
+            if bw < bh:
+                a -= 90
+            angles.append(((a + 45) % 90) - 45)
+        skew = float(np.median(angles)) if angles else 0.0
+        rotation = 0.0
+        if abs(skew) >= self.cfg.deskew_min_degrees and len(boxes) >= 5:
+            m = cv2.getRotationMatrix2D((uw / 2, uh / 2), skew, 1.0)
+            rotated = cv2.warpAffine(upright, m, (uw, uh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            t = time.perf_counter()
+            with self._lock:
+                boxes = self._detect(rotated)
+            timings["detect_deskewed"] = (time.perf_counter() - t) * 1000
+            inv = cv2.invertAffineTransform(m)
+            work = rotated
+            rotation = skew
+        else:
+            inv = None
+            work = upright
+        if cancel is not None and cancel.is_set():
+            raise Cancelled("job cancelled")
+
+        t = time.perf_counter()
+        crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x) for b in boxes]
+        with self._lock:
+            recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size) if crops else []
+        timings["recognize"] = (time.perf_counter() - t) * 1000
+
+        words: list[Word] = []
+        upright_boxes: list[Box] = []
+        for b, r in zip(boxes, recs, strict=True):
+            poly = b.polygon
+            if inv is not None:
+                poly = cv2.transform(poly.reshape(-1, 1, 2).astype(np.float64), inv).reshape(-1, 2)
+            if not r.text.strip():
+                continue  # detector fired but recognizer emitted nothing: drop rather than invent text
+            upright_boxes.append(Box.of(poly))
+            poly = unrotate_points(poly, orient, w, h)
+            words.append(
+                Word(
+                    polygon=[(round(float(x), 2), round(float(y), 2)) for x, y in order_clockwise(poly)],
+                    text=r.text.strip(),
+                    score=round(r.score, 4),
+                    detection_score=round(b.score, 4),
+                    script=dominant_script(r.text),
+                )
+            )
+
+        t = time.perf_counter()
+        wboxes = upright_boxes  # reading order is computed in the upright frame
+        groups = group_lines(wboxes)
+        lboxes = [g.box for g in groups if g.box is not None]
+        med_h = float(np.median([b.h for b in wboxes])) if wboxes else 1.0
+        regions = None
+        if self.layout is not None and self.cfg.use_layout:
+            with self._lock:
+                regions = [(rg.category, rg.score, Box(*rg.box)) for rg in self.layout.predict(upright)]
+        units = assemble_blocks(lboxes, med_h, regions)
+        blocks: list[Block] = []
+        line_counter = 0
+        low_conf = 0
+        for bi, unit in enumerate(units):
+            lines = []
+            bbox = unit.box
+            for li in unit.lines:
+                g = groups[li]
+                ws = [words[k] for k in g.word_indices]
+                text = " ".join(wd.text for wd in ws)
+                score = float(np.mean([wd.score for wd in ws]))
+                script = dominant_script(text)
+                low = score < self.cfg.low_confidence or any(wd.score < self.cfg.low_confidence for wd in ws)
+                low_conf += int(low)
+                lb = g.box
+                assert lb is not None
+                lines.append(
+                    Line(
+                        id=f"p{index}-l{line_counter}",
+                        reading_order=line_counter,
+                        text=text,
+                        words=ws,
+                        polygon=_box_poly(lb, orient, w, h),
+                        script=script,
+                        language_hints=SCRIPT_LANGUAGES.get(script or "", []),
+                        score=round(score, 4),
+                        low_confidence=low,
+                    )
+                )
+                line_counter += 1
+            table = None
+            if unit.type == "table" and unit.lines:
+                table = self._table(upright, unit, groups, wboxes, lines, orient, w, h, warnings)
+            blocks.append(
+                Block(
+                    id=f"p{index}-b{bi}",
+                    table=table,
+                    type=unit.type,
+                    layout_score=unit.score,
+                    reading_order=bi,
+                    lines=lines,
+                    polygon=_box_poly(bbox, orient, w, h),
+                )
+            )
+        timings["layout"] = (time.perf_counter() - t) * 1000
+        if low_conf:
+            warnings.append(
+                Warning_(
+                    code="low_confidence_lines",
+                    message=f"{low_conf} line(s) below review threshold {self.cfg.low_confidence}",
+                )
+            )
+        if not words:
+            warnings.append(Warning_(code="no_text_detected", message="no text was detected on this page"))
+        text = "\n\n".join("\n".join(ln.text for ln in b.lines) for b in blocks if b.lines)
+        return Page(
+            index=index,
+            width=w,
+            height=h,
+            rotation_applied=round(orient + rotation, 3),
+            quality=PageQuality(blur_variance=round(blur, 2), contrast=round(contrast, 4), skew_degrees=round(skew, 3)),
+            blocks=blocks,
+            text=text,
+            warnings=warnings,
+            timings_ms={k: round(v, 2) for k, v in timings.items()},
+        )

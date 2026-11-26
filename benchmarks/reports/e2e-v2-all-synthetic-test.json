@@ -1,0 +1,192 @@
+{
+  "created_at": "2026-11-25T14:45:11.756487+00:00",
+  "dataset": {
+    "id": "strata-synth-pages-smoke",
+    "origin": "synthetic",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "നൃ:",
+      "page": "test-000000",
+      "ref": "ന്മൃ:"
+    },
+    {
+      "hyp": "ഞാര്ശറ:",
+      "page": "test-000000",
+      "ref": "ഞോര്ശറ:"
+    },
+    {
+      "hyp": "ഉ",
+      "page": "test-000000",
+      "ref": "ഊ"
+    },
+    {
+      "hyp": "൧൧ം൭",
+      "page": "test-000000",
+      "ref": "൧൧൦൭"
+    },
+    {
+      "hyp": "ോ",
+      "page": "test-000000",
+      "ref": "ഘോ"
+    },
+    {
+      "hyp": "അ൩.൧൨",
+      "page": "test-000000",
+      "ref": "൯൩.൧൨"
+    },
+    {
+      "hyp": "വൈകുന്നരം",
+      "page": "test-000000",
+      "ref": "വൈകുന്നേരം"
+    },
+    {
+      "hyp": "+91 86280",
+      "page": "test-000000",
+      "ref": "+91 86280 64536"
+    },
+    {
+      "hyp": "അക്കണ്ട്",
+      "page": "test-000000",
+      "ref": "അക്കൗണ്ട്"
+    },
+    {
+      "hyp": "വൈള്ളം",
+      "page": "test-000000",
+      "ref": "വെള്ളം"
+    },
+    {
+      "hyp": "ன",
+      "page": "test-000001",
+      "ref": "ண"
+    },
+    {
+      "hyp": "விவ",
+      "page": "test-000001",
+      "ref": "விவரம்"
+    },
+    {
+      "hyp": "ம்ாசி",
+      "page": "test-000001",
+      "ref": "மாஂகூண"
+    },
+    {
+      "hyp": "ற",
+      "page": "test-000001",
+      "ref": "று"
+    },
+    {
+      "hyp": "வஸ",
+      "page": "test-000001",
+      "ref": "வ்ஸ"
+    },
+    {
+      "hyp": "டள்வோ",
+      "page": "test-000001",
+      "ref": "டளஂவோ"
+    },
+    {
+      "hyp": "தஸூ",
+      "page": "test-000001",
+      "ref": "தஸு"
+    },
+    {
+      "hyp": "ொகை",
+      "page": "test-000001",
+      "ref": "தொகை"
+    },
+    {
+      "hyp": "ள",
+      "page": "test-000001",
+      "ref": "ளூ"
+    },
+    {
+      "hyp": "ജிஹச",
+      "page": "test-000001",
+      "ref": "ஜிஹசே"
+    },
+    {
+      "hyp": "அலுவல:",
+      "page": "test-000001",
+      "ref": "அலுவலகம்"
+    },
+    {
+      "hyp": "ஓற்வ",
+      "page": "test-000001",
+      "ref": "ஒற்வு"
+    },
+    {
+      "hyp": "ஓறஹ",
+      "page": "test-000001",
+      "ref": "ஒறஹ"
+    },
+    {
+      "hyp": "கிை",
+      "page": "test-000001",
+      "ref": "கிளை"
+    },
+    {
+      "hyp": "ter",
+      "page": "test-000001",
+      "ref": "water"
+    },
+    {
+      "hyp": "ற்ஹன்சீப",
+      "page": "test-000001",
+      "ref": "ற்ஹன்சீயூ"
+    },
+    {
+      "hyp": "Subtotal Tax",
+      "page": "test-000002",
+      "ref": "Subtotal"
+    },
+    {
+      "hyp": "valid",
+      "page": "test-000002",
+      "ref": "Valid"
+    },
+    {
+      "hyp": "summary you",
+      "page": "test-000002",
+      "ref": "summary"
+    },
+    {
+      "hyp": "Total 84%",
+      "page": "test-000002",
+      "ref": "Total"
+    }
+  ],
+  "language_filter": null,
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.974829,
+    "detection_recall": 0.976783,
+    "e2e_cer": 0.151029,
+    "gt_words": 8485,
+    "matched_word_accuracy": 0.747104,
+    "pred_words": 8502,
+    "word_accuracy": 0.729758
+  },
+  "models": {
+    "detector": {
+      "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+      "family": "strataocr-detection-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "317b75a12c958223be20c6ed93e7f33c690c2b6eab735676c4f38aeceeaed951",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rec-smoke-v2-crops-20261125-135619"
+    }
+  },
+  "pages": 60,
+  "split": "test",
+  "task": "end_to_end"
+}

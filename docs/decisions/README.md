@@ -1,0 +1,29 @@
+# Architecture Decision Records
+
+Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Consequences, Risks. Status values: Proposed, Accepted, Superseded. "Accepted" means the decision is in effect and, where stated, implemented; "Proposed" means no verified implementation exists.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](ADR-0001-monorepo.md) | Monorepo and package boundaries | Accepted |
+| [0002](ADR-0002-compute-backends.md) | PyTorch and CPU/MPS/CUDA backend policy | Accepted |
+| [0003](ADR-0003-model-provenance.md) | Model provenance and scratch-training definition | Accepted |
+| [0004](ADR-0004-unicode-normalization.md) | Unicode normalization and grapheme evaluation | Accepted |
+| [0005](ADR-0005-recognition-baseline.md) | Recognition baseline (StrataRecNet, CTC) | Accepted |
+| [0006](ADR-0006-detection-baseline-geometry.md) | Detection baseline and geometry convention | Proposed |
+| [0007](ADR-0007-dataset-manifest-license.md) | Dataset manifest and license enforcement | Accepted |
+| [0008](ADR-0008-synthetic-data.md) | Synthetic data architecture | Accepted (lines, pages, crops, layout blocks) |
+| [0009](ADR-0009-sqlite-artifact-storage.md) | SQLite metadata and artifact storage | Accepted (registry, tracker) |
+| [0010](ADR-0010-api-versioning.md) | API versioning | Accepted (implemented in strataocr/api) |
+| [0011](ADR-0011-worker-isolation-limits.md) | Worker isolation and resource limits | Accepted (T-032; see amendment) |
+| [0012](ADR-0012-checkpoint-format-trust.md) | Checkpoint format and trust | Accepted |
+| [0013](ADR-0013-studio-api-boundary.md) | Studio API boundary | Accepted (studio/ uses /api/v1 only) |
+| [0014](ADR-0014-model-maturity-benchmarks.md) | Model maturity and benchmark policy | Accepted |
+| [0015](ADR-0015-layout-model.md) | Layout model and layout-aware reading order | Accepted |
+| [0016](ADR-0016-table-structure-baseline.md) | Table structure recognition baseline | Accepted (baseline) |
+| [0017](ADR-0017-document-intelligence.md) | Document classification and evidence-only fields | Accepted |
+
+## Process
+1. Copy the section layout from an existing ADR; use the next number.
+2. Open the ADR as Proposed in the same change that introduces the decision.
+3. Mark Accepted when the decision is implemented and tested, or explicitly accepted as policy.
+4. Do not edit an accepted ADR to reverse it; add a new ADR that supersedes it and update the status line of the old one.

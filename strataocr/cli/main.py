@@ -1,0 +1,756 @@
+"""`strataocr` command-line interface (argparse; no extra dependencies)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from strataocr import __version__
+from strataocr.core.errors import StrataError
+
+
+def _print(obj, as_json: bool) -> None:
+    if as_json or isinstance(obj, (dict, list)):
+        print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
+    else:
+        print(obj)
+
+
+def _confirm(prompt: str, assume_yes: bool) -> bool:
+    if assume_yes:
+        return True
+    if not sys.stdin.isatty():
+        return False
+    return input(f"{prompt} [y/N] ").strip().lower() in ("y", "yes")
+
+
+# ----------------------------------------------------------------------------- commands
+def cmd_version(args) -> int:
+    from strataocr.core.env import git_commit, runtime_versions
+
+    _print({"strataocr": __version__, "git_commit": git_commit(), **runtime_versions()}, args.json)
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    import shutil
+
+    from PIL import features
+
+    from strataocr.core.device import detect_device
+
+    checks = []
+    dev = detect_device("auto")
+    checks.append({"check": "compute_backend", "ok": True, "detail": dev.to_dict()})
+    checks.append(
+        {
+            "check": "pillow_raqm_complex_shaping",
+            "ok": bool(features.check("raqm")),
+            "detail": "required for Indic synthetic rendering",
+        }
+    )
+    try:
+        from strataocr.synthetic.fonts import FontRegistry
+
+        reg = FontRegistry.load()
+        checks.append({"check": "approved_fonts", "ok": True, "detail": f"{len(reg.fonts)} fonts verified"})
+    except StrataError as exc:
+        checks.append({"check": "approved_fonts", "ok": False, "detail": exc.message})
+    try:
+        import pypdfium2  # noqa: F401
+
+        checks.append({"check": "pdf_rasterizer", "ok": True, "detail": "pypdfium2 available"})
+    except ImportError:
+        checks.append({"check": "pdf_rasterizer", "ok": False, "detail": "pypdfium2 missing"})
+    usage = shutil.disk_usage(".")
+    checks.append({"check": "disk_free_gb", "ok": usage.free > 5e9, "detail": round(usage.free / 1e9, 1)})
+    checks.append({"check": "docker", "ok": shutil.which("docker") is not None, "detail": shutil.which("docker")})
+    from strataocr.registry.registry import ModelRegistry
+
+    reg_models = ModelRegistry(args.artifacts)
+    for fam in ("strataocr-recognition-ctc", "strataocr-detection-seg"):
+        act = reg_models.active(fam)
+        checks.append(
+            {
+                "check": f"active_model:{fam}",
+                "ok": act is not None,
+                "detail": f"{act['version']} ({act['status']})" if act else "none activated",
+            }
+        )
+    ok = all(c["ok"] for c in checks if c["check"] in ("pillow_raqm_complex_shaping", "approved_fonts"))
+    if args.json:
+        _print({"ok": ok, "checks": checks}, True)
+    else:
+        for c in checks:
+            print(f"[{'ok' if c['ok'] else '!!'}] {c['check']}: {c['detail']}")
+    return 0 if ok else 1
+
+
+def cmd_fonts_verify(args) -> int:
+    from strataocr.synthetic.fonts import FontRegistry
+
+    reg = FontRegistry.load()
+    _print(
+        [{"id": f.id, "license": f.license, "scripts": f.scripts, "glyphs": len(f.cmap)} for f in reg.fonts], args.json
+    )
+    return 0
+
+
+def cmd_synthetic_generate(args) -> int:
+    import yaml
+
+    cfg_raw = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    gen = cfg_raw.get("generator", "lines")
+    cfg: Any
+    if gen == "lines":
+        from strataocr.synthetic.lines import LinesConfig, generate_lines
+
+        cfg = LinesConfig.model_validate(cfg_raw)
+        if args.workers:
+            cfg.workers = args.workers
+        manifest = generate_lines(cfg, overwrite=args.overwrite)
+    elif gen == "pages":
+        from strataocr.synthetic.pages import PagesConfig, generate_pages
+
+        cfg = PagesConfig.model_validate(cfg_raw)
+        if args.workers:
+            cfg.workers = args.workers
+        manifest = generate_pages(cfg, overwrite=args.overwrite)
+    elif gen == "crops":
+        from strataocr.synthetic.crops import CropsConfig, generate_crops
+
+        cfg = CropsConfig.model_validate(cfg_raw)
+        if args.workers:
+            cfg.workers = args.workers
+        manifest = generate_crops(cfg, overwrite=args.overwrite)
+    else:
+        raise StrataError(f"unknown generator {gen}")
+    print(f"dataset written: {manifest}")
+    from strataocr.data.validate import validate_dataset
+
+    rep = validate_dataset(manifest)
+    print(
+        f"validation: {'PASSED' if rep.passed else 'FAILED'} ({len(rep.errors)} errors, {len(rep.warnings)} warnings)"
+    )
+    return 0 if rep.passed else 1
+
+
+def cmd_dataset_validate(args) -> int:
+    from strataocr.data.validate import validate_dataset
+
+    rep = validate_dataset(args.manifest, purpose=args.purpose, verify_images=not args.skip_images)
+    d = rep.to_dict()
+    if args.json:
+        _print(d, True)
+    else:
+        print(f"dataset: {d['dataset_id']} v{d['dataset_version']}  purpose: {d['purpose']}")
+        print(f"license allowed: {d['license'].get('allowed')}  research_only: {d['license'].get('research_only')}")
+        for split, s in d["stats"].get("splits", {}).items():
+            print(f"  {split}: {s['records']} records, languages {s['languages']}")
+        for i in d["issues"]:
+            print(
+                f"  [{i['severity']}] {i['code']}: {i['message']}"
+                + (f" ({i.get('record_id')})" if i.get("record_id") else "")
+            )
+        print("RESULT:", "PASSED" if rep.passed else "FAILED (fail closed)")
+    return 0 if rep.passed else 1
+
+
+def cmd_dataset_card(args) -> int:
+    from strataocr.data.card import write_dataset_card
+
+    print(write_dataset_card(args.manifest))
+    return 0
+
+
+def cmd_train(args) -> int:
+    import yaml
+
+    task = (yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}).get("task", "recognition")
+    cfg: Any
+    trainer_cls: Any
+    if task == "detection":
+        from strataocr.training.detection import DetectionTrainer, load_detection_config
+
+        cfg = load_detection_config(args.config)
+        trainer_cls = DetectionTrainer
+    elif task == "layout":
+        from strataocr.training.layout import LayoutTrainer, load_layout_config
+
+        cfg = load_layout_config(args.config)
+        trainer_cls = LayoutTrainer
+    elif task == "classification":
+        from strataocr.training.classification import ClassificationTrainer, load_classification_config
+
+        cfg = load_classification_config(args.config)
+        trainer_cls = ClassificationTrainer
+    elif task == "recognition":
+        from strataocr.training.config import load_train_config
+        from strataocr.training.recognition import RecognitionTrainer
+
+        cfg = load_train_config(args.config)
+        trainer_cls = RecognitionTrainer
+    else:
+        raise StrataError(f"unsupported training task {task!r}")
+    if args.smoke_test:
+        cfg.experiment.smoke_test = True
+        cfg.training.max_steps = args.max_steps or 30
+        cfg.training.eval_interval_steps = cfg.training.max_steps
+        cfg.data.max_samples = min(cfg.data.max_samples or 512, 512)
+        if task == "recognition":
+            cfg.data.max_validation_samples = 128
+        else:
+            cfg.data.max_validation_pages = 5
+    elif args.max_steps:
+        cfg.training.max_steps = args.max_steps
+    if args.device:
+        cfg.training.device = args.device
+    run_dir = Path(args.resume).resolve() if args.resume else None
+    trainer = trainer_cls(cfg, repo_root=Path.cwd(), run_dir=run_dir)
+    result = trainer.train(resume=bool(args.resume), dry_run=args.dry_run)
+    out = {
+        "status": result.status,
+        "run_dir": str(result.run_dir),
+        "steps": result.steps,
+        "best_validation_metric": result.best_metric, "metric": "cer" if task == "recognition" else "f_score",
+        "artifact": str(result.artifact_dir) if result.artifact_dir else None,
+    }
+    if result.artifact_dir and not args.no_register:
+        from strataocr.registry.model_card import write_model_card
+        from strataocr.registry.registry import ModelRegistry
+
+        write_model_card(result.artifact_dir)
+        entry = ModelRegistry(cfg.experiment.artifact_root).register(result.artifact_dir)
+        out["registered"] = f"{entry['family']}@{entry['version']} ({entry['status']})"
+    _print(out, args.json)
+    return 0 if result.status in ("completed", "dry_run") else 2
+
+
+def _resolve_artifact(ref: str, artifacts: str, family: str = "strataocr-recognition-ctc") -> Path:
+    if ref == "active":
+        from strataocr.registry.registry import ModelRegistry
+
+        act = ModelRegistry(artifacts).active(family)
+        if act is None:
+            raise StrataError(f"no active {family} model; run `strataocr models activate <version>`")
+        return Path(act["artifact_dir"])
+    p = Path(ref)
+    if p.is_dir():
+        return p
+    from strataocr.registry.registry import ModelRegistry
+
+    return Path(ModelRegistry(artifacts).find_version(ref)["artifact_dir"])
+
+
+def cmd_evaluate(args) -> int:
+    from strataocr.evaluation.recognition_eval import evaluate_recognizer
+    from strataocr.registry.model_card import write_model_card
+
+    if args.config:
+        import yaml
+
+        c = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+        args.model = args.model or c["model"]
+        args.manifest = args.manifest or c["manifest"]
+        args.split = c.get("split", args.split)
+    if not (args.model and args.manifest):
+        raise StrataError("evaluate needs --model and --manifest (or --config)")
+    from strataocr.registry.checkpoint import read_provenance
+
+    art = _resolve_artifact(args.model, args.artifacts, args.family)
+    if read_provenance(art).task == "layout":
+        from strataocr.evaluation.layout_eval import evaluate_layout
+
+        rep = evaluate_layout(art, args.manifest, args.split, args.device)
+        write_model_card(art)
+        _print(rep if args.json else rep["metrics"], True)
+        return 0
+    if read_provenance(art).task == "classification":
+        from strataocr.document.classifier import DocClassifier
+        from strataocr.evaluation.classification_eval import evaluate_doc_classifier
+
+        rep = evaluate_doc_classifier(DocClassifier.from_artifact(art, args.device), art, args.manifest, args.split)
+        write_model_card(art)
+        _print({k: v for k, v in rep.items() if k != "confusion"} if not args.json else rep, True)
+        return 0
+    if read_provenance(art).task == "detection":
+        from strataocr.evaluation.detection_eval import evaluate_detector
+
+        rep = evaluate_detector(art, args.manifest, args.split, device=args.device, max_pages=args.max_samples)
+        write_model_card(art)
+        if args.json:
+            _print(rep, True)
+        else:
+            m = rep["metrics"]
+            print(f"{rep['model']['version']} on {rep['dataset']['id']}:{rep['split']} ({rep['samples']} pages)")
+            print(f"  P {m['precision']}  R {m['recall']}  F {m['f_score']}  small-text R {m['small_text_recall']}")
+            for k, v in rep["by_layout"].items():
+                print(f"  [{k}] P {v['precision']} R {v['recall']} F {v['f_score']}")
+            print(f"  latency {rep['performance']['page_latency_ms']} ms/page")
+        return 0
+    rep = evaluate_recognizer(
+        art,
+        args.manifest,
+        args.split,
+        device=args.device,
+        batch_size=args.batch_size,
+        beam_width=args.beam,
+        max_samples=args.max_samples,
+    )
+    write_model_card(art)
+    if args.json:
+        _print(rep, True)
+    else:
+        o = rep["metrics"]["strict"]["overall"]
+        print(f"{rep['model']['version']} on {rep['dataset']['id']}:{rep['split']} ({rep['samples']} samples)")
+        print(f"  CER {o['cer']}  GER {o['ger']}  WER {o['wer']}  exact {o['exact_line_accuracy']}")
+        for lang, m in rep["metrics"]["strict"]["by_language"].items():
+            print(f"  [{lang}] CER {m['cer']}  WER {m['wer']}  exact {m['exact_line_accuracy']}  n={m['samples']}")
+        print(
+            f"  throughput {rep['performance']['lines_per_second']} lines/s, batch latency "
+            f"{rep['performance']['batch_latency_ms']}"
+        )
+    return 0
+
+
+def cmd_models_list(args) -> int:
+    from strataocr.registry.registry import ModelRegistry
+
+    rows = ModelRegistry(args.artifacts).list(args.family)
+    if args.json:
+        _print(rows, True)
+    else:
+        if not rows:
+            print("no models registered")
+        for r in rows:
+            print(
+                f"{'*' if r['active'] else ' '} {r['family']}@{r['version']}  [{r['status']}]  {r['task']}  "
+                f"sha256:{r['checkpoint_sha256'][:12]}"
+            )
+    return 0
+
+
+def cmd_models_inspect(args) -> int:
+    from strataocr.registry.registry import ModelRegistry
+
+    entry = ModelRegistry(args.artifacts).find_version(args.version)
+    _print(entry, True)
+    return 0
+
+
+def cmd_models_register(args) -> int:
+    from strataocr.registry.registry import ModelRegistry
+
+    e = ModelRegistry(args.artifacts).register(args.artifact_dir)
+    print(f"registered {e['family']}@{e['version']} as {e['status']}")
+    return 0
+
+
+def cmd_models_promote(args) -> int:
+    from strataocr.registry.registry import ModelRegistry
+
+    reg = ModelRegistry(args.artifacts)
+    entry = reg.find_version(args.version)
+    confirm = args.to != "stable" or _confirm(f"Promote {entry['family']}@{args.version} to STABLE?", args.yes)
+    e = reg.promote(entry["family"], args.version, args.to, confirm=confirm)
+    print(f"{e['family']}@{e['version']} is now {e['status']}")
+    return 0
+
+
+def cmd_models_rollback(args) -> int:
+    from strataocr.registry.registry import ModelRegistry
+
+    if not _confirm(f"Roll back active stable model of {args.family}?", args.yes):
+        print("aborted")
+        return 1
+    e = ModelRegistry(args.artifacts).rollback(args.family)
+    print(f"active stable for {args.family}: {e['version']}")
+    return 0
+
+
+def cmd_models_activate(args) -> int:
+    from strataocr.registry.registry import ModelRegistry
+
+    reg = ModelRegistry(args.artifacts)
+    entry = reg.find_version(args.version)
+    e = reg.activate(entry["family"], args.version)
+    note = "" if e["status"] == "stable" else f"  WARNING: status is {e['status']} — results will be flagged"
+    print(f"active {e['family']} = {e['version']}{note}")
+    return 0
+
+
+def cmd_models_card(args) -> int:
+    from strataocr.registry.model_card import write_model_card
+
+    print(write_model_card(_resolve_artifact(args.version, args.artifacts)))
+    return 0
+
+
+def cmd_experiments_list(args) -> int:
+    from strataocr.training.tracker import list_runs
+
+    runs = list_runs(Path(args.artifacts) / "tracking.sqlite")
+    if args.json:
+        _print(runs, True)
+    else:
+        for r in runs:
+            print(f"{r['run_id']}  [{r['status']}]  task={r['task']} device={r['device']}  {r['summary_json'] or ''}")
+    return 0
+
+
+def cmd_ocr_line(args) -> int:
+    import cv2
+
+    from strataocr.recognition.inference import Recognizer
+
+    art = _resolve_artifact(args.model, args.artifacts) if args.model else None
+    if art is None:
+        from strataocr.registry.registry import ModelRegistry
+
+        act = ModelRegistry(args.artifacts).active("strataocr-recognition-ctc")
+        if act is None:
+            raise StrataError("no recognition model activated; pass --model or run `strataocr models activate`")
+        art = Path(act["artifact_dir"])
+    rec = Recognizer.from_artifact(art, args.device)
+    results = []
+    for path in args.images:
+        img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            raise StrataError(f"cannot decode image {path}")
+        out = rec.recognize([img], beam_width=args.beam)[0]
+        results.append(
+            {
+                "image": path,
+                "text": out.text,
+                "score": round(out.score, 4),
+                "min_char_score": round(out.min_char_score, 4),
+            }
+        )
+    _print({"model": rec.provenance.model_version, "smoke_test": rec.provenance.smoke_test, "results": results}, True)
+    return 0
+
+
+def _run_with_pages(pipe, path: str):
+    from strataocr.preprocessing.input import decode_image, sniff_mime
+    from strataocr.preprocessing.pdf import rasterize_pdf
+
+    data = Path(path).read_bytes()
+    mime = sniff_mime(data)
+    pages = rasterize_pdf(data, pipe.cfg.limits) if mime == "application/pdf" else [decode_image(data, pipe.cfg.limits)]
+    source = {"mime": mime, "bytes": len(data), "filename": Path(path).name, "pages": len(pages)}
+    return pipe.process_pages(pages, source=source), pages
+
+
+def _maybe_searchable(args, result, pages) -> None:
+    if getattr(args, "searchable_pdf", None):
+        from strataocr.pipeline.searchable_pdf import build_searchable_pdf
+
+        Path(args.searchable_pdf).write_bytes(build_searchable_pdf(result, pages))
+        print(f"wrote {args.searchable_pdf} (OCR-derived text layer; may contain recognition errors)")
+
+
+def cmd_ocr_image(args) -> int:
+    from strataocr.pipeline.ocr import OCRPipeline
+
+    pipe = OCRPipeline.from_registry(
+        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector
+    )
+    result, pages = _run_with_pages(pipe, args.image)
+    _maybe_searchable(args, result, pages)
+    text = result.model_dump_json(indent=2)
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+        print(f"wrote {args.output}")
+    else:
+        print(text)
+    return 0
+
+
+def cmd_ocr_pdf(args) -> int:
+    from strataocr.pipeline.ocr import OCRPipeline
+
+    pipe = OCRPipeline.from_registry(
+        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector
+    )
+    from dataclasses import replace
+
+    pipe.cfg.limits = replace(pipe.cfg.limits, pdf_dpi=args.dpi)
+    result, pages = _run_with_pages(pipe, args.pdf)
+    _maybe_searchable(args, result, pages)
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / (Path(args.pdf).stem + ".json")).write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    print(f"wrote {out_dir / (Path(args.pdf).stem + '.json')} ({len(result.pages)} pages)")
+    return 0
+
+
+def cmd_batch(args) -> int:
+    from strataocr.pipeline.ocr import OCRPipeline
+
+    pipe = OCRPipeline.from_registry(
+        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector
+    )
+    in_dir, out_dir = Path(args.input), Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files = sorted(
+        p for p in in_dir.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".pdf")
+    )
+    failures = 0
+    for i, f in enumerate(files, 1):
+        try:
+            res = pipe.process_pdf_file(f) if f.suffix.lower() == ".pdf" else pipe.process_image_file(f)
+            (out_dir / (f.stem + ".json")).write_text(res.model_dump_json(indent=2), encoding="utf-8")
+            status = "ok"
+        except StrataError as exc:
+            failures += 1
+            status = f"failed: {exc.code}: {exc.message}"
+        print(f"[{i}/{len(files)}] {f.name}: {status}", flush=True)
+    return 0 if failures == 0 else 3
+
+
+def cmd_visualize(args) -> int:
+    import cv2
+
+    from strataocr.pipeline.schema import OCRResult
+    from strataocr.pipeline.visualize import draw_page
+
+    result = OCRResult.model_validate_json(Path(args.result).read_text(encoding="utf-8"))
+    gray = cv2.imread(args.image, cv2.IMREAD_GRAYSCALE)
+    if gray is None:
+        raise StrataError(f"cannot decode image {args.image}")
+    page = result.pages[args.page]
+    if (page.width, page.height) != (gray.shape[1], gray.shape[0]):
+        raise StrataError("image size does not match the result page")
+    cv2.imwrite(args.output, draw_page(gray, page))
+    print(f"wrote {args.output}")
+    return 0
+
+
+def cmd_backup(args) -> int:
+    from strataocr.ops.backup import create_backup
+
+    info = create_backup({"artifacts": Path(args.artifacts), "data": Path(args.data_dir)}, Path(args.output))
+    _print(info, True)
+    return 0
+
+
+def cmd_restore(args) -> int:
+    from strataocr.ops.backup import restore_backup
+
+    _print(restore_backup(Path(args.archive), Path(args.target)), True)
+    return 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    from strataocr.api.app import create_app
+    from strataocr.api.settings import Settings
+
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not args.allow_public:
+        raise StrataError("refusing to bind a non-loopback address without --allow-public")
+    settings = Settings.from_env(artifacts=args.artifacts, data_dir=args.data_dir)
+    uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="info", proxy_headers=False)
+    return 0
+
+
+def cmd_admin_create_key(args) -> int:
+    from strataocr.api.storage import Store
+
+    store = Store(args.data_dir)
+    ws = store.ensure_workspace(args.workspace)
+    raw, meta = store.create_key(ws["id"], args.name, args.role)
+    store.audit(ws["id"], None, "key.create", meta["id"], None, {"role": args.role, "via": "cli"})
+    if args.json:
+        _print({"workspace": ws["name"], "workspace_id": ws["id"], "key_id": meta["id"], "role": meta["role"],
+                "name": meta["name"], "key": raw}, True)
+    else:
+        print(f"workspace: {ws['name']} ({ws['id']})")
+        print(f"key id:    {meta['id']}  role: {meta['role']}  name: {meta['name']}")
+        print(f"API key:   {raw}")
+        print("Store this key now; it is shown only once and only its SHA-256 hash is kept.")
+    return 0
+
+
+def cmd_admin_list_keys(args) -> int:
+    from strataocr.api.storage import Store
+
+    rows = Store(args.data_dir).list_keys()
+    if args.json:
+        _print(rows, True)
+    else:
+        if not rows:
+            print("no API keys")
+        for r in rows:
+            state = f"revoked {r['revoked_at']}" if r["revoked_at"] else "active"
+            print(f"{r['id']}  {r['workspace']}  {r['role']:<8}  {r['key_prefix']}...  {r['name']}  [{state}]")
+    return 0
+
+
+# ----------------------------------------------------------------------------- parser
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="strataocr", description="StrataOCR command-line interface")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.add_argument("--artifacts", default="artifacts", help="artifact root (models, registry, tracking)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("version").set_defaults(fn=cmd_version)
+    sub.add_parser("doctor").set_defaults(fn=cmd_doctor)
+
+    fonts = sub.add_parser("fonts").add_subparsers(dest="sub", required=True)
+    fonts.add_parser("verify").set_defaults(fn=cmd_fonts_verify)
+
+    syn = sub.add_parser("synthetic").add_subparsers(dest="sub", required=True)
+    g = syn.add_parser("generate")
+    g.add_argument("--config", required=True)
+    g.add_argument("--overwrite", action="store_true")
+    g.add_argument("--workers", type=int)
+    g.set_defaults(fn=cmd_synthetic_generate)
+
+    ds = sub.add_parser("dataset").add_subparsers(dest="sub", required=True)
+    v = ds.add_parser("validate")
+    v.add_argument("manifest")
+    v.add_argument(
+        "--purpose", default="training-commercial", choices=["training-commercial", "training-research", "evaluation"]
+    )
+    v.add_argument("--skip-images", action="store_true", help="skip per-image checksum/decoding (faster)")
+    v.set_defaults(fn=cmd_dataset_validate)
+    c = ds.add_parser("card")
+    c.add_argument("manifest")
+    c.set_defaults(fn=cmd_dataset_card)
+
+    t = sub.add_parser("train")
+    t.add_argument("--config", required=True)
+    t.add_argument("--resume", metavar="RUN_DIR")
+    t.add_argument("--dry-run", action="store_true")
+    t.add_argument("--smoke-test", action="store_true", help="tiny bounded run to verify the pipeline")
+    t.add_argument("--max-steps", type=int)
+    t.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"])
+    t.add_argument("--no-register", action="store_true")
+    t.set_defaults(fn=cmd_train)
+
+    e = sub.add_parser("evaluate")
+    e.add_argument("--config")
+    e.add_argument("--model", help="artifact dir or registered version")
+    e.add_argument("--manifest")
+    e.add_argument("--split", default="test")
+    e.add_argument("--device", default="auto")
+    e.add_argument("--batch-size", type=int, default=32)
+    e.add_argument("--beam", type=int, default=0)
+    e.add_argument("--max-samples", type=int)
+    e.add_argument("--family", default="strataocr-recognition-ctc", help="family used with --model active")
+    e.set_defaults(fn=cmd_evaluate)
+
+    m = sub.add_parser("models").add_subparsers(dest="sub", required=True)
+    ml = m.add_parser("list")
+    ml.add_argument("--family")
+    ml.set_defaults(fn=cmd_models_list)
+    mi = m.add_parser("inspect")
+    mi.add_argument("version")
+    mi.set_defaults(fn=cmd_models_inspect)
+    mr = m.add_parser("register")
+    mr.add_argument("artifact_dir")
+    mr.set_defaults(fn=cmd_models_register)
+    mp = m.add_parser("promote")
+    mp.add_argument("version")
+    mp.add_argument("--to", required=True, choices=["candidate", "stable"])
+    mp.add_argument("--yes", action="store_true")
+    mp.set_defaults(fn=cmd_models_promote)
+    mb = m.add_parser("rollback")
+    mb.add_argument("family")
+    mb.add_argument("--yes", action="store_true")
+    mb.set_defaults(fn=cmd_models_rollback)
+    ma = m.add_parser("activate")
+    ma.add_argument("version")
+    ma.set_defaults(fn=cmd_models_activate)
+    mc = m.add_parser("card")
+    mc.add_argument("version")
+    mc.set_defaults(fn=cmd_models_card)
+
+    ex = sub.add_parser("experiments").add_subparsers(dest="sub", required=True)
+    ex.add_parser("list").set_defaults(fn=cmd_experiments_list)
+
+    o = sub.add_parser("ocr").add_subparsers(dest="sub", required=True)
+    ol = o.add_parser("line", help="recognize pre-cropped single text-line images")
+    ol.add_argument("images", nargs="+")
+    ol.add_argument("--model")
+    ol.add_argument("--device", default="auto")
+    ol.add_argument("--beam", type=int, default=0)
+    ol.set_defaults(fn=cmd_ocr_line)
+    for name, fn in (("image", cmd_ocr_image), ("pdf", cmd_ocr_pdf)):
+        op = o.add_parser(name)
+        op.add_argument(name)
+        if name == "image":
+            op.add_argument("--output", "-o")
+        else:
+            op.add_argument("--output-dir", default="results")
+            op.add_argument("--dpi", type=int, default=200)
+        op.add_argument("--recognizer")
+        op.add_argument("--detector")
+        op.add_argument("--device", default="auto")
+        op.add_argument("--searchable-pdf", metavar="OUT.pdf", help="also write image + invisible text layer PDF")
+        op.set_defaults(fn=fn)
+
+    b = sub.add_parser("batch")
+    b.add_argument("input")
+    b.add_argument("output_dir")
+    b.add_argument("--recognizer")
+    b.add_argument("--detector")
+    b.add_argument("--device", default="auto")
+    b.set_defaults(fn=cmd_batch)
+
+    vz = sub.add_parser("visualize", help="draw an OCR result's polygons on its page image")
+    vz.add_argument("result")
+    vz.add_argument("image")
+    vz.add_argument("--page", type=int, default=0)
+    vz.add_argument("--output", "-o", default="ocr_overlay.png")
+    vz.set_defaults(fn=cmd_visualize)
+
+    bk = sub.add_parser("backup", help="consistent backup of registry, artifacts and API data")
+    bk.add_argument("--data-dir", default="var")
+    bk.add_argument("--output", "-o", required=True)
+    bk.set_defaults(fn=cmd_backup)
+    rs = sub.add_parser("restore", help="verify and restore a backup into an EMPTY directory")
+    rs.add_argument("archive")
+    rs.add_argument("target")
+    rs.set_defaults(fn=cmd_restore)
+
+    s = sub.add_parser("serve")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--allow-public", action="store_true", help="explicit opt-in to bind non-loopback addresses")
+    s.add_argument("--data-dir", default="var")
+    s.set_defaults(fn=cmd_serve)
+
+    ad = sub.add_parser("admin", help="API administration (keys)").add_subparsers(dest="sub", required=True)
+    ack = ad.add_parser("create-key", help="create an API key (printed once)")
+    ack.add_argument("--workspace", required=True)
+    ack.add_argument("--role", required=True, choices=["admin", "operator", "reviewer", "readonly"])
+    ack.add_argument("--name", required=True, help="human-readable key label")
+    ack.add_argument("--data-dir", default="var")
+    ack.set_defaults(fn=cmd_admin_create_key)
+    alk = ad.add_parser("list-keys", help="list API keys (hashes and raw keys are never shown)")
+    alk.add_argument("--data-dir", default="var")
+    alk.set_defaults(fn=cmd_admin_list_keys)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.fn(args) or 0)
+    except StrataError as exc:
+        payload = {"error": {"code": exc.code, "message": exc.message, "details": exc.details}}
+        print(json.dumps(payload, ensure_ascii=False, default=str), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

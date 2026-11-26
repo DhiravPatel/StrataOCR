@@ -1,0 +1,23 @@
+# Laptop smoke training for StrataLayoutNet (10 layout classes) on synthetic pages. Not a production recipe.
+task: layout
+experiment: {name: layout-smoke, seed: 42, output_dir: artifacts/experiments, smoke_test: true}
+model:
+  family: strataocr-layout-seg
+  version: 0.1.0
+  input_long_side: 768
+data:
+  train_manifest: datasets/synthetic/strata-synth-layout-smoke/manifest.yaml
+  validation_manifest: datasets/synthetic/strata-synth-layout-smoke/manifest.yaml
+  batch_size: 8
+  workers: 4
+  max_validation_pages: 60
+training:
+  epochs: 15
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 500
+  checkpoint_interval_steps: 250
+  device: auto

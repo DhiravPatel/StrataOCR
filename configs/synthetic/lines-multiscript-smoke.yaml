@@ -1,0 +1,16 @@
+# Laptop smoke dataset: all 10 priority languages plus mixed-script lines.
+# Proves the multi-script pipeline; it does NOT establish language support (needs real held-out data).
+generator: lines
+seed: 2024
+dataset:
+  id: strata-synth-lines-multiscript-smoke
+  name: StrataOCR synthetic multi-script lines (smoke)
+  version: 0.1.0
+  description: Synthetic printed lines in English and nine Indian languages, with English code-mixing.
+output_dir: datasets/synthetic/strata-synth-lines-multiscript-smoke
+languages: {en: 1.0, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.0, ta: 1.0, te: 1.0, kn: 1.0, ml: 1.0, pa: 1.0}
+splits: {train: 30000, validation: 1500, test: 1500}
+text: {min_words: 1, max_words: 4, mix_language: en, mix_prob: 0.1}
+render: {font_size: [24, 40], bold_prob: 0.3}
+degradation: {probability: 0.5, max_ops: 2}
+workers: 8
