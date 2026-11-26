@@ -6,7 +6,12 @@ once (lazily, on its first job; ``ModelUnavailable`` is not cached so a later ac
 then serves jobs sent over a duplex pipe:
 
 parent -> child   ``("job", token, payload)``, ``("cancel", token)``, ``("stop",)``
-child  -> parent  ``("ok", token, result_json)`` or ``("error", token, code, message)``
+child  -> parent  ``("ok", token, result)`` or ``("error", token, code, message)``
+
+``payload["task"]`` selects the work: ``"ocr"`` (default; ``result`` is the OCR result JSON ``str``),
+``"page_image"`` (``result`` is PNG ``bytes`` of one page) or ``"searchable_pdf"`` (``result`` is PDF
+``bytes`` built from a stored OCR result JSON plus the upload). Render tasks (T-041) decode the upload
+with the same limits as OCR jobs but never load the OCR pipeline or models.
 
 Supervision lives in the parent (:class:`WorkerProcess`): hard wall-clock timeout (SIGKILL of the
 child's process group, then a fresh child), cooperative cancellation with a grace period before the
@@ -59,6 +64,7 @@ class WorkerConfig:
     document_timeout_s: float
     cpu_limit_s: float = 0.0  # per-job RLIMIT_CPU budget in CPU seconds; 0 disables
     pipeline_factory: str | None = None  # TEST ONLY: "module:callable"; never set from env or requests
+    render_hook: str | None = None  # TEST ONLY: "module:callable" run before render tasks; never from env/requests
 
 
 # ============================================================================ child side
@@ -108,8 +114,23 @@ class _ChildState:
     def __init__(self, cfg: WorkerConfig):
         self.cfg = cfg
         self.pipeline: Any = None
+        self.active_fingerprint: tuple | None = None
+
+    def _active_fingerprint(self) -> tuple | None:
+        """Active (family, version) pairs from the registry: one small SQLite read per job."""
+        db = Path(self.cfg.artifacts) / "registry.sqlite"
+        if not db.is_file():
+            return None
+        import sqlite3
+
+        with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)) as c:
+            return tuple(sorted(c.execute("SELECT family, version FROM active_models").fetchall()))
 
     def get_pipeline(self):
+        # Hot reload after `models activate|promote|rollback`: the next job uses the newly active models.
+        if (not self.cfg.pipeline_factory and self.pipeline is not None
+                and self._active_fingerprint() != self.active_fingerprint):
+            self.pipeline = None
         if self.pipeline is None:
             if self.cfg.pipeline_factory:
                 mod, _, attr = self.cfg.pipeline_factory.partition(":")
@@ -120,9 +141,10 @@ class _ChildState:
                 pc = PipelineConfig(limits=self.cfg.limits, document_timeout_s=self.cfg.document_timeout_s)
                 self.pipeline = OCRPipeline.from_registry(Path(self.cfg.artifacts), device=self.cfg.device,
                                                           config=pc)
+                self.active_fingerprint = self._active_fingerprint()
         return self.pipeline
 
-    def process(self, payload: dict, cancel: threading.Event) -> str:
+    def process(self, payload: dict, cancel: threading.Event) -> str | bytes:
         from strataocr.core.errors import NotFound
 
         if "path" in payload:
@@ -132,10 +154,50 @@ class _ChildState:
                 raise NotFound("document not found") from None
         else:
             data = payload["data"]
+        task = payload.get("task", "ocr")
+        if task != "ocr":
+            return self.render(task, payload, data)
         result = self.get_pipeline().process_bytes(data, filename=payload.get("filename"),
                                                    document_id=payload.get("document_id"), cancel=cancel,
                                                    request_id=payload.get("request_id"))
         return result.model_dump_json()
+
+    def _pages(self, data: bytes) -> list:
+        """Decode the upload exactly like the OCR pipeline input (same limits => same page geometry)."""
+        from strataocr.preprocessing.input import decode_image, sniff_mime
+        from strataocr.preprocessing.pdf import rasterize_pdf
+
+        if sniff_mime(data) == "application/pdf":
+            return rasterize_pdf(data, self.cfg.limits)
+        return [decode_image(data, self.cfg.limits)]
+
+    def render(self, task: str, payload: dict, data: bytes) -> bytes:
+        """Render tasks (no pipeline/models): one page as PNG, or a searchable PDF."""
+        from strataocr.core.errors import InputRejected, NotFound, ValidationFailed
+
+        if self.cfg.render_hook:
+            mod, _, attr = self.cfg.render_hook.partition(":")
+            getattr(importlib.import_module(mod), attr)(task, payload, data)
+        if task == "page_image":
+            import cv2
+
+            idx = payload.get("page_index")
+            if not isinstance(idx, int) or idx < 0:
+                raise NotFound("page not found")
+            pages = self._pages(data)
+            if idx >= len(pages):
+                raise NotFound("page not found")
+            ok, buf = cv2.imencode(".png", pages[idx])
+            if not ok:
+                raise ValidationFailed("could not encode page image")
+            return buf.tobytes()
+        if task == "searchable_pdf":
+            from strataocr.pipeline.schema import OCRResult
+            from strataocr.pipeline.searchable_pdf import build_searchable_pdf
+
+            result = OCRResult.model_validate_json(payload["result_json"])
+            return bytes(build_searchable_pdf(result, self._pages(data)))
+        raise InputRejected("unknown worker task")
 
 
 def worker_main(conn, cfg: WorkerConfig) -> None:  # pragma: no cover - runs in the child process
@@ -203,6 +265,7 @@ def worker_main(conn, cfg: WorkerConfig) -> None:  # pragma: no cover - runs in 
 class Outcome:
     kind: str  # ok | error | timeout | cancelled | crashed
     result_json: str | None = None
+    data: bytes | None = None  # render tasks: PNG/PDF bytes
     code: str | None = None
     message: str | None = None
     exitcode: int | None = None
@@ -327,6 +390,8 @@ class WorkerProcess:
                     continue  # stale reply from an earlier job; ignore
                 if msg[0] == "ok" and len(msg) == 3 and isinstance(msg[2], str):
                     return Outcome("ok", result_json=msg[2])
+                if msg[0] == "ok" and len(msg) == 3 and isinstance(msg[2], bytes):
+                    return Outcome("ok", data=msg[2])
                 if msg[0] == "error" and len(msg) == 4:
                     code = msg[2] if isinstance(msg[2], str) and _CODE_RE.match(msg[2]) else "internal_error"
                     return Outcome("error", code=code, message=str(msg[3])[:2000])

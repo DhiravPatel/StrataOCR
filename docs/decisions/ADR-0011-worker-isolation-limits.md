@@ -1,7 +1,8 @@
 # ADR-0011: Worker isolation and resource limits
 
 ## Status
-Accepted and implemented for OCR jobs and previews (T-032, 2026-11-25); see "Amendment (T-032)" below for
+Accepted and implemented for OCR jobs and previews (T-032, 2026-11-25) and for page images and
+searchable-PDF export (T-041, 2026-11-26); see "Amendment (T-032)" below for
 what is enforced and what is not. The original proposal text is kept below for context.
 
 ## Context
@@ -81,11 +82,56 @@ grandchild, shutdown reaping),
   (a PDF rasterizer grandchild may outlive it until its own timeout); no CPU or core-dump limits. Untested.
 - **Not a sandbox:** children run as the same user with the same filesystem and network access; no
   seccomp, namespaces or privilege drop. Container-per-job remains deferred.
-- **Page image and searchable-PDF export** endpoints still decode the stored upload in the API process
-  (`_document_pages` in `strataocr/api/app.py`; PDFs via the short-lived rasterizer subprocess).
+- ~~**Page image and searchable-PDF export** endpoints still decode the stored upload in the API process.~~
+  Resolved by T-041 (below).
 - A preview whose HTTP client disconnects keeps running in its child until it finishes or hits
   `preview_timeout_s`.
 - Each child holds its own copy of the models (memory grows with `workers + preview_concurrency`); the
   first job in each child pays the model-load time, which counts toward that job's timeout.
 - The CPU budget is per child process and includes all of its threads; on many-core machines the
   wall-clock timeout normally fires first, so RLIMIT_CPU is a backstop, not the primary limit.
+
+## Amendment (T-041): page images and searchable-PDF export in render children
+
+Code: `strataocr/api/worker.py` (`_ChildState.render`), `strataocr/api/jobs.py` (`JobManager.run_render`,
+`render_workers`), `strataocr/api/app.py` (`/documents/{id}/pages/{n}/image`, `/documents/{id}/export?format=pdf`),
+`strataocr/api/storage.py` (page cache paths), `strataocr/api/settings.py`.
+Tests: `tests/integration/test_api.py` (`test_render_crash_is_isolated`, `test_render_timeout_kills_render_worker`,
+`test_page_cache_is_used_and_dropped_on_delete`, `test_api_process_never_decodes_for_page_image_or_pdf_export`),
+`tests/security/test_api_security.py` (`test_render_errors_are_structured_and_path_free`,
+`test_render_test_hook_and_settings_not_request_or_env_controlled`, cached page still 404 cross-workspace).
+
+- **No decoding in the API process.** Both endpoints send `("job", token, {"task": "page_image" |
+  "searchable_pdf", "path": <server-generated upload path>, "page_index" | "result_json": ...})` to a
+  render child, which decodes with the same `InputLimits` as OCR jobs (so page geometry matches results),
+  PNG-encodes one page or builds the searchable PDF, and replies `("ok", token, bytes)`. The parent only
+  checks the PNG/PDF signature of the reply (else 500 `internal_error`). Tested by replacing
+  `decode_image`, `rasterize_pdf`, `build_searchable_pdf`, `PIL.Image.open`, `cv2.imencode/imdecode` and
+  `pypdfium2.PdfDocument` in the API process with functions that raise; both endpoints still return 200
+  (including a 2-page PDF upload). The searchable-PDF result JSON is parsed by `OCRResult` in both processes.
+- **Pool.** `render_concurrency` children (default 2, `STRATAOCR_RENDER_CONCURRENCY`), separate from job and
+  preview children, started on first use, never loading the OCR pipeline/models. A request waits up to
+  `render_timeout_s` for a free child, then gets 503 `queue_full`. Shutdown stops and joins them with the
+  other children; the interpreter-exit `Finalize` kills them too.
+- **Supervision.** Identical `WorkerProcess` mechanics: hard timeout `render_timeout_s` (default 120 s,
+  `STRATAOCR_RENDER_TIMEOUT_S`) => SIGKILL of the process group (same code path as jobs; the grandchild
+  kill is tested for jobs, not separately for renders),
+  504 `timeout`, fresh child; child death => 500 `worker_crashed`, fresh child; per-render `RLIMIT_CPU`
+  (same auto budget formula) => 504 `timeout`; structured child errors keep their code (`input_rejected`,
+  `limit_exceeded`, `not_found` for an out-of-range page) with paths stripped. No cooperative cancel:
+  renders are request-scoped.
+- **Page cache.** `<data_dir>/cache/pages/<ws>/<doc>/<n>-<16 hex of sha256(limits)>.png`, generated ids only
+  (`safe_join`), written atomically by the API process after a successful render. `Store.delete_document`
+  (also used by retention purge) removes the document's cache directory after marking it deleted; a render
+  that finishes after a concurrent delete re-checks the document and drops the cache. Failures are not
+  cached. Exports are not cached.
+- **Test hook.** `Settings.worker_render_hook` ("module:callable(task, payload, data)") runs inside the render
+  child before rendering. Default `None`, not read from the environment (tested), never request-controlled.
+
+### Remaining limitations (T-041)
+- Page cache has no size cap or eviction; it lives until the document is deleted.
+- An uncached page request for a multi-page PDF rasterizes all pages (existing `rasterize_pdf`), returning
+  only the requested one; viewing N pages of an uncached PDF costs N full rasterizations.
+- A render whose HTTP client disconnects keeps its child busy until it finishes or times out.
+- Render children add `render_concurrency` processes (no models; memory is the decoded pages / PDF build).
+- Same non-sandbox caveats as above (same user, no seccomp/namespaces, Windows untested).

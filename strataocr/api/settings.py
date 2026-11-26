@@ -35,12 +35,18 @@ class Settings:
     preview_max_bytes: int = 10 * 1024 * 1024
     preview_timeout_s: float = 60.0
     preview_concurrency: int = 1
+    # Render children (T-041): page images and searchable-PDF export decode uploads here, never in the API
+    # process. Bounded pool, lazily started; a request waits up to render_timeout_s for a free child.
+    render_concurrency: int = 2
+    render_timeout_s: float = 120.0
     max_queue: int = 16
     workers: int = 1
     job_timeout_s: float = 300.0
     rate_limit_per_minute: int = 120
     cors_origins: tuple[str, ...] = ()
     retention_days: int = 0  # 0 = keep until explicitly deleted
+    page_cache_max_bytes: int = 2_000_000_000  # rendered-page cache cap; oldest files evicted first; 0 = no cache
+    maintenance_interval_s: float = 3600.0  # periodic retention purge + cache cap enforcement
     datasets_root: Path | None = None
     shutdown_grace_s: float = 10.0
     # Worker processes (ADR-0011): cooperative-cancel grace before SIGKILL, and the per-job RLIMIT_CPU
@@ -50,6 +56,9 @@ class Settings:
     # TEST-ONLY hook: "module:callable" building a fake pipeline inside the worker child. Deliberately not
     # read from the environment or any request, so it cannot be enabled in a deployed server.
     worker_pipeline_factory: str | None = None
+    # TEST-ONLY hook: "module:callable(task, payload, data)" run inside the render child before rendering
+    # (used to crash/hang it in tests). Same rules: never read from the environment or any request.
+    worker_render_hook: str | None = None
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir)
@@ -63,6 +72,10 @@ class Settings:
             raise ValueError("workers must be >= 1")
         if self.preview_concurrency < 1:
             raise ValueError("preview_concurrency must be >= 1")
+        if self.render_concurrency < 1:
+            raise ValueError("render_concurrency must be >= 1")
+        if self.render_timeout_s <= 0:
+            raise ValueError("render_timeout_s must be > 0")
         if self.cancel_grace_s < 0:
             raise ValueError("cancel_grace_s must be >= 0")
         if self.rate_limit_per_minute < 1:
@@ -81,6 +94,10 @@ class Settings:
     @property
     def results_dir(self) -> Path:
         return self.data_dir / "results"
+
+    @property
+    def render_cache_dir(self) -> Path:
+        return self.data_dir / "cache" / "pages"
 
     @property
     def preview_limits(self) -> InputLimits:
@@ -108,6 +125,8 @@ class Settings:
             limits=limits,
             preview_max_bytes=_env_int("PREVIEW_MAX_BYTES", 10 * 1024 * 1024),
             preview_timeout_s=_env_float("PREVIEW_TIMEOUT_S", 60.0),
+            render_concurrency=_env_int("RENDER_CONCURRENCY", 2),
+            render_timeout_s=_env_float("RENDER_TIMEOUT_S", 120.0),
             max_queue=_env_int("MAX_QUEUE", 16),
             workers=_env_int("WORKERS", 1),
             job_timeout_s=_env_float("JOB_TIMEOUT_S", 300.0),
@@ -115,5 +134,7 @@ class Settings:
             rate_limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", 120),
             cors_origins=cors,
             retention_days=_env_int("RETENTION_DAYS", 0),
+            page_cache_max_bytes=_env_int("PAGE_CACHE_MAX_BYTES", 2_000_000_000),
+            maintenance_interval_s=_env_float("MAINTENANCE_INTERVAL_S", 3600.0),
             datasets_root=Path(ds) if ds else None,
         )

@@ -1,0 +1,155 @@
+{
+  "benchmark_version": 1,
+  "created_at": "2026-11-26T05:46:02.460295+00:00",
+  "dataset": {
+    "manifest": "datasets/synthetic/strata-synth-layout-smoke/manifest.yaml",
+    "split": "test"
+  },
+  "git_commit": "72bbf2be3b67193fb90b55e485fcfb156c4f20ca-dirty",
+  "hardware": {
+    "cpu_count": 10,
+    "cuda_available": false,
+    "cuda_device_name": null,
+    "machine": "arm64",
+    "mps_available": true,
+    "mps_built": true,
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "reason": "explicit",
+    "requested": "mps",
+    "selected": "mps",
+    "total_memory_gb": 25.77
+  },
+  "latency_ms": {
+    "max": 1049.62,
+    "mean": 644.56,
+    "p50": 592.58,
+    "p95": 1035.02,
+    "p99": 1046.0
+  },
+  "machine_load_avg_1m_at_end": 2.63,
+  "methodology": "sequential single-page process_pages() calls on pre-decoded grayscale pages (decode time excluded); accelerator synchronized after each page; warm-up pages excluded; RSS sampled every 50 ms in-process. Other machine load is not controlled — record it alongside.",
+  "model_artifact_sizes": {
+    "classifier": {
+      "bytes": 6318374,
+      "version": "0.1.0+doccls-smoke-20261125-151101"
+    },
+    "detector": {
+      "bytes": 26263375,
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "layout": {
+      "bytes": 33804075,
+      "version": "0.1.0+layout-smoke-20261125-145502"
+    },
+    "recognizer": {
+      "bytes": 18733822,
+      "version": "0.1.0+rec-v3-crops-20261126-032117"
+    }
+  },
+  "models": {
+    "classifier": {
+      "checkpoint_sha256": "dea09f430d91fac2b589bcada1dd3b9e93395d645f2056d59028e3dca7ca259a",
+      "family": "strataocr-doc-classifier",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+doccls-smoke-20261125-151101"
+    },
+    "detector": {
+      "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+      "family": "strataocr-detection-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "layout": {
+      "checkpoint_sha256": "28d7bdf416507a587b67c0935bf58c47bf0f2cf22686ef4a88f61c41ad865efc",
+      "family": "strataocr-layout-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+layout-smoke-20261125-145502"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "702741f37fe03fc261ebf94ae6444388bcd30aaddcbeb011338f3c71b8a16141",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rec-v3-crops-20261126-032117"
+    }
+  },
+  "page_size_px": {
+    "median_height": 1176,
+    "median_width": 832
+  },
+  "pages_measured": 30,
+  "pipeline_config": {
+    "crop_pad": 0.25,
+    "crop_pad_x": 0.0,
+    "deskew_min_degrees": 1.0,
+    "det_box_threshold": 0.5,
+    "det_threshold": 0.3,
+    "detect_orientation": true,
+    "document_timeout_s": 300.0,
+    "limits": "InputLimits(max_bytes=52428800, max_pixels=40000000, max_side=12000, min_side=8, max_pdf_pages=50, pdf_dpi=200, pdf_timeout_s=120.0)",
+    "low_confidence": 0.6,
+    "max_side": 1280,
+    "orientation_accept": 0.8,
+    "orientation_candidates": "all",
+    "orientation_sample": 24,
+    "rec_batch_size": 64,
+    "use_layout": true
+  },
+  "resources": {
+    "avg_cpu_percent_of_one_core": 53.6,
+    "mps_driver_allocated_gb": 2.914,
+    "peak_rss_gb": 2.354
+  },
+  "runtime": {
+    "numpy": "2.5.5",
+    "opencv": "5.1.0",
+    "pillow": "13.0.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.11",
+    "strataocr": "0.1.0",
+    "torch": "2.15.0"
+  },
+  "stage_latency_ms": {
+    "detect": {
+      "max": 165.71,
+      "mean": 94.11,
+      "p50": 103.33,
+      "p95": 164.31,
+      "p99": 165.34
+    },
+    "layout": {
+      "max": 102.54,
+      "mean": 32.93,
+      "p50": 28.09,
+      "p95": 63.55,
+      "p99": 98.01
+    },
+    "orientation": {
+      "max": 674.27,
+      "mean": 251.07,
+      "p50": 205.39,
+      "p95": 549.99,
+      "p99": 649.1
+    },
+    "recognize": {
+      "max": 610.4,
+      "mean": 254.97,
+      "p50": 231.41,
+      "p95": 418.15,
+      "p99": 558.19
+    }
+  },
+  "throughput": {
+    "pages_per_second": 1.551,
+    "wall_seconds": 19.34,
+    "words_per_second": 225.8
+  },
+  "warmup_pages": 2
+}

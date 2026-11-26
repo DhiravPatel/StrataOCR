@@ -47,7 +47,7 @@ from strataocr.synthetic.degrade import DegradationConfig, apply_homography, deg
 from strataocr.synthetic.fonts import DEFAULT_FONT_DIR, DEFAULT_INVENTORY, FontRegistry, require_complex_shaping
 from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, to_uint8
 
-GENERATOR_ID = f"strataocr.synthetic.pages {__version__}"
+GENERATOR_ID = f"strataocr.synthetic.pages {__version__} r2"  # r2: hash-seed-independent font draws
 SPLIT_ORDER = ("test", "validation", "train")
 LAYOUTS = ("paragraphs", "invoice", "receipt", "form", "table", "letter", "book")
 
@@ -85,6 +85,16 @@ class PagesConfig(_Cfg):
     geometric_probability: float = 0.3
     figure_probability: float = Field(0.0, ge=0, le=1, description="per-column chance of a figure+caption")
     emit_blocks: bool = Field(False, description="also emit block-level layout regions with reading order")
+    # Table variety (T-038). Both default to 0, which reproduces the original ruled, span-free tables byte for
+    # byte (no extra RNG draws). When either is > 0, every table also emits per-cell ground truth
+    # (``level: block``, ``category: table_cell``, ``group: t<k>-r<r>-c<c>-rs<rs>-cs<cs>``) and page meta
+    # ``tables`` records each table's ruling style and span count.
+    table_merge_probability: float = Field(
+        0.0, ge=0, le=1, description="per-table chance of merged cells (row and/or column spans)"
+    )
+    table_unruled_probability: float = Field(
+        0.0, ge=0, le=1, description="per-table chance of no ruling lines (or only a header underline)"
+    )
     workers: int = Field(4, ge=1, le=32)
 
 
@@ -117,12 +127,17 @@ class _Composer:
     fonts: dict[tuple[str, str], str] = field(default_factory=dict)
     figure_prob: float = 0.0
     figures: list[dict] = field(default_factory=list)
+    table_merge_prob: float = 0.0
+    table_unruled_prob: float = 0.0
+    table_cells: list[dict] = field(default_factory=list)  # per-cell GT (only when table variety is enabled)
+    tables: list[dict] = field(default_factory=list)  # per-table meta (only when table variety is enabled)
     sequence: list[str] = field(default_factory=list)  # block keys in generation (= reading) order
 
     def __post_init__(self) -> None:
         self.ink = np.zeros((self.height, self.width), np.float32)
         for weight in ("regular", "bold"):
-            for script in {LANGUAGE_SCRIPTS[self.lang], LANGUAGE_SCRIPTS[self.mix_lang], "Latin"}:
+            # sorted(): set iteration order depends on PYTHONHASHSEED and would make RNG draws non-reproducible
+            for script in sorted({LANGUAGE_SCRIPTS[self.lang], LANGUAGE_SCRIPTS[self.mix_lang], "Latin"}):
                 opts = self.reg.for_script(script, weight)
                 self.fonts[(script, weight)] = opts[int(self.rng.integers(0, len(opts)))].id
 
@@ -343,6 +358,8 @@ def _layout_paragraphs(c: _Composer, body: int) -> None:
 
 
 def _table(c: _Composer, x0: int, y0: int, width: int, rows: int, cols: int, body: int, tid: int) -> int:
+    if c.table_merge_prob > 0 or c.table_unruled_prob > 0:
+        return _table_v2(c, x0, y0, width, rows, cols, body, tid)
     rng = c.rng
     row_h = int(body * 2.0)
     weights = rng.uniform(0.6, 1.6, size=cols)
@@ -368,6 +385,98 @@ def _table(c: _Composer, x0: int, y0: int, width: int, rows: int, cols: int, bod
                 max_words=int(rng.integers(1, 4)),
                 words=words,
             )
+    return y0 + rows * row_h
+
+
+def _sample_merges(rng: np.random.Generator, rows: int, cols: int) -> list[tuple[int, int, int, int]]:
+    """Non-overlapping merged cells (row, col, row_span, col_span).
+
+    Every internal ruling line stays visible in at least one row/column, otherwise the grid could not be recovered
+    from the image (e.g. two row spans side by side over all columns are just one taller row)."""
+    label = np.full((rows, cols), -1)
+    merges: list[tuple[int, int, int, int]] = []
+    for _ in range(int(rng.integers(1, 4))):
+        if rng.random() < 0.5 and cols >= 3:  # column span (header groups or body cells)
+            cs = int(rng.integers(2, min(3, cols - 1) + 1))
+            rs = 1
+        elif rows >= 4:  # row span in the body
+            rs = int(rng.integers(2, min(3, rows - 2) + 1))
+            cs = 1
+        else:
+            continue
+        r = int(rng.integers(0 if rs == 1 else 1, rows - rs + 1))
+        k = int(rng.integers(0, cols - cs + 1))
+        if (label[r : r + rs, k : k + cs] >= 0).any():
+            continue
+        trial = label.copy()
+        trial[r : r + rs, k : k + cs] = len(merges)
+        hidden_h = (trial[:-1] == trial[1:]) & (trial[:-1] >= 0)  # line between rows i, i+1 hidden at column k
+        hidden_v = (trial[:, :-1] == trial[:, 1:]) & (trial[:, :-1] >= 0)
+        if hidden_h.all(axis=1).any() or hidden_v.all(axis=0).any():
+            continue
+        label = trial
+        merges.append((r, k, rs, cs))
+    return merges
+
+
+def _table_v2(c: _Composer, x0: int, y0: int, width: int, rows: int, cols: int, body: int, tid: int) -> int:
+    """Table with optional merged cells and optional ruling removal (only used when table variety is on)."""
+    rng = c.rng
+    row_h = int(body * 2.0)
+    unruled = bool(rng.random() < c.table_unruled_prob)
+    style = ("header" if rng.random() < 0.5 else "none") if unruled else "full"
+    merges = _sample_merges(rng, rows, cols) if (not unruled and rng.random() < c.table_merge_prob) else []
+    weights = rng.uniform(0.6, 1.6, size=cols)
+    widths = (weights / weights.sum() * width).astype(int)
+    xs = [x0, *list(x0 + np.cumsum(widths))]
+    ys = [y0 + r * row_h for r in range(rows + 1)]
+    anchor = {(r, k): (rs, cs) for r, k, rs, cs in merges}
+    covered: dict[tuple[int, int], tuple[int, int]] = {}
+    for r, k, rs, cs in merges:
+        for rr in range(r, r + rs):
+            for kk in range(k, k + cs):
+                covered[(rr, kk)] = (r, k)
+    if style == "full":
+        for r in range(rows + 1):  # horizontal line r, drawn per column; skipped inside a row span
+            for k in range(cols):
+                a, b = covered.get((r - 1, k)), covered.get((r, k))
+                if 0 < r < rows and a is not None and a == b:
+                    continue
+                c.hline(xs[k], xs[k + 1], ys[r])
+        for k in range(cols + 1):  # vertical line k, drawn per row; skipped inside a column span
+            for r in range(rows):
+                a, b = covered.get((r, k - 1)), covered.get((r, k))
+                if 0 < k < cols and a is not None and a == b:
+                    continue
+                c.vline(xs[k], ys[r], ys[r + 1])
+    elif style == "header":
+        c.hline(x0, xs[-1], ys[1])  # header underline only
+    pad = max(3, body // 3) if style == "full" else max(4, int(body * 0.9))  # unruled: whitespace gutters
+    n_spans = 0
+    for r in range(rows):
+        for k in range(cols):
+            if (r, k) in covered and covered[(r, k)] != (r, k):
+                continue
+            rs, cs = anchor.get((r, k), (1, 1))
+            n_spans += int(rs > 1 or cs > 1)
+            numeric = k == cols - 1 and r > 0 and cs == 1
+            words = [(c.sampler.numeric_token(c.lang, rng), c.lang)] if numeric else None
+            # Row-spanning text is top-aligned in its first row; column-spanning text runs across the span.
+            c.line_of_words(
+                xs[k] + pad,
+                xs[k + cs] - pad,
+                ys[r] + int(row_h * 0.7),
+                body,
+                bold=(r == 0),
+                category="table_header" if r == 0 else "table_cell",
+                group=f"t{tid}-r{r}-c{k}",
+                max_words=int(rng.integers(1, 4)) + (cs - 1),
+                words=words,
+            )
+            c.table_cells.append(
+                {"group": f"t{tid}-r{r}-c{k}-rs{rs}-cs{cs}", "box": (xs[k], ys[r], xs[k + cs], ys[r + rs])}
+            )
+    c.tables.append({"id": f"t{tid}", "ruling": style, "rows": rows, "cols": cols, "spans": n_spans})
     return y0 + rows * row_h
 
 
@@ -622,6 +731,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         rng, reg, TextSampler(), lang, cfg.mix_language, cfg.mix_prob if lang != cfg.mix_language else 0, width, height
     )
     comp.figure_prob = cfg.figure_probability
+    comp.table_merge_prob = cfg.table_merge_probability
+    comp.table_unruled_prob = cfg.table_unruled_probability
     LAYOUT_FNS[layout](comp, body)
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)
@@ -642,6 +753,19 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         regions.append({**r, "polygon": [[round(float(x), 2), round(float(y), 2)] for x, y in pts]})
     if cfg.emit_blocks:
         regions += _block_regions(comp, matrix, w, h)
+    for cell in comp.table_cells:  # empty unless table variety is enabled
+        x0, y0, x1, y1 = cell["box"]
+        pts = apply_homography(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float), matrix)
+        pts[:, 0] = np.clip(pts[:, 0], 0, w)
+        pts[:, 1] = np.clip(pts[:, 1], 0, h)
+        regions.append(
+            {
+                "polygon": [[round(float(x), 2), round(float(y), 2)] for x, y in pts],
+                "level": "block",
+                "category": "table_cell",
+                "group": cell["group"],
+            }
+        )
     meta = {
         "layout": layout,
         "language": lang,
@@ -650,6 +774,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         "fonts": {f"{s}/{wt}": fid for (s, wt), fid in comp.fonts.items()},
         "text_source": CORPUS_VERSION,
     }
+    if comp.tables:
+        meta["tables"] = comp.tables
     return to_uint8(img), regions, meta
 
 

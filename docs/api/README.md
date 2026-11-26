@@ -19,7 +19,7 @@ the OpenAPI schema is at `GET /api/v1/openapi.json` (unauthenticated, contains n
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `STRATAOCR_DATA_DIR` | `var` (CLI `--data-dir` wins) | uploads, results, `metadata.sqlite` |
+| `STRATAOCR_DATA_DIR` | `var` (CLI `--data-dir` wins) | uploads, results, `metadata.sqlite`, page-image cache (`cache/pages/`) |
 | `STRATAOCR_ARTIFACTS` | `artifacts` (CLI `--artifacts` wins) | model registry + experiment tracking |
 | `STRATAOCR_DEVICE` | `auto` | `auto`, `cpu`, `mps`, `cuda` |
 | `STRATAOCR_MAX_UPLOAD_BYTES` | 52428800 (50 MB) | document upload limit |
@@ -29,6 +29,8 @@ the OpenAPI schema is at `GET /api/v1/openapi.json` (unauthenticated, contains n
 | `STRATAOCR_MAX_QUEUE` | 16 | bounded job queue; full queue => 503 `queue_full` |
 | `STRATAOCR_WORKERS` | 1 | OCR worker processes (one supervised child process each) |
 | `STRATAOCR_JOB_TIMEOUT_S` | 300 | per-job wall-clock limit; the worker child is killed => job `failed` / `timeout` |
+| `STRATAOCR_RENDER_CONCURRENCY` | 2 | render child processes for page images and `format=pdf` export (started on first use); a request waits up to `STRATAOCR_RENDER_TIMEOUT_S` for a free one, then 503 `queue_full` |
+| `STRATAOCR_RENDER_TIMEOUT_S` | 120 | per-render wall-clock limit; the render child is killed => 504 `timeout` |
 | `STRATAOCR_CANCEL_GRACE_S` | 2 | after a cancel request, seconds before an unresponsive worker child is killed |
 | `STRATAOCR_RATE_LIMIT_PER_MINUTE` | 120 | per API key token bucket => 429 `rate_limited` |
 | `STRATAOCR_CORS_ORIGINS` | empty (no CORS) | comma-separated explicit origins; `*` is refused |
@@ -113,7 +115,8 @@ down), `worker_crashed` (the worker child process died while processing the job)
 | GET | `/documents` | any key | `limit` (1-200), `offset`, `status` (`uploaded` or a job status of the latest job) |
 | GET | `/documents/{id}` | any key | metadata |
 | DELETE | `/documents/{id}` | operator | deletes upload + all results, cancels queued jobs, audited |
-| GET | `/documents/{id}/export?format=json\|txt\|md\|csv` | reviewer | latest succeeded job; file download (not enveloped) |
+| GET | `/documents/{id}/export?format=json\|txt\|md\|csv\|html\|table_csv\|pdf` | reviewer | latest succeeded job; file download (not enveloped). `pdf` (searchable PDF) is built in a render child process |
+| GET | `/documents/{id}/pages/{n}/image` | any key | page `n` (0-based) as grayscale PNG, decoded with the job limits so it matches result geometry; rendered in a render child and cached on disk; 404 `not_found` if out of range |
 | POST | `/ocr/jobs` | operator | body `{"document_id": "…"}`, optional `Idempotency-Key` header; 202 (200 on replay) |
 | GET | `/ocr/jobs` | any key | `limit`, `offset`, `status`, `document_id` |
 | GET | `/ocr/jobs/{id}` | any key | status, error, timestamps, `progress` |
@@ -140,7 +143,6 @@ rejected with `queue_full` does not consume its key.
 - **Training** (`strataocr train`), evaluation, dataset generation/validation: CLI only.
 - **Model registration, promotion, activation, rollback**: CLI only
   (`strataocr models register|promote|activate|rollback`). The API is read-only over the registry.
-- Searchable-PDF export and table structure (not implemented yet).
 - Arbitrary filesystem paths or client-chosen model locations: never accepted.
 
 ## Examples
@@ -206,8 +208,19 @@ Uploads are not idempotent; retrying an upload creates a second document. Inject
   Process isolation is not a sandbox (no seccomp/namespaces; the child runs as the same user).
 - Graceful shutdown stops accepting jobs, fails queued jobs as `interrupted`, lets running jobs finish
   for `shutdown_grace_s` (10 s), then cancels/kills them (`interrupted`) and joins every child.
-- `GET /documents/{id}/pages/{n}/image` and `format=pdf` export still decode the stored upload in the API
-  process (PDFs are rasterized in a short-lived subprocess); only OCR jobs and previews are isolated.
+- `GET /documents/{id}/pages/{n}/image` and `format=pdf` export run in a separate pool of
+  `STRATAOCR_RENDER_CONCURRENCY` **render children** (T-041, started on first use) with the same
+  supervision as jobs: SIGKILL of the process group after `STRATAOCR_RENDER_TIMEOUT_S` (504 `timeout`),
+  crash => 500 `worker_crashed` plus a fresh child, structured `input_rejected` / `limit_exceeded` /
+  `not_found` errors from the child. Render children never load the OCR pipeline or models. The API
+  process only passes the server-generated upload path (plus, for PDF export, the stored result JSON) and
+  checks the returned bytes start with the PNG/PDF signature; it never decodes uploads or builds PDFs.
+- Rendered page PNGs are cached at `<data_dir>/cache/pages/<workspace>/<document>/<n>-<limits hash>.png`
+  (generated names only; the hash covers the decode limits so a limits change re-renders). The cache is
+  removed when the document is deleted (including retention purges). It has no size cap or eviction.
+  Each page request for a multi-page PDF that is not cached rasterizes the whole PDF in the child (only
+  the requested page is returned/cached). A request whose client disconnects keeps its render child busy
+  until the render finishes or times out. Searchable-PDF exports are not cached.
 - One API process per data directory: on startup, jobs left `queued`/`running` are marked `failed`
   with `interrupted`; running two processes on the same data directory would misreport each other's jobs.
 - Rate-limit buckets are in memory (reset on restart, per process).

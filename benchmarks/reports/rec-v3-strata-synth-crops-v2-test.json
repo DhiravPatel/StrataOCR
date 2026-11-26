@@ -1,0 +1,934 @@
+{
+  "created_at": "2026-11-26T05:11:45.517423+00:00",
+  "dataset": {
+    "id": "strata-synth-crops-v2",
+    "license": "LicenseRef-StrataOCR-Synthetic",
+    "manifest_sha256": "51b3c4cfe37706949e965303faaba6313ad6e709ebb715e955504e29fbf01228",
+    "origin": "synthetic",
+    "split_annotations_sha256": "da57c4f074d6404a15cfa32dc6564fdb87a511ee3219fe92304501582b411cb4",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "রৃল",
+      "id": "test-000000-003",
+      "ref": "রৄল",
+      "score": 0.6096
+    },
+    {
+      "hyp": "ওণৃচভ",
+      "id": "test-000000-008",
+      "ref": "ওণ্চভ",
+      "score": 0.604
+    },
+    {
+      "hyp": "ঔসৄৌ:",
+      "id": "test-000000-024",
+      "ref": "ঔসৄগৌ:",
+      "score": 0.5725
+    },
+    {
+      "hyp": "কচীন:",
+      "id": "test-000000-039",
+      "ref": "ব্দচীন:",
+      "score": 0.7683
+    },
+    {
+      "hyp": "ਭ",
+      "id": "test-000001-002",
+      "ref": "ತೆ",
+      "score": 0.3784
+    },
+    {
+      "hyp": "ಮಥ್ಕಾಬ",
+      "id": "test-000001-003",
+      "ref": "ಋಢ್ಥೊಬ",
+      "score": 0.4417
+    },
+    {
+      "hyp": "ಢೋಸ್ೃ",
+      "id": "test-000001-006",
+      "ref": "ಢೋಸೃ",
+      "score": 0.7002
+    },
+    {
+      "hyp": "ఆ",
+      "id": "test-000001-015",
+      "ref": "ಆ",
+      "score": 0.2699
+    },
+    {
+      "hyp": "ಣೃಕ್ೃ",
+      "id": "test-000001-023",
+      "ref": "ಣೃಠ್ಫ",
+      "score": 0.5268
+    },
+    {
+      "hyp": "ಮಾಥ",
+      "id": "test-000001-034",
+      "ref": "ಮಾಧ",
+      "score": 0.7343
+    },
+    {
+      "hyp": "ಆಕೄ",
+      "id": "test-000001-038",
+      "ref": "ಅಕೄ",
+      "score": 0.7916
+    },
+    {
+      "hyp": "ಙ್ಾಂಟೂಂಝ್ಯ",
+      "id": "test-000002-000",
+      "ref": "ಙ್ವಂಚೂಂಝ್ಯೊ",
+      "score": 0.6884
+    },
+    {
+      "hyp": "ಪ್ೃಿಫ",
+      "id": "test-000002-002",
+      "ref": "ವೃಠಿಫ",
+      "score": 0.52
+    },
+    {
+      "hyp": "ಇರೄಂ",
+      "id": "test-000002-005",
+      "ref": "ಇಝೄಂ",
+      "score": 0.7079
+    },
+    {
+      "hyp": "ಆಸ್ಪತ್ೆ",
+      "id": "test-000002-016",
+      "ref": "ಆಸ್ಪತ್ರೆ",
+      "score": 0.836
+    },
+    {
+      "hyp": "ಛ್ುೃಬ",
+      "id": "test-000002-028",
+      "ref": "ಛ್ಡುಬ",
+      "score": 0.5149
+    },
+    {
+      "hyp": "ಮಸ",
+      "id": "test-000002-029",
+      "ref": "ಮುಸ",
+      "score": 0.9833
+    },
+    {
+      "hyp": "ರಟೄುಂಹೌಂ",
+      "id": "test-000002-034",
+      "ref": "ಠ್ಳೄಟುಂಢೌಂ",
+      "score": 0.5054
+    },
+    {
+      "hyp": "ழீந்ம",
+      "id": "test-000003-003",
+      "ref": "ழீநஂம",
+      "score": 0.9292
+    },
+    {
+      "hyp": "மாபீமெ",
+      "id": "test-000003-015",
+      "ref": "ழாபீமெ",
+      "score": 0.7492
+    },
+    {
+      "hyp": "ஸொஞொ",
+      "id": "test-000003-019",
+      "ref": "ஸொஞோ",
+      "score": 0.7785
+    },
+    {
+      "hyp": "பயண்ப",
+      "id": "test-000003-024",
+      "ref": "யெண்பே",
+      "score": 0.7215
+    },
+    {
+      "hyp": "ஷௌச்றொ",
+      "id": "test-000003-033",
+      "ref": "ஷௌசஂறொஂ",
+      "score": 0.7405
+    },
+    {
+      "hyp": "ஙஂ",
+      "id": "test-000003-034",
+      "ref": "ஙவஂ",
+      "score": 0.6495
+    },
+    {
+      "hyp": "ക്നി",
+      "id": "test-000004-007",
+      "ref": "ക്നീ",
+      "score": 0.8718
+    },
+    {
+      "hyp": "ഩഝ്ജൂ",
+      "id": "test-000004-025",
+      "ref": "ഩറഝ്ജൂ",
+      "score": 0.7269
+    },
+    {
+      "hyp": "ദലൊ",
+      "id": "test-000004-039",
+      "ref": "ദലോ",
+      "score": 0.7632
+    },
+    {
+      "hyp": "ോവൄ",
+      "id": "test-000005-009",
+      "ref": "റൊവൄ",
+      "score": 0.651
+    },
+    {
+      "hyp": "വിദ്യാ്യാസം",
+      "id": "test-000005-010",
+      "ref": "വിദ്യാഭ്യാസം",
+      "score": 0.9374
+    },
+    {
+      "hyp": "ച",
+      "id": "test-000005-017",
+      "ref": "ചൈ",
+      "score": 0.4705
+    },
+    {
+      "hyp": "ളൊ",
+      "id": "test-000005-024",
+      "ref": "ളോ",
+      "score": 0.7418
+    },
+    {
+      "hyp": "ഘൄ",
+      "id": "test-000005-029",
+      "ref": "ഘ്യെ",
+      "score": 0.5063
+    },
+    {
+      "hyp": "ധൌഢഥ",
+      "id": "test-000005-034",
+      "ref": "ധൌഢഫെ",
+      "score": 0.4822
+    },
+    {
+      "hyp": "ഭൄഝ",
+      "id": "test-000005-038",
+      "ref": "രൄഝ",
+      "score": 0.6101
+    },
+    {
+      "hyp": "ഞீ",
+      "id": "test-000006-032",
+      "ref": "ஸீ",
+      "score": 0.6028
+    },
+    {
+      "hyp": "௫௯௫௬௧",
+      "id": "test-000006-033",
+      "ref": "௫௯௫.௬௧",
+      "score": 0.5798
+    },
+    {
+      "hyp": "ळभटे",
+      "id": "test-000007-026",
+      "ref": "ळभृटै",
+      "score": 0.385
+    },
+    {
+      "hyp": "झुुंनं",
+      "id": "test-000007-029",
+      "ref": "झुऱूंऩं",
+      "score": 0.6466
+    },
+    {
+      "hyp": "Ermail",
+      "id": "test-000008-019",
+      "ref": "Email",
+      "score": 0.9012
+    },
+    {
+      "hyp": "poiwer",
+      "id": "test-000008-034",
+      "ref": "power",
+      "score": 0.8933
+    },
+    {
+      "hyp": "powwer",
+      "id": "test-000009-000",
+      "ref": "power",
+      "score": 0.9612
+    },
+    {
+      "hyp": "invoicge",
+      "id": "test-000009-002",
+      "ref": "invoice",
+      "score": 0.8007
+    },
+    {
+      "hyp": "uml",
+      "id": "test-000009-003",
+      "ref": "until",
+      "score": 0.9059
+    },
+    {
+      "hyp": "trarnger",
+      "id": "test-000009-004",
+      "ref": "transfer",
+      "score": 0.8611
+    },
+    {
+      "hyp": "recest",
+      "id": "test-000009-006",
+      "ref": "receipt",
+      "score": 0.6941
+    },
+    {
+      "hyp": "COUGNTRY",
+      "id": "test-000009-008",
+      "ref": "COUNTRY",
+      "score": 0.8227
+    },
+    {
+      "hyp": "cas",
+      "id": "test-000009-009",
+      "ref": "class",
+      "score": 0.949
+    },
+    {
+      "hyp": "pad",
+      "id": "test-000009-010",
+      "ref": "paid",
+      "score": 0.9685
+    },
+    {
+      "hyp": "wpert",
+      "id": "test-000009-011",
+      "ref": "Report",
+      "score": 0.6189
+    },
+    {
+      "hyp": "pfice",
+      "id": "test-000009-013",
+      "ref": "price",
+      "score": 0.7647
+    }
+  ],
+  "evaluator_git_commit": "72bbf2be3b67193fb90b55e485fcfb156c4f20ca-dirty",
+  "hardware": {
+    "cpu_count": 10,
+    "cuda_available": false,
+    "cuda_device_name": null,
+    "machine": "arm64",
+    "mps_available": true,
+    "mps_built": true,
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "reason": "auto: Apple MPS available",
+    "requested": "auto",
+    "selected": "mps",
+    "total_memory_gb": 25.77
+  },
+  "limitations": [
+    "Synthetic data results do not predict accuracy on real scanned documents.",
+    "Scores are raw model posteriors, not calibrated probabilities."
+  ],
+  "methodology": {
+    "batch_size": 32,
+    "decoder": "greedy",
+    "exclusions": "none",
+    "metric_definitions": "docs/evaluation/recognition-metrics.md",
+    "normalization": "NFC; 'normalized' mode also collapses whitespace; case preserved",
+    "preprocessing": "rec-pre-v1",
+    "timing": "wall-clock per batch after one warm-up batch, includes preprocessing and decoding; accelerator synchronized per batch"
+  },
+  "metrics": {
+    "normalized": {
+      "by_language": {
+        "bn": {
+          "cer": 0.040386,
+          "char_errors": 67,
+          "chars": 1659,
+          "exact_line_accuracy": 0.86262,
+          "ger": 0.06617,
+          "grapheme_errors": 71,
+          "graphemes": 1073,
+          "samples": 313,
+          "wer": 0.134557,
+          "word_errors": 44,
+          "words": 327
+        },
+        "en": {
+          "cer": 0.018804,
+          "char_errors": 89,
+          "chars": 4733,
+          "exact_line_accuracy": 0.924823,
+          "ger": 0.018804,
+          "grapheme_errors": 89,
+          "graphemes": 4733,
+          "samples": 705,
+          "wer": 0.074316,
+          "word_errors": 57,
+          "words": 767
+        },
+        "gu": {
+          "cer": 0.071487,
+          "char_errors": 87,
+          "chars": 1217,
+          "exact_line_accuracy": 0.804979,
+          "ger": 0.085947,
+          "grapheme_errors": 74,
+          "graphemes": 861,
+          "samples": 241,
+          "wer": 0.185771,
+          "word_errors": 47,
+          "words": 253
+        },
+        "hi": {
+          "cer": 0.147521,
+          "char_errors": 122,
+          "chars": 827,
+          "exact_line_accuracy": 0.689873,
+          "ger": 0.191288,
+          "grapheme_errors": 101,
+          "graphemes": 528,
+          "samples": 158,
+          "wer": 0.304878,
+          "word_errors": 50,
+          "words": 164
+        },
+        "kn": {
+          "cer": 0.067773,
+          "char_errors": 49,
+          "chars": 723,
+          "exact_line_accuracy": 0.820144,
+          "ger": 0.093117,
+          "grapheme_errors": 46,
+          "graphemes": 494,
+          "samples": 139,
+          "wer": 0.172414,
+          "word_errors": 25,
+          "words": 145
+        },
+        "ml": {
+          "cer": 0.05226,
+          "char_errors": 37,
+          "chars": 708,
+          "exact_line_accuracy": 0.832061,
+          "ger": 0.081152,
+          "grapheme_errors": 31,
+          "graphemes": 382,
+          "samples": 131,
+          "wer": 0.167939,
+          "word_errors": 22,
+          "words": 131
+        },
+        "mr": {
+          "cer": 0.067456,
+          "char_errors": 131,
+          "chars": 1942,
+          "exact_line_accuracy": 0.838889,
+          "ger": 0.085955,
+          "grapheme_errors": 112,
+          "graphemes": 1303,
+          "samples": 360,
+          "wer": 0.157754,
+          "word_errors": 59,
+          "words": 374
+        },
+        "pa": {
+          "cer": 0.024648,
+          "char_errors": 7,
+          "chars": 284,
+          "exact_line_accuracy": 0.913043,
+          "ger": 0.035354,
+          "grapheme_errors": 7,
+          "graphemes": 198,
+          "samples": 69,
+          "wer": 0.084507,
+          "word_errors": 6,
+          "words": 71
+        },
+        "ta": {
+          "cer": 0.043199,
+          "char_errors": 47,
+          "chars": 1088,
+          "exact_line_accuracy": 0.84,
+          "ger": 0.056164,
+          "grapheme_errors": 41,
+          "graphemes": 730,
+          "samples": 175,
+          "wer": 0.151351,
+          "word_errors": 28,
+          "words": 185
+        },
+        "te": {
+          "cer": 0.097479,
+          "char_errors": 58,
+          "chars": 595,
+          "exact_line_accuracy": 0.770642,
+          "ger": 0.11315,
+          "grapheme_errors": 37,
+          "graphemes": 327,
+          "samples": 109,
+          "wer": 0.229358,
+          "word_errors": 25,
+          "words": 109
+        }
+      },
+      "by_script": {
+        "Bengali": {
+          "cer": 0.048399,
+          "char_errors": 65,
+          "chars": 1343,
+          "exact_line_accuracy": 0.847015,
+          "ger": 0.091149,
+          "grapheme_errors": 69,
+          "graphemes": 757,
+          "samples": 268,
+          "wer": 0.152985,
+          "word_errors": 41,
+          "words": 268
+        },
+        "Common": {
+          "cer": 0.005083,
+          "char_errors": 15,
+          "chars": 2951,
+          "exact_line_accuracy": 0.959786,
+          "ger": 0.005083,
+          "grapheme_errors": 15,
+          "graphemes": 2951,
+          "samples": 373,
+          "wer": 0.044088,
+          "word_errors": 22,
+          "words": 499
+        },
+        "Devanagari": {
+          "cer": 0.113397,
+          "char_errors": 248,
+          "chars": 2187,
+          "exact_line_accuracy": 0.77027,
+          "ger": 0.166533,
+          "grapheme_errors": 208,
+          "graphemes": 1249,
+          "samples": 444,
+          "wer": 0.22973,
+          "word_errors": 102,
+          "words": 444
+        },
+        "Gujarati": {
+          "cer": 0.096667,
+          "char_errors": 87,
+          "chars": 900,
+          "exact_line_accuracy": 0.763819,
+          "ger": 0.136029,
+          "grapheme_errors": 74,
+          "graphemes": 544,
+          "samples": 199,
+          "wer": 0.236181,
+          "word_errors": 47,
+          "words": 199
+        },
+        "Gurmukhi": {
+          "cer": 0.029661,
+          "char_errors": 7,
+          "chars": 236,
+          "exact_line_accuracy": 0.904762,
+          "ger": 0.046667,
+          "grapheme_errors": 7,
+          "graphemes": 150,
+          "samples": 63,
+          "wer": 0.095238,
+          "word_errors": 6,
+          "words": 63
+        },
+        "Kannada": {
+          "cer": 0.084922,
+          "char_errors": 49,
+          "chars": 577,
+          "exact_line_accuracy": 0.789916,
+          "ger": 0.132184,
+          "grapheme_errors": 46,
+          "graphemes": 348,
+          "samples": 119,
+          "wer": 0.210084,
+          "word_errors": 25,
+          "words": 119
+        },
+        "Latin": {
+          "cer": 0.023196,
+          "char_errors": 81,
+          "chars": 3492,
+          "exact_line_accuracy": 0.919065,
+          "ger": 0.023196,
+          "grapheme_errors": 81,
+          "graphemes": 3492,
+          "samples": 556,
+          "wer": 0.080935,
+          "word_errors": 45,
+          "words": 556
+        },
+        "Malayalam": {
+          "cer": 0.056317,
+          "char_errors": 37,
+          "chars": 657,
+          "exact_line_accuracy": 0.821138,
+          "ger": 0.093656,
+          "grapheme_errors": 31,
+          "graphemes": 331,
+          "samples": 123,
+          "wer": 0.178862,
+          "word_errors": 22,
+          "words": 123
+        },
+        "Tamil": {
+          "cer": 0.052222,
+          "char_errors": 47,
+          "chars": 900,
+          "exact_line_accuracy": 0.818182,
+          "ger": 0.075646,
+          "grapheme_errors": 41,
+          "graphemes": 542,
+          "samples": 154,
+          "wer": 0.181818,
+          "word_errors": 28,
+          "words": 154
+        },
+        "Telugu": {
+          "cer": 0.108818,
+          "char_errors": 58,
+          "chars": 533,
+          "exact_line_accuracy": 0.752475,
+          "ger": 0.139623,
+          "grapheme_errors": 37,
+          "graphemes": 265,
+          "samples": 101,
+          "wer": 0.247525,
+          "word_errors": 25,
+          "words": 101
+        }
+      },
+      "mode": "normalized",
+      "overall": {
+        "cer": 0.050377,
+        "char_errors": 694,
+        "chars": 13776,
+        "exact_line_accuracy": 0.851667,
+        "ger": 0.057296,
+        "grapheme_errors": 609,
+        "graphemes": 10629,
+        "samples": 2400,
+        "wer": 0.143705,
+        "word_errors": 363,
+        "words": 2526
+      }
+    },
+    "strict": {
+      "by_language": {
+        "bn": {
+          "cer": 0.040386,
+          "char_errors": 67,
+          "chars": 1659,
+          "exact_line_accuracy": 0.86262,
+          "ger": 0.06617,
+          "grapheme_errors": 71,
+          "graphemes": 1073,
+          "samples": 313,
+          "wer": 0.134557,
+          "word_errors": 44,
+          "words": 327
+        },
+        "en": {
+          "cer": 0.018804,
+          "char_errors": 89,
+          "chars": 4733,
+          "exact_line_accuracy": 0.924823,
+          "ger": 0.018804,
+          "grapheme_errors": 89,
+          "graphemes": 4733,
+          "samples": 705,
+          "wer": 0.074316,
+          "word_errors": 57,
+          "words": 767
+        },
+        "gu": {
+          "cer": 0.071487,
+          "char_errors": 87,
+          "chars": 1217,
+          "exact_line_accuracy": 0.804979,
+          "ger": 0.085947,
+          "grapheme_errors": 74,
+          "graphemes": 861,
+          "samples": 241,
+          "wer": 0.185771,
+          "word_errors": 47,
+          "words": 253
+        },
+        "hi": {
+          "cer": 0.147521,
+          "char_errors": 122,
+          "chars": 827,
+          "exact_line_accuracy": 0.689873,
+          "ger": 0.191288,
+          "grapheme_errors": 101,
+          "graphemes": 528,
+          "samples": 158,
+          "wer": 0.304878,
+          "word_errors": 50,
+          "words": 164
+        },
+        "kn": {
+          "cer": 0.067773,
+          "char_errors": 49,
+          "chars": 723,
+          "exact_line_accuracy": 0.820144,
+          "ger": 0.093117,
+          "grapheme_errors": 46,
+          "graphemes": 494,
+          "samples": 139,
+          "wer": 0.172414,
+          "word_errors": 25,
+          "words": 145
+        },
+        "ml": {
+          "cer": 0.05226,
+          "char_errors": 37,
+          "chars": 708,
+          "exact_line_accuracy": 0.832061,
+          "ger": 0.081152,
+          "grapheme_errors": 31,
+          "graphemes": 382,
+          "samples": 131,
+          "wer": 0.167939,
+          "word_errors": 22,
+          "words": 131
+        },
+        "mr": {
+          "cer": 0.067456,
+          "char_errors": 131,
+          "chars": 1942,
+          "exact_line_accuracy": 0.838889,
+          "ger": 0.085955,
+          "grapheme_errors": 112,
+          "graphemes": 1303,
+          "samples": 360,
+          "wer": 0.157754,
+          "word_errors": 59,
+          "words": 374
+        },
+        "pa": {
+          "cer": 0.024648,
+          "char_errors": 7,
+          "chars": 284,
+          "exact_line_accuracy": 0.913043,
+          "ger": 0.035354,
+          "grapheme_errors": 7,
+          "graphemes": 198,
+          "samples": 69,
+          "wer": 0.084507,
+          "word_errors": 6,
+          "words": 71
+        },
+        "ta": {
+          "cer": 0.043199,
+          "char_errors": 47,
+          "chars": 1088,
+          "exact_line_accuracy": 0.84,
+          "ger": 0.056164,
+          "grapheme_errors": 41,
+          "graphemes": 730,
+          "samples": 175,
+          "wer": 0.151351,
+          "word_errors": 28,
+          "words": 185
+        },
+        "te": {
+          "cer": 0.097479,
+          "char_errors": 58,
+          "chars": 595,
+          "exact_line_accuracy": 0.770642,
+          "ger": 0.11315,
+          "grapheme_errors": 37,
+          "graphemes": 327,
+          "samples": 109,
+          "wer": 0.229358,
+          "word_errors": 25,
+          "words": 109
+        }
+      },
+      "by_script": {
+        "Bengali": {
+          "cer": 0.048399,
+          "char_errors": 65,
+          "chars": 1343,
+          "exact_line_accuracy": 0.847015,
+          "ger": 0.091149,
+          "grapheme_errors": 69,
+          "graphemes": 757,
+          "samples": 268,
+          "wer": 0.152985,
+          "word_errors": 41,
+          "words": 268
+        },
+        "Common": {
+          "cer": 0.005083,
+          "char_errors": 15,
+          "chars": 2951,
+          "exact_line_accuracy": 0.959786,
+          "ger": 0.005083,
+          "grapheme_errors": 15,
+          "graphemes": 2951,
+          "samples": 373,
+          "wer": 0.044088,
+          "word_errors": 22,
+          "words": 499
+        },
+        "Devanagari": {
+          "cer": 0.113397,
+          "char_errors": 248,
+          "chars": 2187,
+          "exact_line_accuracy": 0.77027,
+          "ger": 0.166533,
+          "grapheme_errors": 208,
+          "graphemes": 1249,
+          "samples": 444,
+          "wer": 0.22973,
+          "word_errors": 102,
+          "words": 444
+        },
+        "Gujarati": {
+          "cer": 0.096667,
+          "char_errors": 87,
+          "chars": 900,
+          "exact_line_accuracy": 0.763819,
+          "ger": 0.136029,
+          "grapheme_errors": 74,
+          "graphemes": 544,
+          "samples": 199,
+          "wer": 0.236181,
+          "word_errors": 47,
+          "words": 199
+        },
+        "Gurmukhi": {
+          "cer": 0.029661,
+          "char_errors": 7,
+          "chars": 236,
+          "exact_line_accuracy": 0.904762,
+          "ger": 0.046667,
+          "grapheme_errors": 7,
+          "graphemes": 150,
+          "samples": 63,
+          "wer": 0.095238,
+          "word_errors": 6,
+          "words": 63
+        },
+        "Kannada": {
+          "cer": 0.084922,
+          "char_errors": 49,
+          "chars": 577,
+          "exact_line_accuracy": 0.789916,
+          "ger": 0.132184,
+          "grapheme_errors": 46,
+          "graphemes": 348,
+          "samples": 119,
+          "wer": 0.210084,
+          "word_errors": 25,
+          "words": 119
+        },
+        "Latin": {
+          "cer": 0.023196,
+          "char_errors": 81,
+          "chars": 3492,
+          "exact_line_accuracy": 0.919065,
+          "ger": 0.023196,
+          "grapheme_errors": 81,
+          "graphemes": 3492,
+          "samples": 556,
+          "wer": 0.080935,
+          "word_errors": 45,
+          "words": 556
+        },
+        "Malayalam": {
+          "cer": 0.056317,
+          "char_errors": 37,
+          "chars": 657,
+          "exact_line_accuracy": 0.821138,
+          "ger": 0.093656,
+          "grapheme_errors": 31,
+          "graphemes": 331,
+          "samples": 123,
+          "wer": 0.178862,
+          "word_errors": 22,
+          "words": 123
+        },
+        "Tamil": {
+          "cer": 0.052222,
+          "char_errors": 47,
+          "chars": 900,
+          "exact_line_accuracy": 0.818182,
+          "ger": 0.075646,
+          "grapheme_errors": 41,
+          "graphemes": 542,
+          "samples": 154,
+          "wer": 0.181818,
+          "word_errors": 28,
+          "words": 154
+        },
+        "Telugu": {
+          "cer": 0.108818,
+          "char_errors": 58,
+          "chars": 533,
+          "exact_line_accuracy": 0.752475,
+          "ger": 0.139623,
+          "grapheme_errors": 37,
+          "graphemes": 265,
+          "samples": 101,
+          "wer": 0.247525,
+          "word_errors": 25,
+          "words": 101
+        }
+      },
+      "mode": "strict",
+      "overall": {
+        "cer": 0.050377,
+        "char_errors": 694,
+        "chars": 13776,
+        "exact_line_accuracy": 0.851667,
+        "ger": 0.057296,
+        "grapheme_errors": 609,
+        "graphemes": 10629,
+        "samples": 2400,
+        "wer": 0.143705,
+        "word_errors": 363,
+        "words": 2526
+      }
+    }
+  },
+  "model": {
+    "architecture": "strata-rec-ctc",
+    "architecture_version": "0.1.0",
+    "checkpoint_sha256": "702741f37fe03fc261ebf94ae6444388bcd30aaddcbeb011338f3c71b8a16141",
+    "family": "strataocr-recognition-ctc",
+    "parameter_count": 2324752,
+    "smoke_test": true,
+    "version": "0.1.0+rec-v3-crops-20261126-032117"
+  },
+  "performance": {
+    "batch_latency_ms": {
+      "mean": 83.033,
+      "p50": 79.656,
+      "p95": 113.635,
+      "p99": 122.041
+    },
+    "lines_per_second": 385.38,
+    "total_seconds": 6.228
+  },
+  "report_version": 1,
+  "runtime": {
+    "numpy": "2.5.5",
+    "opencv": "5.1.0",
+    "pillow": "13.0.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.11",
+    "strataocr": "0.1.0",
+    "torch": "2.15.0"
+  },
+  "samples": 2400,
+  "split": "test",
+  "task": "recognition"
+}

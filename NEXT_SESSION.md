@@ -1,45 +1,52 @@
 # NEXT_SESSION
 
-## Last completed (session 2, 2026-11-25)
-Phase 8 (layout + reading order), Phase 9 (table structure baseline), Phase 11 (document classifier + evidence-only
-fields) and T-032 (OCR worker processes). Studio shows block types, tables and fields. See IMPLEMENTATION_STATUS.md,
-"Session 2", for the measured numbers and report files.
+## Last completed (session 3, 2026-11-26)
+Phase 18, performance and release hardening:
+- recognizer v3 (now active)
+- release gates as code
+- benchmark tool and the orientation speedup (2x)
+- ONNX export with parity checks
+- lockfile, audit, SBOM and CI workflow
+- metrics endpoint, maintenance thread, cache cap, worker hot reload
+- render workers (T-041) and table structure v0.2 with span/unruled data (T-038 data)
+- a page-generator determinism bug fixed
+
+See IMPLEMENTATION_STATUS.md, "Session 3".
 
 ## Branch / working tree
-- `main`, **no commits. The user declined committing; do not commit** (memory: no-git-commits).
-  Provenance records `git_commit: unknown`, which blocks `stable` promotion by design.
-- Gitignored local state: `.venv/`, `assets/fonts/*.ttf`, `datasets/synthetic/*` (en lines, multiscript lines,
-  pages-smoke, crops, **layout-smoke 1640 pages with block regions**) and `artifacts/` (models, experiments,
-  registry, tracking, logs).
-- Active models, all experimental smoke models:
-  - recognizer `0.1.0+rec-smoke-v2-crops-20261125-135619`
+- `main` @ `72bbf2b` (user's initial commit) plus **uncommitted** session-3 changes. Do not commit unless the user asks.
+- Active models:
+  - recognizer `0.1.0+rec-v3-crops-20261126-032117`
   - detector `0.1.0+det-smoke-20261125-121651`
   - layout `0.1.0+layout-smoke-20261125-145502`
   - classifier `0.1.0+doccls-smoke-20261125-151101`
 
-## Tests executed (exact)
-- `.venv/bin/python -m pytest -q -p no:cacheprovider` → `223 passed, 1 warning in 68.44s`
-- `.venv/bin/python -m ruff check strataocr tests scripts` → `All checks passed!`
-- `.venv/bin/python -m mypy strataocr` → `Found 18 errors` (OpenCV/Pillow stubs, settings typing; T-028)
-- `cd studio && npm run typecheck && npm test && npm run build` → clean / `35 passed` / built
-- `make test-unit` at session start → `110 passed`
+  All are experimental. v3 provenance records `72bbf2b…-dirty`.
+- New datasets: `strata-synth-crops-v2` (≈105k crops) and `strata-synth-tables-v2` (both generated before the
+  hash-seed fix, so not byte-reproducible from config; see the ADR-0008 amendment).
 
-## Exact failures / known issues
-- Field extraction F 0.587 (synthetic) is limited by OCR word accuracy (~0.77 on layout test pages). Layout barely
-  changes it (0.583 without).
-- Synthetic tables have no merged cells. Span detection is only unit-tested.
-- Page-image and PDF-export endpoints still decode stored uploads in the API process (T-041).
-- No memory limit on worker processes without container/cgroup limits (ADR-0011 amendment).
-- During this session, machine load from unrelated processes (load avg ~38) slowed training. No impact on results.
+## Tests executed (exact)
+- `.venv/bin/python -m pytest -q -p no:cacheprovider` → `243 passed, 9 warnings in 74.86s` (warnings come from ONNX
+  tracing and the starlette httpx deprecation)
+- `.venv/bin/strataocr release check --run-tests` → P1 `231 passed`; `production_ready: False (22/32 required gates)`
+- `ruff check strataocr tests scripts` → All checks passed
+- `pip-audit -r requirements.lock --require-hashes` → No known vulnerabilities found
+- Not run: GitHub CI (no remote run), `make docker-build` (Docker daemon off)
+
+## Known issues
+- Pre-fix page datasets are not byte-reproducible from config (T-044).
+- Field extraction is limited by OCR (key recall 0.68).
+- Tables with no rules are the weakest table subset (0.90 exact).
 
 ## Next three actions
-1. **T-036/T-037:** recognition quality is now the bottleneck for E2E, tables and fields. Improve it: longer
-   training, Bengali/Marathi, and tiny degraded text.
-2. **T-038:** synthetic tables with merged and unruled cells, then a learned table structure model compared against
-   the ADR-0016 baseline. Also T-041 (move decoding into workers).
-3. **T-016 / T-040 (needs the user):** licensed real evaluation data (per-language text lines, layouts, tables).
-   Without it no language or document type can be claimed as supported. Then T-034 (Playwright Studio journey).
+1. **T-043 / T-016:** the release path. Commit (user's call), retrain release candidates from a **clean commit**,
+   and obtain licensed **real** held-out data per language. Only these can move gates M5, M8 and P8.
+2. **T-044 + T-042:** regenerate page-derived datasets with generator r2 and retrain; try recognizer architecture
+   v0.2 (cheaper stem) with an A/B benchmark at equal accuracy.
+3. **T-038 learned table model** (beat ADR-0016 v0.2 on tables-v2 test). Then T-034 (Playwright Studio journey) and a
+   verified Docker build (P6) once Docker Desktop is running.
 
 ## Outstanding decisions for the user
-- Which real datasets to pursue for evaluation, and who verifies their licenses.
-- Whether to start Docker Desktop so the image build can be verified.
+- Commit the session-3 work (and whether to retrain release candidates from that commit).
+- Real evaluation datasets and their license review.
+- Start Docker Desktop so `make docker-build` can record build evidence.

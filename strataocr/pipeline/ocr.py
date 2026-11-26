@@ -65,6 +65,9 @@ class PipelineConfig:
     use_layout: bool = True
     orientation_sample: int = 24
     orientation_candidates: str = "all"  # "all" = score 0/90/180/270; "axis" = box-aspect vote first
+    # Early accept: if the upright reading scores >= this, only 180 is still checked (90/270 skipped). Chosen on
+    # validation (max 0-degree score of a rotated page 0.737). Skipping 180 as well failed 1/84 held-out trials.
+    orientation_accept: float = 0.80
     rec_batch_size: int = 64
     document_timeout_s: float = 300.0
     limits: InputLimits = InputLimits()
@@ -399,6 +402,12 @@ class OCRPipeline:
         else:
             candidates = [90, 270] if vertical > 0.5 * len(boxes) else [0, 180]
         best: tuple[float, int, np.ndarray, list] | None = None
+        if 0 in candidates and self.cfg.orientation_accept < 1.0:
+            s0 = self._sample_score(gray, boxes)
+            best = (s0, 0, gray, boxes)
+            # A confident upright reading rules out 90/270 (sideways text reads badly), but an upside-down page
+            # can still score high at 0 degrees (seen in held-out testing), so 180 is always compared.
+            candidates = [180] if s0 >= self.cfg.orientation_accept else [k for k in candidates if k != 0]
         for k in candidates:
             img = rotate_page(gray, k)
             if k == 0:

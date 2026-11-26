@@ -6,6 +6,8 @@ Not exposed over HTTP by design: training, model registration/promotion/activati
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
 import logging
 import re
@@ -28,6 +30,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from strataocr import __version__
 from strataocr.api.jobs import JobManager, safe_message
+from strataocr.api.metrics import Metrics
 from strataocr.api.security import Conflict, MethodNotAllowed, Principal, ResultNotReady, TokenBucket
 from strataocr.api.settings import Settings
 from strataocr.api.storage import JOB_STATUSES, ROLES, Store
@@ -43,6 +46,7 @@ from strataocr.core.errors import (
     Unauthorized,
     ValidationFailed,
 )
+from strataocr.core.io import atomic_write_bytes
 from strataocr.preprocessing.input import sniff_mime
 
 API_VERSION = "v1"
@@ -110,9 +114,12 @@ def redact_paths(obj: Any) -> Any:
 
 # ============================================================================ middleware
 class RequestContextMiddleware:
+    metrics = None  # set per app in create_app
+
     """Request id, security headers, structured access log and a last-resort safe 500 handler."""
 
-    def __init__(self, app):
+    def __init__(self, app, metrics=None):
+        self.metrics = metrics
         self.app = app
 
     async def __call__(self, scope, receive, send):
@@ -151,6 +158,9 @@ class RequestContextMiddleware:
                 await resp(scope, receive, send_wrapper)
         finally:
             route = scope.get("route")
+            if self.metrics is not None:
+                self.metrics.observe(scope.get("method") or "", getattr(route, "path", None) or "<unmatched>",
+                                     info["status"], (time.perf_counter() - t0) * 1000)
             _log(logging.INFO, event="request", request_id=rid, method=scope.get("method"),
                  route=getattr(route, "path", None) or "<unmatched>", status=info["status"],
                  duration_ms=round((time.perf_counter() - t0) * 1000, 2), key_id=state.get("key_id"))
@@ -274,14 +284,32 @@ def create_app(settings: Settings) -> FastAPI:
     async def lifespan(app: FastAPI):
         manager.start()
         purged = purge_expired()
+        stop_maintenance = threading.Event()
+
+        def maintenance() -> None:
+            # Periodic retention purge + cache cap; failures are logged, never fatal to the server.
+            while not stop_maintenance.wait(settings.maintenance_interval_s):
+                try:
+                    n = purge_expired()
+                    evicted = store.enforce_page_cache_limit(settings.page_cache_max_bytes) \
+                        if settings.page_cache_max_bytes > 0 else 0
+                    _log(logging.INFO, event="maintenance", purged_documents=n, evicted_cache_files=evicted)
+                except Exception as exc:  # noqa: BLE001
+                    _log(logging.ERROR, event="maintenance_failed", error=type(exc).__name__)
+
+        maint = threading.Thread(target=maintenance, name="strataocr-maintenance", daemon=True)
+        maint.start()
         _log(logging.INFO, event="startup", workers=settings.workers, max_queue=settings.max_queue,
              device=settings.device, purged_documents=purged, version=__version__)
         try:
             yield
         finally:
+            stop_maintenance.set()
+            maint.join(timeout=5)
             await anyio.to_thread.run_sync(manager.shutdown)
             _log(logging.INFO, event="shutdown")
 
+    metrics = Metrics()
     app = FastAPI(title="StrataOCR API", version=__version__, lifespan=lifespan,
                   openapi_url=f"{PREFIX}/openapi.json", docs_url=None, redoc_url=None)
     app.state.settings = settings
@@ -535,28 +563,55 @@ def create_app(settings: Settings) -> FastAPI:
         store.audit(p.workspace_id, p.key_id, "document.delete", document_id, rid(request), {"jobs": len(job_ids)})
         return ok(request, {"id": document_id, "deleted": True})
 
-    def _document_pages(workspace_id: str, document_id: str) -> list:
-        """Decode the stored upload with the same limits the OCR jobs use (pages match result geometry)."""
-        from strataocr.preprocessing.input import decode_image, sniff_mime
-        from strataocr.preprocessing.pdf import rasterize_pdf
+    # Untrusted uploads are decoded (and searchable PDFs built) only in render worker children (T-041).
+    render_variant = hashlib.sha256(json.dumps(dataclasses.asdict(settings.limits), sort_keys=True)
+                                    .encode()).hexdigest()[:16]  # cache key part: decode limits
 
-        data = store.upload_path(workspace_id, document_id).read_bytes()
-        if sniff_mime(data) == "application/pdf":
-            return rasterize_pdf(data, settings.limits)
-        return [decode_image(data, settings.limits)]
+    def render_page_png(workspace_id: str, document_id: str, page_index: int) -> bytes:
+        """PNG of one page from the on-disk cache or a render child; geometry matches OCR results."""
+        cache = store.page_cache_path(workspace_id, document_id, page_index, render_variant)
+        use_cache = settings.page_cache_max_bytes > 0
+        if use_cache:
+            try:
+                return cache.read_bytes()
+            except FileNotFoundError:
+                pass
+        png = manager.run_render("page_image", str(store.upload_path(workspace_id, document_id)),
+                                 page_index=page_index)
+        if not use_cache:
+            return png
+        atomic_write_bytes(cache, png)
+        if len(png) > settings.page_cache_max_bytes // 4:  # one huge page: enforce the cap right away
+            store.enforce_page_cache_limit(settings.page_cache_max_bytes)
+        try:  # deleted while rendering: delete_document marks first, then drops the cache
+            store.get_document(workspace_id, document_id)
+        except NotFound:
+            store.drop_page_cache(workspace_id, document_id)
+            raise
+        return png
 
     @router.get("/documents/{document_id}/pages/{page_index}/image")
     def page_image(document_id: str, page_index: int, request: Request, p: Principal = require("documents:read")):
-        import cv2
-
         store.get_document(p.workspace_id, document_id)  # workspace-scoped existence check (404 otherwise)
-        pages = _document_pages(p.workspace_id, document_id)
-        if not 0 <= page_index < len(pages):
+        if not 0 <= page_index < 1_000_000:
             raise NotFound("page not found")
-        ok_, buf = cv2.imencode(".png", pages[page_index])
-        if not ok_:
-            raise ValidationFailed("could not encode page image")
-        return Response(buf.tobytes(), media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+        png = render_page_png(p.workspace_id, document_id, page_index)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+    @router.get("/metrics")
+    def metrics_endpoint(request: Request, p: Principal = require("system:read")):
+        """Prometheus text format (admin only). Contains no document content or per-workspace data."""
+        wp = manager.worker_processes()
+        gauges = {
+            "strataocr_queue_depth": [({}, manager.queue.qsize())],
+            "strataocr_queue_capacity": [({}, settings.max_queue)],
+            "strataocr_jobs": [({"status": s}, n) for s, n in sorted(store.job_status_counts().items())],
+            "strataocr_worker_alive": [({"pool": pool, "slot": str(i)}, int(w["alive"]))
+                                       for pool, ws in wp.items() for i, w in enumerate(ws)],
+            "strataocr_worker_restarts": [({"pool": pool, "slot": str(i)}, w["restarts"])
+                                          for pool, ws in wp.items() for i, w in enumerate(ws)],
+        }
+        return Response(metrics.render(gauges), media_type="text/plain; version=0.0.4; charset=utf-8")
 
     @router.get("/documents/{document_id}/export")
     def export_document(document_id: str, request: Request, format: str = Query("json", max_length=16),
@@ -571,9 +626,8 @@ def create_app(settings: Settings) -> FastAPI:
             raise ResultNotReady("document has no succeeded OCR job")
         result = OCRResult.model_validate(store.read_result(p.workspace_id, job))
         if format == "pdf":
-            from strataocr.pipeline.searchable_pdf import build_searchable_pdf
-
-            content = build_searchable_pdf(result, _document_pages(p.workspace_id, document_id))
+            content = manager.run_render("searchable_pdf", str(store.upload_path(p.workspace_id, document_id)),
+                                         result_json=result.model_dump_json())
             media = "application/pdf"
         else:
             content, media = export_result(result, format, table_index=table)
@@ -741,7 +795,7 @@ def create_app(settings: Settings) -> FastAPI:
                   pagination={"limit": limit, "offset": offset})
 
     app.include_router(router)
-    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(RequestContextMiddleware, metrics=metrics)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_credentials=False,
                            allow_methods=["GET", "POST", "DELETE"],

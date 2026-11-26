@@ -1,0 +1,8 @@
+{
+  "gt_tables": 42,
+  "pred_tables": 43,
+  "table_detection_recall": 1.0,
+  "shape_accuracy_of_found": 0.952381,
+  "cell_text_exact_accuracy": 0.825338,
+  "methodology": "end-to-end; cell text includes OCR errors; cells of missed tables count as wrong"
+}

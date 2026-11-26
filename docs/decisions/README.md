@@ -21,6 +21,7 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0015](ADR-0015-layout-model.md) | Layout model and layout-aware reading order | Accepted |
 | [0016](ADR-0016-table-structure-baseline.md) | Table structure recognition baseline | Accepted (baseline) |
 | [0017](ADR-0017-document-intelligence.md) | Document classification and evidence-only fields | Accepted |
+| [0018](ADR-0018-release-hardening.md) | Release gates, benchmarks, ONNX parity, supply chain, operations | Accepted |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

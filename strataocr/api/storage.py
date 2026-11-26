@@ -11,6 +11,7 @@ import hmac
 import json
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 import uuid
@@ -28,6 +29,7 @@ TERMINAL = ("succeeded", "failed", "cancelled")
 KEY_PREFIX = "sk_strata_"
 _KEY_RE = re.compile(r"^sk_strata_[A-Za-z0-9_-]{20,128}$")
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_HEX_RE = re.compile(r"^[0-9a-f]{8,64}$")
 _WS_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 MIGRATIONS: list[str] = [
@@ -128,6 +130,7 @@ class Store:
         self.db_path = self.data_dir / "metadata.sqlite"
         self.uploads = self.data_dir / "uploads"
         self.results = self.data_dir / "results"
+        self.page_cache = self.data_dir / "cache" / "pages"  # rendered page PNGs (T-041), generated names only
         self._write_lock = threading.Lock()
         self.migrate()
 
@@ -290,6 +293,36 @@ class Store:
             raise NotFound("job not found")
         return safe_join(self.results, f"{workspace_id}/{job_id}.json")
 
+    def page_cache_dir(self, workspace_id: str, document_id: str) -> Path:
+        if not (is_valid_id(workspace_id) and is_valid_id(document_id)):
+            raise NotFound("document not found")
+        return safe_join(self.page_cache, f"{workspace_id}/{document_id}")
+
+    def page_cache_path(self, workspace_id: str, document_id: str, page_index: int, variant: str) -> Path:
+        """``<cache>/<ws>/<doc>/<page>-<variant>.png``; ``variant`` is a server-computed hex digest."""
+        if not (isinstance(page_index, int) and 0 <= page_index < 1_000_000 and _HEX_RE.match(variant or "")):
+            raise NotFound("page not found")
+        self.page_cache_dir(workspace_id, document_id)  # validates the ids
+        return safe_join(self.page_cache, f"{workspace_id}/{document_id}/{page_index}-{variant}.png")
+
+    def enforce_page_cache_limit(self, max_bytes: int) -> int:
+        """Evict least-recently-written cached page PNGs until the cache is <= max_bytes. Returns files removed."""
+        if not self.page_cache.is_dir():
+            return 0
+        files = [(p.stat().st_mtime, p.stat().st_size, p) for p in self.page_cache.rglob("*.png") if p.is_file()]
+        total = sum(sz for _, sz, _ in files)
+        removed = 0
+        for _, sz, path in sorted(files):
+            if total <= max_bytes:
+                break
+            path.unlink(missing_ok=True)
+            total -= sz
+            removed += 1
+        return removed
+
+    def drop_page_cache(self, workspace_id: str, document_id: str) -> None:
+        shutil.rmtree(self.page_cache_dir(workspace_id, document_id), ignore_errors=True)
+
     # ------------------------------------------------------------------ documents
     _DOC_COLS = ("d.id,d.workspace_id,d.original_filename,d.mime,d.bytes,d.sha256,d.pages,d.created_at,"
                  "(SELECT j.status FROM jobs j WHERE j.document_id=d.id AND j.workspace_id=d.workspace_id "
@@ -355,9 +388,15 @@ class Store:
             c.execute("UPDATE jobs SET result_path=NULL WHERE document_id=? AND workspace_id=?",
                       (document_id, workspace_id))
         self.upload_path(workspace_id, document_id).unlink(missing_ok=True)
+        self.drop_page_cache(workspace_id, document_id)
         for j in jobs:
             self.result_path(workspace_id, j["id"]).unlink(missing_ok=True)
         return [j["id"] for j in jobs]
+
+    def job_status_counts(self) -> dict[str, int]:
+        """Instance-wide job counts by status (for admin metrics; no per-workspace data exposed)."""
+        with self._ro() as c:
+            return {r[0]: r[1] for r in c.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status")}
 
     def expired_documents(self, older_than_days: int) -> list[tuple[str, str]]:
         cutoff = (datetime.now(UTC) - timedelta(days=older_than_days)).isoformat(timespec="milliseconds")

@@ -1,0 +1,79 @@
+# Production operations runbook
+
+> **Status:** the machinery for running StrataOCR in production exists and is tested. **The current models are not
+> production-ready.** `strataocr release check` lists the blocking gates (real-data evaluation, stable promotion,
+> clean training commit, verified container build). Do not deploy smoke models for business-critical OCR.
+
+## 1. Release process (gated, nothing automatic)
+1. Train from a **clean commit** (`git status` empty). Provenance records `git_commit`, and `-dirty` blocks stable.
+2. Evaluate on a **held-out, non-synthetic, license-verified** test split:
+   `strataocr evaluate --model <ver> --manifest <real manifest> --split test`.
+3. `strataocr models card <ver>`, then `strataocr models promote <ver> --to candidate`.
+4. Run the full gate check: `strataocr release check --run-tests -o benchmarks/reports/release-gates.json`.
+   It exits 0 only when every required gate passes.
+5. `strataocr models promote <ver> --to stable --yes`. This is audited, and the previous stable version is archived.
+6. Rollback: `strataocr models rollback <family> --yes`.
+
+Gate list and rationale: `strataocr/release/gates.py` and spec §12.
+
+## 2. Deployment
+- Container: `make docker-build` runs `scripts/docker_build.py`, which records `benchmarks/reports/docker-build.json`
+  and refuses an image that runs as root. Compose: `deployment/compose/docker-compose.yml` (loopback port,
+  read-only root filesystem, no capabilities, CPU and memory limits).
+- Without a container: `strataocr serve --host 127.0.0.1`. Put a TLS reverse proxy in front for remote access.
+  Binding a non-loopback address requires `--allow-public`.
+- Offline: see `docs/deployment/README.md`. No network is needed at inference time. Telemetry is off.
+
+## 3. Configuration (environment, `STRATAOCR_*`)
+The full table is in `docs/api/README.md`. Production-relevant settings:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `WORKERS` | 1 | OCR child processes. Each holds its own copy of the models (≈ 1.5–2 GB RSS measured for the full stack). |
+| `MAX_QUEUE` | 16 | Requests beyond this get 503 `queue_full`. |
+| `JOB_TIMEOUT_S` | 300 | Hard wall-clock limit. On expiry the child is SIGKILLed and restarted. |
+| `RENDER_CONCURRENCY` / `RENDER_TIMEOUT_S` | 2 / 120 | Page images and PDF export, rendered in child processes. |
+| `RATE_LIMIT_PER_MINUTE` | 120 | Per API key, in memory, per process. |
+| `RETENTION_DAYS` | 0 (keep) | Purged at startup and every `MAINTENANCE_INTERVAL_S` (3600). |
+| `PAGE_CACHE_MAX_BYTES` | 2 GB | Rendered-page cache. Oldest files are evicted first; 0 disables the cache. |
+| `DEVICE` | auto | `cpu` in containers. MPS and CUDA are detected and recorded. |
+
+Memory is **not** capped by the application. Use the container or cgroup limit (compose sets 6 GB).
+
+## 4. Monitoring
+- `GET /api/v1/health/live` (process up) and `GET /api/v1/health/ready` (models resolvable; 503 otherwise).
+- `GET /api/v1/metrics` (admin, Prometheus text): request counts and latency histograms by route template,
+  queue depth and capacity, jobs by status, worker liveness and restarts. It contains no document content or
+  workspace data.
+- `GET /api/v1/system` (admin): backend, CPU/RAM, worker processes.
+- Logs: JSON lines on stderr with request id, route, status and duration. Document text, keys and full filenames
+  are never logged.
+- Alert on rising `strataocr_worker_restarts` (crashes or timeouts), on `strataocr_queue_depth` near capacity,
+  and on a high 5xx rate.
+
+## 5. Capacity planning (measured, not promised)
+`make benchmark` writes `benchmarks/reports/benchmark-*.json`: pages/s, p50/p95/p99 latency, per-stage latency,
+peak RSS and model sizes, with hardware, OS and runtime versions. Benchmark on your own hardware and documents.
+The repository reports come from an Apple M4 laptop and synthetic pages.
+
+## 6. Backup and restore
+- `strataocr backup --data-dir <data> -o <file>` makes consistent SQLite snapshots plus checksummed files.
+- `strataocr restore <file> <empty dir>` verifies every checksum and refuses traversal or a non-empty target.
+- Schedule daily backups and test a restore at least monthly (`tests/integration/test_backup_restore.py` shows
+  the procedure).
+
+## 7. Supply chain
+- `requirements.lock` is hash-pinned (`make lock`), `make audit` runs pip-audit, and `make sbom` writes a
+  CycloneDX SBOM. Release gate P2 requires a clean audit less than 30 days old.
+- Fonts are pinned by SHA-256 (`configs/fonts/inventory.yaml`). Model artifacts are safetensors, with SHA-256
+  checked against provenance on every load.
+- Optional ONNX export (`strataocr models export-onnx <ver>`) is written only alongside a parity report.
+  Exports that fail parity are flagged and must not be deployed.
+
+## 8. Incident response
+1. Check `/metrics` and the logs, filtering by `request_id` from the client's `X-Request-ID`.
+2. Worker crash loops: the job error is `worker_crashed`. Isolate the input document; parsing or decoding bugs stay
+   contained in the child process.
+3. Suspected key leak: `DELETE /api/v1/admin/keys/{id}` (revocation is immediate), then review `GET /api/v1/audit`.
+4. Bad model release: `strataocr models rollback <family> --yes`. Worker processes check the registry's active
+   versions before each job and reload automatically. No restart is needed.

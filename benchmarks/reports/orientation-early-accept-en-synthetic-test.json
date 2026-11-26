@@ -1,0 +1,11 @@
+{
+  "split": "test",
+  "trials": 84,
+  "correct": 84,
+  "failures": [],
+  "policy": "early-accept skips 90/270 only",
+  "orientation_accept": 0.8,
+  "orientation_stage_ms_p50": 440.33500000000004,
+  "recognizer": "0.1.0+rec-smoke-v2-crops-20261125-135619",
+  "detector": "0.1.0+det-smoke-20261125-121651"
+}

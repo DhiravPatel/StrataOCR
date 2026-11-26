@@ -30,8 +30,8 @@ Phase numbers follow the implementation prompt (P0–P18).
 | T-023 | P14 | Python SDK | T-022 | SDK tests via TestClient | done |
 | T-024 | P15 | Studio (React/TS/Vite/Tailwind) wired to API | T-022 | Critical journeys work against the live API | done (API-level smoke; real-browser signed-in journey not yet automated) |
 | T-025 | P16 | Users/roles management, audit review UI, CSRF for cookie auth | T-022 | Isolation tests | todo |
-| T-026 | P17 | Dockerfile (non-root), compose, backup/restore, offline install | T-022 | `docker build` + restore drill | partial (backup/restore tested; Docker build unverified — daemon off) |
-| T-027 | P18 | Performance: recognizer stem cost (slow at full resolution), ONNX export parity | T-009 | Throughput report before/after | todo |
+| T-026 | P17 | Dockerfile (non-root), compose, backup/restore, offline install | T-022 | `docker build` + restore drill | partial (backup/restore tested; `make docker-build` records evidence — not yet run: daemon off) |
+| T-027 | P18 | Performance: benchmark tool, orientation cost, ONNX export parity | T-009 | Throughput report before/after | done (benchmark CLI; orientation early-accept 84/84 kept; ONNX parity for 4 models; stem redesign deferred to T-042) |
 | T-028 | QA | Fix remaining mypy typing errors (15 left, OpenCV/Pillow stub issues) | – | `make typecheck` clean | todo |
 | T-029 | QA | Initial git commit (requires user approval) so provenance records a commit | – | `git_commit` not `unknown` | blocked (awaiting user) |
 | T-030 | P5 | Orientation (90°/180°) detection; RTL/vertical text | T-012 | Rotated-page tests | done for orientation (84/84 test); RTL/vertical todo |
@@ -42,7 +42,11 @@ Phase numbers follow the implementation prompt (P0–P18).
 | T-035 | P11 | Annotation API (save corrections, explicit export with provenance) | T-022 | Corrections never auto-enter training | todo |
 | T-036 | P7 | Improve Bengali/Marathi recognition (highest crop CER) and tiny-degraded text (14 px + downscale) | T-031 | per-language crop CER < 0.10 | todo |
 | T-037 | P18 | Longer training on larger hardware or more epochs (val CER was still falling) | T-031 | documented curve flattening | todo |
-| T-038 | P9 | Learned table structure model (spans, unruled tables) + synthetic tables with merged cells | T-018 | beats ADR-0016 baseline on the same split | todo |
+| T-038 | P9 | Learned table structure model (spans, unruled tables) + synthetic tables with merged cells | T-018 | beats ADR-0016 baseline on the same split | partial (span/unruled data + structure v0.2: 95% tables exact on tables-v2 test; learned model still todo) |
 | T-039 | P11 | Field extraction: schema mapping (synonyms, multi-line values) — current F limited by OCR | T-020 | F improvement on same split | todo |
 | T-040 | P8 | Footer class + real annotated layout eval data | T-017 | per-class F on real pages | blocked (licensed data) |
-| T-041 | P13 | Move page-image/PDF-export decoding into worker processes too | T-032 | no untrusted decoding in API process | todo |
+| T-041 | P13 | Move page-image/PDF-export decoding into worker processes too | T-032 | no untrusted decoding in API process | done (render pool; booby-trap test) |
+| T-042 | P18 | Recognizer architecture v0.2 (cheaper stem, stride-2 first conv) with A/B benchmark | T-027 | same CER, lower latency on the same split | todo |
+| T-043 | P18 | Release gate process: train release candidates from a clean commit, real-data eval, stable promotion | T-016 | `strataocr release check` exits 0 | blocked (real data) |
+| T-044 | QA | Regenerate page-derived datasets with generator r2 and retrain (byte-reproducible datasets) | – | regenerated manifests reproduce across hash seeds | todo |
+| T-045 | P18 | Release hardening: release gates, metrics, lockfile/audit/SBOM, CI, cache cap, hot reload, maintenance | – | tests + reports | done |

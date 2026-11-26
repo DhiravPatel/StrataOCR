@@ -54,6 +54,29 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
 
+## Session 3 (2026-11-26): Phase 18 — performance and release hardening
+
+**Verdict from `strataocr release check --run-tests`: NOT production ready (22/32 required gates).** It is blocked by
+real-data evaluation (M5/P8), smoke models that are not stable (M6/M7), the training commit (M8: v3 was trained from
+`72bbf2b-dirty`), and container build evidence (P6). Report: `benchmarks/reports/release-gates.json`.
+
+| Item | Result (held-out synthetic unless noted) | Evidence |
+|---|---|---|
+| Recognizer v3 `0.1.0+rec-v3-crops-20261126-032117` (lines + crops v1 + crops v2 with more bn/mr, 12 px, heavier degradation; 11,850 steps) **now active** | test CER vs v2: crops v1 0.078→**0.045**, lines 0.047→**0.043**, crops v2 0.075→**0.050** | `benchmarks/reports/rec-v3-*.json` |
+| E2E word accuracy with v3 | English pages 0.857→**0.877**; all 10 languages (layout test, 80 pages) 0.773→**0.819**, E2E CER 0.149→0.129 | `e2e-v3-en-synthetic-test.json`, `e2e-v3-layout-test.json` |
+| Tables / fields with v3 | exact cell text 0.770→**0.825** (42/42 tables found); field F 0.587→**0.603** | `tables-e2e-v3-layout-test.json`, `fields-v3-layout-test.json` |
+| Table structure v0.2 (delegated, T-038 data) | tables-v2 test (101 tables, 55 spans): table exact 0.950, cell structure incl. spans 0.989, span recall/precision 0.909/1.0; worst subset: no-rules tables 0.90 | `tables-structure-v2-synthetic-test.json`, ADR-0016 |
+| Orientation early accept | A/B at similar load: **1.23 → 2.33 pages/s**, p50 828 → 414 ms; orientation accuracy kept at **84/84** (skipping 180° too would fail 1/84, so 180° is always checked) | `benchmark-orientation-{all4,early_accept}.json`, `orientation-early-accept-en-synthetic-test.json` |
+| Full-pipeline benchmark (MPS, M4) | 1.55 pages/s, p50 593 ms, p95 1035 ms, peak RSS 2.35 GB | `benchmark-full-pipeline-v3-mps.json` |
+| ONNX export | parity passed for detector, recognizer v2/v3, layout, classifier (max abs diff ≤ 3e-5; recognizer at batch 1) | `artifacts/models/*/onnx_parity.json`, `tests/model/test_onnx_export.py` |
+| Supply chain | hash-pinned `requirements.lock`; pip-audit: 0 known vulns (34 deps); CycloneDX SBOM | `benchmarks/reports/security/` |
+| Operations | admin `/metrics` (Prometheus), periodic retention + page-cache cap, worker hot reload on activation/rollback, render workers for page images and PDF export (T-041, delegated) | API tests (68+) |
+| **Bug fixed:** page generator depended on `PYTHONHASHSEED` (set iteration) | found by regenerating pages-smoke (80/1200 pages differed); proven on HEAD (hash seeds 0 vs 3 differ); fixed + subprocess regression test | ADR-0008 amendment, `tests/unit/test_hashseed_reproducibility.py` |
+
+Tests: `pytest -q` → **243 passed** (74.9 s); the release check run → 231 passed (unit/property/security/integration).
+`ruff` clean. CI workflow written (`.github/workflows/ci.yml`) but **not yet run on GitHub**. Docker build **not
+run** (daemon off); `make docker-build` now records evidence for gate P6.
+
 ## Session 2 (2026-11-25): layout, tables, document intelligence, worker isolation
 
 All numbers are on held-out **synthetic** splits (`strata-synth-layout-smoke` test, 80 pages, 10 languages). They make

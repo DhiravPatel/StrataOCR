@@ -389,6 +389,17 @@ def cmd_models_card(args) -> int:
     return 0
 
 
+def cmd_models_export_onnx(args) -> int:
+    try:
+        from strataocr.registry.onnx_export import export_onnx
+    except ImportError as exc:  # pragma: no cover
+        raise StrataError("ONNX export needs the optional extra: pip install -e '.[export]'") from exc
+    art = _resolve_artifact(args.version, args.artifacts)
+    rep = export_onnx(art)
+    _print({k: rep[k] for k in ("task", "model_version", "onnx_sha256", "opset", "passed", "cases")}, True)
+    return 0 if rep["passed"] else 4
+
+
 def cmd_experiments_list(args) -> int:
     from strataocr.training.tracker import list_runs
 
@@ -544,6 +555,46 @@ def cmd_restore(args) -> int:
     return 0
 
 
+def cmd_benchmark(args) -> int:
+    from strataocr.evaluation.benchmark import run_benchmark
+    from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig
+
+    cfg = PipelineConfig(use_layout=not args.no_layout, detect_orientation=not args.no_orientation)
+    pipe = OCRPipeline.from_registry(args.artifacts, device=args.device, config=cfg)
+    rep = run_benchmark(pipe, args.manifest, args.split, max_pages=args.max_pages, warmup=args.warmup,
+                        artifacts=args.artifacts, out_file=Path(args.output) if args.output else None)
+    if args.json:
+        _print(rep, True)
+    else:
+        print(f"{rep['pages_measured']} pages on {rep['hardware']['selected']}: "
+              f"{rep['throughput']['pages_per_second']} pages/s, latency {rep['latency_ms']} ms, "
+              f"peak RSS {rep['resources']['peak_rss_gb']} GB")
+        for k, v in rep["stage_latency_ms"].items():
+            print(f"  {k}: p50 {v['p50']} ms, p95 {v['p95']} ms")
+    return 0
+
+
+def cmd_release_check(args) -> int:
+    from strataocr.release.gates import check_release
+
+    rep = check_release(Path.cwd(), args.artifacts, run_tests=args.run_tests)
+    if args.output:
+        from strataocr.core.io import atomic_write_json
+
+        atomic_write_json(args.output, rep)
+    if args.json:
+        _print(rep, True)
+    else:
+        for g in rep["gates"]:
+            mark = {"pass": "PASS", "fail": "FAIL", "not_run": "----"}[g["status"]]
+            req = "" if g["required"] else " (advisory)"
+            detail = f" — {g['detail']}" if g["detail"] else ""
+            print(f"[{mark}] {g['id']:>3} {g['scope']}: {g['description']}{req}{detail}")
+        s = rep["summary"]
+        print(f"\nproduction_ready: {rep['production_ready']}  ({s['required_passed']}/{s['required']} required gates)")
+    return 0 if rep["production_ready"] else 5
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -666,6 +717,9 @@ def build_parser() -> argparse.ArgumentParser:
     ma = m.add_parser("activate")
     ma.add_argument("version")
     ma.set_defaults(fn=cmd_models_activate)
+    mo = m.add_parser("export-onnx", help="export to ONNX and verify parity against PyTorch")
+    mo.add_argument("version")
+    mo.set_defaults(fn=cmd_models_export_onnx)
     mc = m.add_parser("card")
     mc.add_argument("version")
     mc.set_defaults(fn=cmd_models_card)
@@ -717,6 +771,23 @@ def build_parser() -> argparse.ArgumentParser:
     rs.add_argument("archive")
     rs.add_argument("target")
     rs.set_defaults(fn=cmd_restore)
+
+    bm = sub.add_parser("benchmark", help="end-to-end performance benchmark of the active pipeline")
+    bm.add_argument("--manifest", required=True)
+    bm.add_argument("--split", default="test")
+    bm.add_argument("--max-pages", type=int, default=40)
+    bm.add_argument("--warmup", type=int, default=2)
+    bm.add_argument("--device", default="auto")
+    bm.add_argument("--no-layout", action="store_true")
+    bm.add_argument("--no-orientation", action="store_true")
+    bm.add_argument("--output", "-o")
+    bm.set_defaults(fn=cmd_benchmark)
+
+    rel = sub.add_parser("release").add_subparsers(dest="sub", required=True)
+    rc = rel.add_parser("check", help="evaluate spec release gates (exit 5 when not production ready)")
+    rc.add_argument("--run-tests", action="store_true")
+    rc.add_argument("--output", "-o")
+    rc.set_defaults(fn=cmd_release_check)
 
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")

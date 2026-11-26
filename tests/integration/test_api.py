@@ -681,3 +681,232 @@ def test_html_export_and_table_csv_refusal_without_tables(api, done_job):
     assert b"may contain recognition errors" in r.content
     r = c.get(f"/api/v1/documents/{doc['id']}/export?format=table_csv", headers=keys["operator"])
     assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"  # no table: refused, not faked
+
+
+# ----------------------------------------------------------------------------- render children (T-041)
+def render_fault_hook(task, payload, data):
+    """Runs inside the render child (``Settings.worker_render_hook``); crashes/hangs on marker bytes only."""
+    if b"CRASH-EXIT" in data:
+        os._exit(139)
+    if b"RENDER-HANG-MARKER" in data:
+        time.sleep(60)
+
+
+def _seed_result(store: Store, ws: str, doc_id: str, result: dict) -> str:
+    """Attach a real OCR result (copied from the tiny-model run) to a document as a succeeded job."""
+    job, _ = store.create_job(ws, doc_id, None, None)
+    assert store.mark_running(ws, job["id"])
+    rel = store.write_result(ws, job["id"], result)
+    assert store.finish_job(ws, job["id"], "succeeded", result_path=rel)
+    return job["id"]
+
+
+def _two_page_pdf() -> bytes:
+    import io
+
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument.new()
+    pdf.new_page(144, 216)
+    pdf.new_page(216, 144)
+    buf = io.BytesIO()
+    pdf.save(buf)
+    return buf.getvalue()
+
+
+@pytest.fixture(scope="module")
+def real_result(api, done_job) -> dict:
+    c, _, keys, _ = api
+    return c.get(f"/api/v1/ocr/jobs/{done_job[1]['id']}/result", headers=keys["readonly"]).json()["data"]
+
+
+def test_render_crash_is_isolated(tmp_path, tiny_pages_dataset, real_result):
+    # no models at all: render children never load the OCR pipeline
+    s = make_settings(tmp_path / "var", tmp_path / "empty", worker_render_hook="test_api:render_fault_hook",
+                      render_concurrency=1)
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        ws = _ws(s, "ws-a")
+        rw = app.state.jobs.render_workers[0]
+        assert rw.pid is None  # render children start on first use
+        bad = upload(c, h, page_png(tiny_pages_dataset) + b"CRASH-EXIT").json()["data"]
+        _seed_result(app.state.store, ws, bad["id"], real_result)
+        r = c.get(f"/api/v1/documents/{bad['id']}/pages/0/image", headers=h)
+        assert r.status_code == 500 and r.json()["error"]["code"] == "worker_crashed"
+        assert c.get("/api/v1/health/live").status_code == 200  # the API process is unaffected
+        assert rw.restarts == 1 and rw.is_alive()
+        pid1 = rw.pid
+        r = c.get(f"/api/v1/documents/{bad['id']}/export?format=pdf", headers=h)
+        assert r.status_code == 500 and r.json()["error"]["code"] == "worker_crashed"
+        assert rw.restarts == 2 and rw.pid != pid1 and not psutil.pid_exists(pid1)
+        assert not app.state.store.page_cache_dir(ws, bad["id"]).exists()  # nothing cached for a failure
+        # the fresh child serves the next request with a real render
+        good = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        _seed_result(app.state.store, ws, good["id"], real_result)
+        r = c.get(f"/api/v1/documents/{good['id']}/pages/0/image", headers=h)
+        assert r.status_code == 200 and r.content.startswith(b"\x89PNG")
+        r = c.get(f"/api/v1/documents/{good['id']}/export?format=pdf", headers=h)
+        assert r.status_code == 200 and r.content.startswith(b"%PDF")
+        assert c.get(f"/api/v1/documents/{good['id']}/pages/1/image", headers=h).json()["error"]["code"] == "not_found"
+        assert app.state.jobs.job_workers[0].restarts == 0  # job workers are separate processes
+        pids = [w.pid for w in (*app.state.jobs.job_workers, *app.state.jobs.render_workers)]
+        procs = c.get("/api/v1/system", headers=make_key(s, "admin")).json()["data"]["jobs"]["worker_processes"]
+        assert procs["render"] == [{"alive": True, "restarts": 2}]
+    assert all(w.proc is None for w in app.state.jobs.render_workers)
+    assert not any(psutil.pid_exists(pid) for pid in pids if pid is not None)
+
+
+def test_render_timeout_kills_render_worker(tmp_path, tiny_pages_dataset, real_result):
+    s = make_settings(tmp_path / "var", tmp_path / "empty", worker_render_hook="test_api:render_fault_hook",
+                      render_timeout_s=1.0, render_concurrency=1)
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        rw = app.state.jobs.render_workers[0]
+        doc = upload(c, h, page_png(tiny_pages_dataset) + b"RENDER-HANG-MARKER").json()["data"]
+        _seed_result(app.state.store, _ws(s, "ws-a"), doc["id"], real_result)
+        t0 = time.monotonic()
+        r = c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=h)
+        assert r.status_code == 504 and r.json()["error"]["code"] == "timeout"
+        assert time.monotonic() - t0 < 15  # killed at the render timeout, not after the 60 s sleep
+        assert rw.restarts == 1 and rw.is_alive()
+        pid1 = rw.pid
+        r = c.get(f"/api/v1/documents/{doc['id']}/export?format=pdf", headers=h)
+        assert r.status_code == 504 and r.json()["error"]["code"] == "timeout"
+        assert rw.restarts == 2 and rw.pid != pid1 and not psutil.pid_exists(pid1)
+        audit = c.get("/api/v1/audit", headers=make_key(s, "admin")).json()["data"]
+        assert not any(a["action"] == "document.export" for a in audit)  # failed exports are not audited
+
+
+def test_page_cache_is_used_and_dropped_on_delete(tmp_path, tiny_pages_dataset, monkeypatch):
+    s = make_settings(tmp_path / "var", tmp_path / "empty")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h = make_key(s, "operator")
+        ws = _ws(s, "ws-a")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        first = c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=h)
+        assert first.status_code == 200
+        cache_dir = app.state.store.page_cache_dir(ws, doc["id"])
+        files = list(cache_dir.glob("*.png"))
+        assert len(files) == 1 and files[0].read_bytes() == first.content
+        assert cache_dir.is_relative_to(s.data_dir.resolve() / "cache" / "pages")
+
+        def no_render(*a, **kw):
+            raise AssertionError("cache miss: rendered again")
+
+        monkeypatch.setattr(app.state.jobs, "run_render", no_render)
+        second = c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=h)
+        assert second.status_code == 200 and second.content == first.content
+        assert c.delete(f"/api/v1/documents/{doc['id']}", headers=h).status_code == 200
+        assert not cache_dir.exists()
+        assert c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=h).status_code == 404
+
+
+def test_api_process_never_decodes_for_page_image_or_pdf_export(api, done_job, monkeypatch):
+    """Decoders/PDF builders are booby-trapped in the API process; the endpoints still work (render child)."""
+    import io
+
+    import cv2
+    import PIL.Image
+    import pypdfium2
+
+    import strataocr.pipeline.searchable_pdf
+    import strataocr.preprocessing.input
+    import strataocr.preprocessing.pdf
+
+    c, s, keys, app = api
+    doc, job = done_job
+    ws = _ws(s, "ws-a")
+    app.state.store.drop_page_cache(ws, doc["id"])  # force a real render
+    pdf_bytes = _two_page_pdf()
+
+    def boom(*a, **kw):
+        raise AssertionError("untrusted input decoded in the API process")
+
+    with monkeypatch.context() as m:
+        for mod, attr in ((strataocr.preprocessing.input, "decode_image"),
+                          (strataocr.preprocessing.pdf, "rasterize_pdf"),
+                          (strataocr.pipeline.searchable_pdf, "build_searchable_pdf"), (PIL.Image, "open"),
+                          (cv2, "imencode"), (cv2, "imdecode"), (pypdfium2, "PdfDocument")):
+            m.setattr(mod, attr, boom)
+        img = c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=keys["readonly"])
+        pdf = c.get(f"/api/v1/documents/{doc['id']}/export?format=pdf", headers=keys["operator"])
+        pdf_doc = upload(c, keys["operator"], pdf_bytes, "two.pdf").json()["data"]
+        p0 = c.get(f"/api/v1/documents/{pdf_doc['id']}/pages/1/image", headers=keys["readonly"])
+        p2 = c.get(f"/api/v1/documents/{pdf_doc['id']}/pages/2/image", headers=keys["readonly"])
+    assert img.status_code == 200 and img.headers["content-type"] == "image/png", img.text
+    assert img.headers["cache-control"] == "private, max-age=300"
+    assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf", pdf.text
+    assert pdf.headers["content-disposition"] == f'attachment; filename="{doc["id"]}.pdf"'
+    res = OCRResult.model_validate(
+        c.get(f"/api/v1/ocr/jobs/{job['id']}/result", headers=keys["readonly"]).json()["data"])
+    assert PIL.Image.open(io.BytesIO(img.content)).size == (res.pages[0].width, res.pages[0].height)
+    assert len(pypdfium2.PdfDocument(pdf.content)) == len(res.pages)
+    assert p0.status_code == 200 and PIL.Image.open(io.BytesIO(p0.content)).size[0] > PIL.Image.open(
+        io.BytesIO(p0.content)).size[1]  # second page is landscape
+    assert p2.status_code == 404 and p2.json()["error"]["code"] == "not_found"
+    audit = c.get("/api/v1/audit", headers=keys["admin"]).json()["data"]
+    assert any(a["action"] == "document.export" and a["detail"]["format"] == "pdf" for a in audit)
+
+
+def test_page_cache_cap_evicts_oldest(tmp_path):
+    import os
+    import time
+
+    from strataocr.api.storage import Store
+
+    store = Store(tmp_path / "var")
+    paths = []
+    for i in range(5):
+        p = store.page_cache_path("a" * 32, f"{i:032x}", 0, "0123456789abcdef")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x" * 1000)
+        os.utime(p, (time.time() - 100 + i, time.time() - 100 + i))
+        paths.append(p)
+    assert store.enforce_page_cache_limit(2500) == 3
+    assert [p.exists() for p in paths] == [False, False, False, True, True]
+
+
+def test_metrics_endpoint_admin_only_prometheus(api, done_job):
+    c, s, keys, _ = api
+    assert c.get("/api/v1/health/live").status_code == 200
+    assert c.get("/api/v1/metrics", headers=keys["readonly"]).status_code == 403
+    r = c.get("/api/v1/metrics", headers=keys["admin"])
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    body = r.text
+    assert 'strataocr_http_requests_total{method="GET",route="/api/v1/health/live"' in body
+    assert "strataocr_queue_depth" in body and 'strataocr_jobs{status="succeeded"}' in body
+    assert "strataocr_worker_alive" in body
+    assert "page.png" not in body  # no document names/content
+
+
+def test_worker_hot_reloads_after_activation(tiny_models, tmp_path):
+    """The worker child compares registry active versions before each job and reloads when they change."""
+    import shutil
+    import sqlite3
+
+    from strataocr.api.worker import WorkerConfig, _ChildState
+
+    art = tmp_path / "art"
+    shutil.copytree(tiny_models["artifacts"], art)
+    with sqlite3.connect(art / "registry.sqlite") as c:
+        c.execute("UPDATE model_versions SET artifact_dir = replace(artifact_dir, ?, ?)",
+                  (str(tiny_models["artifacts"].resolve()), str(art.resolve())))
+    from strataocr.preprocessing.input import InputLimits
+
+    state = _ChildState(WorkerConfig(artifacts=str(art), device="cpu", limits=InputLimits(), document_timeout_s=60))
+    first = state.get_pipeline()
+    assert state.get_pipeline() is first  # unchanged registry: cached
+    with sqlite3.connect(art / "registry.sqlite") as c:
+        c.execute("UPDATE active_models SET version = version WHERE 1=0")  # no-op keeps fingerprint
+    assert state.get_pipeline() is first
+    with sqlite3.connect(art / "registry.sqlite") as c:
+        c.execute("UPDATE active_models SET updated_at = updated_at")  # still same versions
+        fam, ver = c.execute("SELECT family, version FROM active_models LIMIT 1").fetchone()
+        c.execute("INSERT INTO model_versions SELECT family, ? , task, status, artifact_dir, checkpoint_sha256, "
+                  "provenance_json, registered_at, updated_at FROM model_versions WHERE family=? AND version=?",
+                  (ver + ".copy", fam, ver))
+        c.execute("UPDATE active_models SET version=? WHERE family=?", (ver + ".copy", fam))
+    assert state.get_pipeline() is not first  # activation changed: reloaded

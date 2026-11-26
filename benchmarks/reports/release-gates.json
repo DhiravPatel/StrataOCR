@@ -1,0 +1,489 @@
+{
+  "created_at": "2026-11-26T05:47:47.049634+00:00",
+  "gates": [
+    {
+      "description": "artifact checksum and provenance verify",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-recognition-ctc/0.1.0+rec-v3-crops-20261126-032117"
+      ],
+      "id": "M1",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "pass"
+    },
+    {
+      "description": "Track A: own architecture, random init, no pretrained weights",
+      "detail": "",
+      "evidence": [],
+      "id": "M2",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "pass"
+    },
+    {
+      "description": "all training data licensed for commercial training and weight redistribution",
+      "detail": "strata-synth-lines-multiscript-smoke:training-commercial, strata-synth-crops-v2:training-commercial, strata-synth-crops-multiscript-smoke:training-commercial, strata-synth-crops-v2:training-commercial, strata-synth-crops-multiscript-smoke:training-commercial, strata-synth-lines-multiscript-smoke:training-commercial",
+      "evidence": [],
+      "id": "M3",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "pass"
+    },
+    {
+      "description": "held-out (test split) evaluation report exists",
+      "detail": "",
+      "evidence": [
+        "strata-synth-crops-multiscript-smoke",
+        "strata-synth-crops-v2",
+        "strata-synth-lines-multiscript-smoke"
+      ],
+      "id": "M4",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "pass"
+    },
+    {
+      "description": "held-out evaluation on REAL (non-synthetic) documents",
+      "detail": "only synthetic evaluations exist; real legally usable data needed",
+      "evidence": [],
+      "id": "M5",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "fail"
+    },
+    {
+      "description": "not a smoke-test model",
+      "detail": "",
+      "evidence": [],
+      "id": "M6",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "fail"
+    },
+    {
+      "description": "registry status is stable (explicit promotion)",
+      "detail": "status=experimental",
+      "evidence": [],
+      "id": "M7",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "fail"
+    },
+    {
+      "description": "trained from a clean, known source commit",
+      "detail": "git_commit=72bbf2be3b67193fb90b55e485fcfb156c4f20ca-dirty",
+      "evidence": [],
+      "id": "M8",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "fail"
+    },
+    {
+      "description": "model card present",
+      "detail": "",
+      "evidence": [],
+      "id": "M9",
+      "required": true,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "pass"
+    },
+    {
+      "description": "ONNX export parity (optional deployment format)",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-recognition-ctc/0.1.0+rec-v3-crops-20261126-032117/onnx_parity.json"
+      ],
+      "id": "M10",
+      "required": false,
+      "scope": "model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117",
+      "status": "pass"
+    },
+    {
+      "description": "artifact checksum and provenance verify",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-detection-seg/0.1.0+det-smoke-20261125-121651"
+      ],
+      "id": "M1",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "pass"
+    },
+    {
+      "description": "Track A: own architecture, random init, no pretrained weights",
+      "detail": "",
+      "evidence": [],
+      "id": "M2",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "pass"
+    },
+    {
+      "description": "all training data licensed for commercial training and weight redistribution",
+      "detail": "strata-synth-pages-smoke:training-commercial, strata-synth-pages-smoke:training-commercial",
+      "evidence": [],
+      "id": "M3",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "pass"
+    },
+    {
+      "description": "held-out (test split) evaluation report exists",
+      "detail": "",
+      "evidence": [
+        "strata-synth-pages-smoke"
+      ],
+      "id": "M4",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "pass"
+    },
+    {
+      "description": "held-out evaluation on REAL (non-synthetic) documents",
+      "detail": "only synthetic evaluations exist; real legally usable data needed",
+      "evidence": [],
+      "id": "M5",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "fail"
+    },
+    {
+      "description": "not a smoke-test model",
+      "detail": "",
+      "evidence": [],
+      "id": "M6",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "fail"
+    },
+    {
+      "description": "registry status is stable (explicit promotion)",
+      "detail": "status=experimental",
+      "evidence": [],
+      "id": "M7",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "fail"
+    },
+    {
+      "description": "trained from a clean, known source commit",
+      "detail": "git_commit=unknown",
+      "evidence": [],
+      "id": "M8",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "fail"
+    },
+    {
+      "description": "model card present",
+      "detail": "",
+      "evidence": [],
+      "id": "M9",
+      "required": true,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "pass"
+    },
+    {
+      "description": "ONNX export parity (optional deployment format)",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-detection-seg/0.1.0+det-smoke-20261125-121651/onnx_parity.json"
+      ],
+      "id": "M10",
+      "required": false,
+      "scope": "model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651",
+      "status": "pass"
+    },
+    {
+      "description": "artifact checksum and provenance verify",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-layout-seg/0.1.0+layout-smoke-20261125-145502"
+      ],
+      "id": "M1",
+      "required": true,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "pass"
+    },
+    {
+      "description": "Track A: own architecture, random init, no pretrained weights",
+      "detail": "",
+      "evidence": [],
+      "id": "M2",
+      "required": true,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "pass"
+    },
+    {
+      "description": "all training data licensed for commercial training and weight redistribution",
+      "detail": "strata-synth-layout-smoke:training-commercial, strata-synth-layout-smoke:training-commercial",
+      "evidence": [],
+      "id": "M3",
+      "required": true,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "pass"
+    },
+    {
+      "description": "held-out (test split) evaluation report exists",
+      "detail": "",
+      "evidence": [
+        "strata-synth-layout-smoke"
+      ],
+      "id": "M4",
+      "required": false,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "pass"
+    },
+    {
+      "description": "held-out evaluation on REAL (non-synthetic) documents",
+      "detail": "only synthetic evaluations exist; real legally usable data needed",
+      "evidence": [],
+      "id": "M5",
+      "required": false,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "fail"
+    },
+    {
+      "description": "not a smoke-test model",
+      "detail": "",
+      "evidence": [],
+      "id": "M6",
+      "required": false,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "fail"
+    },
+    {
+      "description": "registry status is stable (explicit promotion)",
+      "detail": "status=experimental",
+      "evidence": [],
+      "id": "M7",
+      "required": false,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "fail"
+    },
+    {
+      "description": "trained from a clean, known source commit",
+      "detail": "git_commit=unknown",
+      "evidence": [],
+      "id": "M8",
+      "required": false,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "fail"
+    },
+    {
+      "description": "model card present",
+      "detail": "",
+      "evidence": [],
+      "id": "M9",
+      "required": false,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "pass"
+    },
+    {
+      "description": "ONNX export parity (optional deployment format)",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-layout-seg/0.1.0+layout-smoke-20261125-145502/onnx_parity.json"
+      ],
+      "id": "M10",
+      "required": false,
+      "scope": "model:strataocr-layout-seg@0.1.0+layout-smoke-20261125-145502",
+      "status": "pass"
+    },
+    {
+      "description": "artifact checksum and provenance verify",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-doc-classifier/0.1.0+doccls-smoke-20261125-151101"
+      ],
+      "id": "M1",
+      "required": true,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "pass"
+    },
+    {
+      "description": "Track A: own architecture, random init, no pretrained weights",
+      "detail": "",
+      "evidence": [],
+      "id": "M2",
+      "required": true,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "pass"
+    },
+    {
+      "description": "all training data licensed for commercial training and weight redistribution",
+      "detail": "strata-synth-layout-smoke:training-commercial, strata-synth-layout-smoke:training-commercial",
+      "evidence": [],
+      "id": "M3",
+      "required": true,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "pass"
+    },
+    {
+      "description": "held-out (test split) evaluation report exists",
+      "detail": "",
+      "evidence": [
+        "strata-synth-layout-smoke"
+      ],
+      "id": "M4",
+      "required": false,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "pass"
+    },
+    {
+      "description": "held-out evaluation on REAL (non-synthetic) documents",
+      "detail": "only synthetic evaluations exist; real legally usable data needed",
+      "evidence": [],
+      "id": "M5",
+      "required": false,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "fail"
+    },
+    {
+      "description": "not a smoke-test model",
+      "detail": "",
+      "evidence": [],
+      "id": "M6",
+      "required": false,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "fail"
+    },
+    {
+      "description": "registry status is stable (explicit promotion)",
+      "detail": "status=experimental",
+      "evidence": [],
+      "id": "M7",
+      "required": false,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "fail"
+    },
+    {
+      "description": "trained from a clean, known source commit",
+      "detail": "git_commit=unknown",
+      "evidence": [],
+      "id": "M8",
+      "required": false,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "fail"
+    },
+    {
+      "description": "model card present",
+      "detail": "",
+      "evidence": [],
+      "id": "M9",
+      "required": false,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "pass"
+    },
+    {
+      "description": "ONNX export parity (optional deployment format)",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-doc-classifier/0.1.0+doccls-smoke-20261125-151101/onnx_parity.json"
+      ],
+      "id": "M10",
+      "required": false,
+      "scope": "model:strataocr-doc-classifier@0.1.0+doccls-smoke-20261125-151101",
+      "status": "pass"
+    },
+    {
+      "description": "unit, property, security and integration test suites pass",
+      "detail": "231 passed, 1 warning in 44.28s",
+      "evidence": [],
+      "id": "P1",
+      "required": true,
+      "scope": "product",
+      "status": "pass"
+    },
+    {
+      "description": "dependency audit clean and < 30 days old",
+      "detail": "vulnerable=[]; age_days=0.1",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/benchmarks/reports/security/pip-audit.json"
+      ],
+      "id": "P2",
+      "required": true,
+      "scope": "product",
+      "status": "pass"
+    },
+    {
+      "description": "hash-pinned dependency lockfile present",
+      "detail": "",
+      "evidence": [],
+      "id": "P3",
+      "required": true,
+      "scope": "product",
+      "status": "pass"
+    },
+    {
+      "description": "SBOM (CycloneDX) present",
+      "detail": "",
+      "evidence": [],
+      "id": "P4",
+      "required": true,
+      "scope": "product",
+      "status": "pass"
+    },
+    {
+      "description": "performance benchmark report present and recent",
+      "detail": "",
+      "evidence": [
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/benchmarks/reports/benchmark-full-pipeline-v3-mps.json",
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/benchmarks/reports/benchmark-orientation-all4.json",
+        "/Users/dhiravpatel/Documents/Project2/StrataOCR/benchmarks/reports/benchmark-orientation-early_accept.json"
+      ],
+      "id": "P5",
+      "required": true,
+      "scope": "product",
+      "status": "pass"
+    },
+    {
+      "description": "container image build verified",
+      "detail": "no evidence; Docker daemon was unavailable",
+      "evidence": [],
+      "id": "P6",
+      "required": true,
+      "scope": "product",
+      "status": "fail"
+    },
+    {
+      "description": "required documentation present, links resolve",
+      "detail": "docs-check: OK",
+      "evidence": [],
+      "id": "P7",
+      "required": true,
+      "scope": "product",
+      "status": "pass"
+    },
+    {
+      "description": "every supported language has real held-out evaluation evidence",
+      "detail": "languages with real evidence: none",
+      "evidence": [],
+      "id": "P8",
+      "required": true,
+      "scope": "product",
+      "status": "fail"
+    }
+  ],
+  "git_commit": "72bbf2be3b67193fb90b55e485fcfb156c4f20ca-dirty",
+  "policy": "production_ready requires every required gate to pass; gates cannot be waived by configuration",
+  "production_ready": false,
+  "strataocr": "0.1.0",
+  "summary": {
+    "blocking": [
+      "M5 model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117: held-out evaluation on REAL (non-synthetic) documents",
+      "M6 model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117: not a smoke-test model",
+      "M7 model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117: registry status is stable (explicit promotion)",
+      "M8 model:strataocr-recognition-ctc@0.1.0+rec-v3-crops-20261126-032117: trained from a clean, known source commit",
+      "M5 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: held-out evaluation on REAL (non-synthetic) documents",
+      "M6 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: not a smoke-test model",
+      "M7 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: registry status is stable (explicit promotion)",
+      "M8 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: trained from a clean, known source commit",
+      "P6 product: container image build verified",
+      "P8 product: every supported language has real held-out evaluation evidence"
+    ],
+    "required": 32,
+    "required_passed": 22
+  }
+}

@@ -8,6 +8,8 @@
 - Cancellation: cooperative message first, SIGKILL + fresh child after ``cancel_grace_s``.
 - A child crash (signal, ``os._exit``, OOM kill) fails only that job with ``worker_crashed``.
 - ``/ocr/preview`` uses a separate pool of ``preview_concurrency`` children with ``preview_timeout_s``.
+- Page images and searchable-PDF export (T-041) use a third pool of ``render_concurrency`` children with
+  ``render_timeout_s``; render children decode the upload but never load the OCR pipeline.
 - If no active models exist the job fails with ``model_unavailable``; results are never fabricated.
 """
 
@@ -92,6 +94,10 @@ class JobManager:
         self.preview_workers = [WorkerProcess(f"strataocr-preview-{i}", preview_cfg)
                                 for i in range(settings.preview_concurrency)]
         self._idle_preview: queue.Queue[WorkerProcess] = queue.Queue()
+        render_cfg = self._worker_config(settings.limits, settings.render_timeout_s)
+        self.render_workers = [WorkerProcess(f"strataocr-render-{i}", render_cfg)
+                               for i in range(settings.render_concurrency)]
+        self._idle_render: queue.Queue[WorkerProcess] = queue.Queue()
         self._finalizer: mp_util.Finalize | None = None
 
     def _worker_config(self, limits, timeout_s: float) -> WorkerConfig:
@@ -101,7 +107,7 @@ class JobManager:
         cpu = auto if s.worker_cpu_limit_s is None else float(s.worker_cpu_limit_s)
         return WorkerConfig(artifacts=str(s.artifacts), device=s.device, limits=limits,
                             document_timeout_s=timeout_s, cpu_limit_s=cpu,
-                            pipeline_factory=s.worker_pipeline_factory)
+                            pipeline_factory=s.worker_pipeline_factory, render_hook=s.worker_render_hook)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -110,15 +116,17 @@ class JobManager:
         n = self.store.interrupt_stale_jobs()
         if n:
             log.warning('{"event": "jobs_interrupted", "count": %d}', n)
-        handles = [*self.job_workers, *self.preview_workers]
+        handles = [*self.job_workers, *self.preview_workers, *self.render_workers]
         for h in handles:
             h.closed = False
-        for h in self.job_workers:  # preview children start on first use (WorkerProcess.run)
+        for h in self.job_workers:  # preview/render children start on first use (WorkerProcess.run)
             h.start()
         # runs on GC or at interpreter exit *before* multiprocessing joins non-daemonic children
         self._finalizer = mp_util.Finalize(self, _kill_all, args=(list(handles),), exitpriority=10)
         for h in self.preview_workers:
             self._idle_preview.put(h)
+        for h in self.render_workers:
+            self._idle_render.put(h)
         for i, h in enumerate(self.job_workers):
             t = threading.Thread(target=self._slot, args=(h,), name=f"strataocr-worker-{i}", daemon=True)
             t.start()
@@ -154,8 +162,8 @@ class JobManager:
                     ctl.cancel.set()
             for t in self._threads:
                 t.join(timeout=self.settings.cancel_grace_s + 5.0)
-        # preview requests still running get the remaining grace, then their children are killed
-        for h in [*self.job_workers, *self.preview_workers]:
+        # preview/render requests still running get the remaining grace, then their children are killed
+        for h in [*self.job_workers, *self.preview_workers, *self.render_workers]:
             h.stop(timeout=max(0.5, deadline - time.monotonic()))
         self._threads = [t for t in self._threads if t.is_alive()]
         if self._finalizer is not None:
@@ -171,6 +179,7 @@ class JobManager:
         return {
             "jobs": [{"alive": h.is_alive(), "restarts": h.restarts} for h in self.job_workers],
             "preview": [{"alive": h.is_alive(), "restarts": h.restarts} for h in self.preview_workers],
+            "render": [{"alive": h.is_alive(), "restarts": h.restarts} for h in self.render_workers],
         }
 
     # ------------------------------------------------------------------ submission / cancellation
@@ -230,6 +239,43 @@ class JobManager:
             if cpu_exceeded(out.exitcode):
                 raise TimeoutExceeded("preview exceeded its CPU time limit")
             raise WorkerCrashed("preview worker process crashed; the input was not processed")
+        raise error_from_code(out.code or "internal_error", safe_message(out.message or ""))
+
+    # ------------------------------------------------------------------ render (synchronous)
+    _RENDER_MAGIC = {"page_image": (b"\x89PNG\r\n\x1a\n", "image"), "searchable_pdf": (b"%PDF-", "PDF")}
+
+    def run_render(self, task: str, path: str, **extra) -> bytes:
+        """Render in a render child (PNG of one page or searchable PDF). Blocking; call from a worker thread.
+
+        ``path`` is the server-generated upload path. Waits up to ``render_timeout_s`` for a free child,
+        then raises ``queue_full``.
+        """
+        if task not in self._RENDER_MAGIC:
+            raise ValueError(f"unknown render task {task!r}")
+        if not self.accepting:
+            raise QueueFull("server is not accepting render requests (shutting down)")
+        try:
+            h = self._idle_render.get(timeout=self.settings.render_timeout_s)
+        except queue.Empty:
+            raise QueueFull("render capacity is busy; retry later") from None
+        try:
+            if not self.accepting:
+                raise QueueFull("server is not accepting render requests (shutting down)")
+            out = h.run({"task": task, "path": path, **extra}, timeout_s=self.settings.render_timeout_s,
+                        grace_s=self.settings.cancel_grace_s)
+        finally:
+            self._idle_render.put(h)
+        if out.kind == "ok":
+            magic, what = self._RENDER_MAGIC[task]
+            if out.data is None or not out.data.startswith(magic):
+                raise StrataError(f"render worker returned an invalid {what}")  # internal_error (500)
+            return out.data
+        if out.kind == "timeout":
+            raise TimeoutExceeded(f"rendering exceeded {self.settings.render_timeout_s:g}s")
+        if out.kind == "crashed":
+            if cpu_exceeded(out.exitcode):
+                raise TimeoutExceeded("rendering exceeded its CPU time limit")
+            raise WorkerCrashed("render worker process crashed; the input was not rendered")
         raise error_from_code(out.code or "internal_error", safe_message(out.message or ""))
 
     @staticmethod

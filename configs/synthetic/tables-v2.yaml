@@ -1,0 +1,24 @@
+# T-038: synthetic table-structure pages with merged cells (row/col spans) and unruled tables.
+# Per-cell GT: block regions with category table_cell, group t<k>-r<r>-c<c>-rs<rowspan>-cs<colspan>;
+# page meta "tables" records ruling style (full | header | none). Evaluate with evaluate_table_structure.
+generator: pages
+seed: 38038
+dataset:
+  id: strata-synth-tables-v2
+  name: StrataOCR synthetic table pages v2
+  version: 0.2.0
+  description: Synthetic table and invoice pages with ruled, header-underlined and unruled tables, merged cells (row and column spans), word boxes, block regions and per-cell span ground truth.
+output_dir: datasets/synthetic/strata-synth-tables-v2
+languages: {en: 3.0, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.0, ta: 1.0, te: 1.0, kn: 1.0, ml: 1.0, pa: 1.0}
+mix_language: en
+mix_prob: 0.1
+layouts: {table: 3.0, invoice: 2.0, paragraphs: 0.5, form: 0.25, receipt: 0.25}
+splits: {train: 300, validation: 40, test: 60}
+page_width: [760, 960]
+body_font_size: [14, 24]
+degradation_probability: 0.6
+geometric_probability: 0.3
+emit_blocks: true
+table_merge_probability: 0.4
+table_unruled_probability: 0.3
+workers: 8

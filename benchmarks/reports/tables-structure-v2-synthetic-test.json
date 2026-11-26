@@ -1,0 +1,294 @@
+{
+  "dataset": "strata-synth-tables-v2",
+  "split": "test",
+  "manifest_sha256": "2aa417c0f2d776f8e55a0ac75c79711946efb612bfa3a8da4b3c25e365bdd384",
+  "structure_version": "table-structure-v0.2",
+  "deskew": true,
+  "tables": 101,
+  "shape_accuracy": 0.970297,
+  "row_count_accuracy": 1.0,
+  "col_count_accuracy": 0.970297,
+  "text_to_cell_accuracy": 0.986045,
+  "cell_text_exact_accuracy": 0.97818,
+  "cell_structure_accuracy": 0.989236,
+  "cell_structure_precision": 0.994845,
+  "cell_structure_f1": 0.992033,
+  "table_structure_exact_accuracy": 0.950495,
+  "span_cell_recall": 0.909091,
+  "span_cell_precision": 1.0,
+  "gt_span_cells": 55,
+  "pred_span_cells": 50,
+  "recognition_failures": 0,
+  "words": 3153,
+  "cells": 1879,
+  "breakdown": {
+    "ruled": {
+      "tables": 76,
+      "shape_accuracy": 0.973684,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 0.973684,
+      "text_to_cell_accuracy": 0.987247,
+      "cell_text_exact_accuracy": 0.976226,
+      "cell_structure_accuracy": 0.989201,
+      "cell_structure_precision": 0.992775,
+      "cell_structure_f1": 0.990985,
+      "table_structure_exact_accuracy": 0.947368,
+      "span_cell_recall": 0.909091,
+      "span_cell_precision": 1.0,
+      "gt_span_cells": 55,
+      "pred_span_cells": 50,
+      "recognition_failures": 0
+    },
+    "unruled": {
+      "tables": 25,
+      "shape_accuracy": 0.96,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 0.96,
+      "text_to_cell_accuracy": 0.982935,
+      "cell_text_exact_accuracy": 0.983114,
+      "cell_structure_accuracy": 0.989324,
+      "cell_structure_precision": 1.0,
+      "cell_structure_f1": 0.994633,
+      "table_structure_exact_accuracy": 0.96,
+      "span_cell_recall": null,
+      "span_cell_precision": null,
+      "gt_span_cells": 0,
+      "pred_span_cells": 0,
+      "recognition_failures": 0
+    },
+    "unruled_header": {
+      "tables": 15,
+      "shape_accuracy": 1.0,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 1.0,
+      "text_to_cell_accuracy": 1.0,
+      "cell_text_exact_accuracy": 1.0,
+      "cell_structure_accuracy": 1.0,
+      "cell_structure_precision": 1.0,
+      "cell_structure_f1": 1.0,
+      "table_structure_exact_accuracy": 1.0,
+      "span_cell_recall": null,
+      "span_cell_precision": null,
+      "gt_span_cells": 0,
+      "pred_span_cells": 0,
+      "recognition_failures": 0
+    },
+    "unruled_none": {
+      "tables": 10,
+      "shape_accuracy": 0.9,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 0.9,
+      "text_to_cell_accuracy": 0.959786,
+      "cell_text_exact_accuracy": 0.959821,
+      "cell_structure_accuracy": 0.975309,
+      "cell_structure_precision": 1.0,
+      "cell_structure_f1": 0.9875,
+      "table_structure_exact_accuracy": 0.9,
+      "span_cell_recall": null,
+      "span_cell_precision": null,
+      "gt_span_cells": 0,
+      "pred_span_cells": 0,
+      "recognition_failures": 0
+    },
+    "with_spans": {
+      "tables": 31,
+      "shape_accuracy": 0.967742,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 0.967742,
+      "text_to_cell_accuracy": 0.994877,
+      "cell_text_exact_accuracy": 0.985455,
+      "cell_structure_accuracy": 0.982238,
+      "cell_structure_precision": 0.982238,
+      "cell_structure_f1": 0.982238,
+      "table_structure_exact_accuracy": 0.903226,
+      "span_cell_recall": 0.909091,
+      "span_cell_precision": 1.0,
+      "gt_span_cells": 55,
+      "pred_span_cells": 50,
+      "recognition_failures": 0
+    },
+    "without_spans": {
+      "tables": 70,
+      "shape_accuracy": 0.971429,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 0.971429,
+      "text_to_cell_accuracy": 0.982085,
+      "cell_text_exact_accuracy": 0.975169,
+      "cell_structure_accuracy": 0.992075,
+      "cell_structure_precision": 1.0,
+      "cell_structure_f1": 0.996022,
+      "table_structure_exact_accuracy": 0.971429,
+      "span_cell_recall": null,
+      "span_cell_precision": null,
+      "gt_span_cells": 0,
+      "pred_span_cells": 0,
+      "recognition_failures": 0
+    },
+    "geometric": {
+      "tables": 13,
+      "shape_accuracy": 0.923077,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 0.923077,
+      "text_to_cell_accuracy": 0.985337,
+      "cell_text_exact_accuracy": 0.961722,
+      "cell_structure_accuracy": 0.966667,
+      "cell_structure_precision": 0.980676,
+      "cell_structure_f1": 0.973621,
+      "table_structure_exact_accuracy": 0.923077,
+      "span_cell_recall": 0.75,
+      "span_cell_precision": 1.0,
+      "gt_span_cells": 8,
+      "pred_span_cells": 6,
+      "recognition_failures": 0
+    },
+    "no_geometric": {
+      "tables": 88,
+      "shape_accuracy": 0.977273,
+      "row_count_accuracy": 1.0,
+      "col_count_accuracy": 0.977273,
+      "text_to_cell_accuracy": 0.986131,
+      "cell_text_exact_accuracy": 0.98024,
+      "cell_structure_accuracy": 0.991959,
+      "cell_structure_precision": 0.996538,
+      "cell_structure_f1": 0.994243,
+      "table_structure_exact_accuracy": 0.954545,
+      "span_cell_recall": 0.93617,
+      "span_cell_precision": 1.0,
+      "gt_span_cells": 47,
+      "pred_span_cells": 44,
+      "recognition_failures": 0
+    }
+  },
+  "failures": [
+    {
+      "page": "test-000008",
+      "table": "t0",
+      "ruling": "full",
+      "gt": [
+        6,
+        3
+      ],
+      "pred": [
+        6,
+        3
+      ],
+      "gt_spans": [
+        [
+          1,
+          1,
+          1,
+          2
+        ],
+        [
+          5,
+          1,
+          1,
+          2
+        ]
+      ],
+      "pred_spans": [],
+      "warnings": [
+        "unruled_table_structure_inferred_from_text_alignment"
+      ]
+    },
+    {
+      "page": "test-000008",
+      "table": "t2",
+      "ruling": "full",
+      "gt": [
+        6,
+        4
+      ],
+      "pred": [
+        6,
+        4
+      ],
+      "gt_spans": [
+        [
+          2,
+          0,
+          2,
+          1
+        ]
+      ],
+      "pred_spans": [],
+      "warnings": [
+        "unruled_table_structure_inferred_from_text_alignment"
+      ]
+    },
+    {
+      "page": "test-000011",
+      "table": "t0",
+      "ruling": "full",
+      "gt": [
+        6,
+        3
+      ],
+      "pred": [
+        6,
+        2
+      ],
+      "gt_spans": [
+        [
+          0,
+          1,
+          1,
+          2
+        ],
+        [
+          2,
+          1,
+          3,
+          1
+        ]
+      ],
+      "pred_spans": [],
+      "warnings": [
+        "unruled_table_structure_inferred_from_text_alignment"
+      ]
+    },
+    {
+      "page": "test-000013",
+      "table": "t1",
+      "ruling": "none",
+      "gt": [
+        6,
+        5
+      ],
+      "pred": [
+        6,
+        4
+      ],
+      "gt_spans": [],
+      "pred_spans": [],
+      "warnings": [
+        "unruled_table_structure_inferred_from_text_alignment"
+      ]
+    },
+    {
+      "page": "test-000013",
+      "table": "t2",
+      "ruling": "full",
+      "gt": [
+        5,
+        5
+      ],
+      "pred": [
+        5,
+        4
+      ],
+      "gt_spans": [],
+      "pred_spans": [],
+      "warnings": []
+    }
+  ],
+  "methodology": "GT table regions and GT word boxes/texts are given; measures structure recognition only. cell_structure_*: a predicted cell matches a GT cell iff (row, col, row_span, col_span) all match; GT spans come from table_cell regions when present (else all cells are 1x1). Tables whose recognition raised count as wrong for words and cells. Pages were deskewed like the pipeline (GT median word angle >= 1 degree); perspective/shear and residual skew < 1 degree are not corrected.",
+  "no_deskew_summary": {
+    "tables": 101,
+    "shape_accuracy": 0.891089,
+    "cell_structure_accuracy": 0.931317,
+    "table_structure_exact_accuracy": 0.861386,
+    "span_cell_recall": 0.818182,
+    "span_cell_precision": 1.0
+  }
+}

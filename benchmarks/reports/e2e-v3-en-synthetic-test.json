@@ -1,0 +1,212 @@
+{
+  "created_at": "2026-11-26T05:12:13.908117+00:00",
+  "dataset": {
+    "id": "strata-synth-pages-smoke",
+    "origin": "synthetic",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "Subtotal Tax",
+      "page": "test-000002",
+      "ref": "Subtotal"
+    },
+    {
+      "hyp": "valid",
+      "page": "test-000002",
+      "ref": "Valid"
+    },
+    {
+      "hyp": "summary you",
+      "page": "test-000002",
+      "ref": "summary"
+    },
+    {
+      "hyp": "Total 84%",
+      "page": "test-000002",
+      "ref": "Total"
+    },
+    {
+      "hyp": "Noteshospital",
+      "page": "test-000002",
+      "ref": "hospital"
+    },
+    {
+      "hyp": "$1,604,821।",
+      "page": "test-000002",
+      "ref": "$1,604,821"
+    },
+    {
+      "hyp": "+91 97078",
+      "page": "test-000002",
+      "ref": "+91 97078 12728"
+    },
+    {
+      "hyp": "+91 79261 66607 628.67",
+      "page": "test-000002",
+      "ref": "+91 79261 66607"
+    },
+    {
+      "hyp": "SubtotalNorth",
+      "page": "test-000002",
+      "ref": "Subtotal"
+    },
+    {
+      "hyp": "with",
+      "page": "test-000002",
+      "ref": "With"
+    },
+    {
+      "hyp": "+91 99970",
+      "page": "test-000002",
+      "ref": "+91 99970 66241"
+    },
+    {
+      "hyp": "OF Issued",
+      "page": "test-000002",
+      "ref": "Issued"
+    },
+    {
+      "hyp": "HOSPITALuntil",
+      "page": "test-000004",
+      "ref": "HOSPITAL"
+    },
+    {
+      "hyp": "wei",
+      "page": "test-000017",
+      "ref": "we:"
+    },
+    {
+      "hyp": "waid",
+      "page": "test-000017",
+      "ref": "valid"
+    },
+    {
+      "hyp": "banc",
+      "page": "test-000017",
+      "ref": "bank:"
+    },
+    {
+      "hyp": "morning",
+      "page": "test-000017",
+      "ref": "morning:"
+    },
+    {
+      "hyp": "EENING:",
+      "page": "test-000017",
+      "ref": "EVENING:"
+    },
+    {
+      "hyp": "CTTY",
+      "page": "test-000017",
+      "ref": "CITY"
+    },
+    {
+      "hyp": "Servicer",
+      "page": "test-000017",
+      "ref": "Service:"
+    },
+    {
+      "hyp": "Atriver",
+      "page": "test-000018",
+      "ref": "river"
+    },
+    {
+      "hyp": "Customer",
+      "page": "test-000018",
+      "ref": "customer"
+    },
+    {
+      "hyp": "09/05/1997.to",
+      "page": "test-000018",
+      "ref": "09/05/1997"
+    },
+    {
+      "hyp": "+91 73492.30471",
+      "page": "test-000018",
+      "ref": "+91 73492 30471"
+    },
+    {
+      "hyp": "TRANSEER",
+      "page": "test-000018",
+      "ref": "TRANSFER"
+    },
+    {
+      "hyp": "charges",
+      "page": "test-000018",
+      "ref": "Charges"
+    },
+    {
+      "hyp": "rssued",
+      "page": "test-000018",
+      "ref": "Issued"
+    },
+    {
+      "hyp": "+91 83200 27781.:",
+      "page": "test-000018",
+      "ref": "+91 83200 27781"
+    },
+    {
+      "hyp": "₹9,332,911:",
+      "page": "test-000018",
+      "ref": "₹9,332,911"
+    },
+    {
+      "hyp": "country",
+      "page": "test-000018",
+      "ref": "Country"
+    }
+  ],
+  "language_filter": [
+    "en"
+  ],
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; reading order = fraction of matched word pairs ordered as in GT (block order, line/row, column, x); unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.96883,
+    "detection_recall": 0.958193,
+    "e2e_cer": 0.104357,
+    "gt_words": 2368,
+    "matched_word_accuracy": 0.914941,
+    "pred_words": 2342,
+    "reading_order_accuracy": null,
+    "reading_order_pairs": 0,
+    "word_accuracy": 0.876689
+  },
+  "models": {
+    "classifier": {
+      "checkpoint_sha256": "dea09f430d91fac2b589bcada1dd3b9e93395d645f2056d59028e3dca7ca259a",
+      "family": "strataocr-doc-classifier",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+doccls-smoke-20261125-151101"
+    },
+    "detector": {
+      "checkpoint_sha256": "6df844ed202194ca0c612cd84134cdb9386f7a2b5711015611579c3e8dddc96a",
+      "family": "strataocr-detection-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+det-smoke-20261125-121651"
+    },
+    "layout": {
+      "checkpoint_sha256": "28d7bdf416507a587b67c0935bf58c47bf0f2cf22686ef4a88f61c41ad865efc",
+      "family": "strataocr-layout-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+layout-smoke-20261125-145502"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "702741f37fe03fc261ebf94ae6444388bcd30aaddcbeb011338f3c71b8a16141",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rec-v3-crops-20261126-032117"
+    }
+  },
+  "pages": 21,
+  "split": "test",
+  "task": "end_to_end"
+}

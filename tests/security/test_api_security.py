@@ -151,6 +151,7 @@ def test_cross_workspace_access_is_404(tiny_models, tiny_pages_dataset, tmp_path
         doc = upload(c, a, page_png(tiny_pages_dataset)).json()["data"]
         job = c.post("/api/v1/ocr/jobs", headers=a, json={"document_id": doc["id"]}).json()["data"]
         assert wait_done(c, a, job["id"])["status"] == "succeeded"
+        assert c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=a).status_code == 200  # now cached
         for method, path in (("GET", f"/documents/{doc['id']}"), ("GET", f"/ocr/jobs/{job['id']}"),
                              ("GET", f"/ocr/jobs/{job['id']}/result"), ("GET", f"/documents/{doc['id']}/export"),
                              ("GET", f"/documents/{doc['id']}/export?format=pdf"),
@@ -343,3 +344,40 @@ def test_no_error_body_leaks_paths_or_tracebacks():
     for body in ERROR_BODIES:
         assert "/Users/" not in body and "Traceback" not in body and "/home/" not in body, body
         assert "sk_strata_" not in body
+
+
+# ----------------------------------------------------------------------------- render children (T-041)
+def test_render_errors_are_structured_and_path_free(tmp_path, tiny_pages_dataset):
+    """Malformed/oversized uploads fail in the render child with the job error codes; nothing is cached."""
+    s = settings(tmp_path, limits=InputLimits(max_side=16))
+    app = create_app(s)
+    with TestClient(app) as c:
+        _, h = key(s, "operator")
+        big = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        r = record(c.get(f"/api/v1/documents/{big['id']}/pages/0/image", headers=h))
+        assert r.status_code == 413 and r.json()["error"]["code"] == "limit_exceeded"
+        broken = upload(c, h, b"\x89PNG\r\n\x1a\n" + b"\x00garbage" * 64).json()["data"]
+        r = record(c.get(f"/api/v1/documents/{broken['id']}/pages/0/image", headers=h))
+        assert r.status_code == 400 and r.json()["error"]["code"] == "input_rejected"
+        for d in (big, broken):
+            r = record(c.get(f"/api/v1/documents/{d['id']}/pages/999999999/image", headers=h))
+            assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+            r = record(c.get(f"/api/v1/documents/{d['id']}/pages/-1/image", headers=h))
+            assert r.status_code == 404
+        assert not (s.data_dir / "cache" / "pages").exists() or not any((s.data_dir / "cache" / "pages").rglob("*.png"))
+        assert all(w.restarts == 0 for w in app.state.jobs.render_workers)  # structured errors, not crashes
+    for body in ERROR_BODIES:
+        assert str(tmp_path) not in body and "/Users/" not in body
+
+
+def test_render_test_hook_and_settings_not_request_or_env_controlled(monkeypatch, tmp_path):
+    monkeypatch.setenv("STRATAOCR_WORKER_RENDER_HOOK", "os:_exit")
+    monkeypatch.setenv("STRATAOCR_WORKER_PIPELINE_FACTORY", "os:_exit")
+    monkeypatch.setenv("STRATAOCR_RENDER_CONCURRENCY", "3")
+    monkeypatch.setenv("STRATAOCR_RENDER_TIMEOUT_S", "7.5")
+    s = Settings.from_env(artifacts=tmp_path / "a", data_dir=tmp_path / "d")
+    assert s.worker_render_hook is None and s.worker_pipeline_factory is None
+    assert (s.render_concurrency, s.render_timeout_s) == (3, 7.5)
+    for bad in ({"render_concurrency": 0}, {"render_timeout_s": 0}):
+        with pytest.raises(ValueError):
+            Settings(data_dir=tmp_path, artifacts=tmp_path, **bad)

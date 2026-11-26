@@ -142,7 +142,7 @@ def _pick_fonts(
 
 def plan_samples(cfg: LinesConfig, reg: FontRegistry) -> list[SampleSpec]:
     cmaps = {}
-    for script in {LANGUAGE_SCRIPTS[lang] for lang in cfg.languages}:
+    for script in sorted({LANGUAGE_SCRIPTS[lang] for lang in cfg.languages}):
         fonts = reg.for_script(script)
         if not fonts:
             raise ValidationFailed(f"no approved font for script {script}")

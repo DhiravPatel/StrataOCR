@@ -80,12 +80,32 @@ studio-build:
 	cd studio && npm run build
 
 docker-build:
-	docker build -f deployment/docker/Dockerfile -t strataocr:local .
+	$(PY) scripts/docker_build.py
 
 docs-check:
 	$(PY) scripts/docs_check.py
 
 all-checks: lint test docs-check
+
+.PHONY: lock audit sbom benchmark onnx-export release-check
+
+lock:
+	$(PY) -m piptools compile --quiet --generate-hashes --strip-extras --allow-unsafe -o requirements.lock pyproject.toml
+
+audit:
+	$(PY) -m pip_audit -r requirements.lock --require-hashes --disable-pip --format json -o benchmarks/reports/security/pip-audit.json
+
+sbom:
+	$(PY) -m pip_audit -r requirements.lock --require-hashes --disable-pip --format cyclonedx-json -o benchmarks/reports/security/sbom.cdx.json
+
+benchmark:
+	$(CLI) benchmark --manifest datasets/synthetic/strata-synth-layout-smoke/manifest.yaml --max-pages 40 -o benchmarks/reports/benchmark-full-pipeline.json
+
+onnx-export:
+	$(PY) scripts/onnx_export_active.py
+
+release-check:
+	$(CLI) release check --output benchmarks/reports/release-gates.json
 
 clean-smoke:
 	rm -rf artifacts/experiments/rec-smoke-en artifacts/experiments/det-smoke

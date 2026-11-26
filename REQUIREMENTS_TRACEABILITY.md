@@ -42,3 +42,9 @@ or artifacts that actually ran. See IMPLEMENTATION_STATUS.md for the latest meas
 | R-34 | Device detection CPU/MPS/CUDA, honest logging (§5) | `core/device.py` | `test_mps_matches_cpu` | environment.json per run | met (CUDA untested: no hardware) |
 | R-35 | No telemetry / no runtime network | – | – | code review: no outbound calls outside `scripts/fetch_fonts.py` | met |
 | R-36 | Make targets (prompt §28) | `Makefile` | – | – | partial (studio/docker targets point at unbuilt components) |
+| R-37 | Performance metrics: pages/s, p50/p95/p99, CPU/memory/accelerator, model size (prompt §18) | `strataocr/evaluation/benchmark.py`, `strataocr benchmark` | – | `benchmarks/reports/benchmark-*.json` | met (laptop numbers only) |
+| R-38 | ONNX export validated against PyTorch before use (prompt §20) | `strataocr/registry/onnx_export.py` | `tests/model/test_onnx_export.py` | `onnx_parity.json` per artifact | met (optional format; not used by default pipeline) |
+| R-39 | Release gates; no premature production claims (§12, prompt §31) | `strataocr/release/gates.py`, `strataocr release check` | `tests/integration/test_release_gates.py` | `benchmarks/reports/release-gates.json` (22/32) | met (mechanism); product NOT ready |
+| R-40 | Dependency pinning + vulnerability scanning (§11) | `requirements.lock`, `make audit`, `make sbom` | gate P2/P3/P4 | `benchmarks/reports/security/` | met |
+| R-41 | Metrics, diagnostics, retention, graceful ops (prompt §26) | `strataocr/api/metrics.py`, maintenance thread, hot reload | `test_metrics_endpoint_admin_only_prometheus`, `test_page_cache_cap_evicts_oldest`, `test_worker_hot_reloads_after_activation` | `docs/operations/production.md` | met |
+
