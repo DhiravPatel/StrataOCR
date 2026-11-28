@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ExportFormat, Line, OCRResult } from "../api/types";
+import { Link } from "react-router-dom";
 import { useApi } from "../lib/auth";
 import { blockType, blockTypeStyle, tablesOf, type Highlight } from "../lib/document";
 import { downloadBlob, formatScore } from "../lib/format";
@@ -354,8 +355,12 @@ export function ResultViewer({ result, imageUrl: localImageUrl, noImageReason, d
               <>
                 <h3 className="sr-only">Recognized text</h3>
               <p className="mb-2 rounded border border-blue-200 bg-blue-50 p-2 text-xs text-blue-950">
-                <strong>Local edits, not saved to server.</strong> The API has no endpoint for corrections; edits live only in this browser tab and are
-                lost on reload. {editCount > 0 ? `${editCount} line(s) edited.` : ""}
+                <strong>Local edits, not saved to server.</strong> Edits here live only in this browser tab and are lost on reload. For persistent,
+                reviewed corrections (saved with history), use the{" "}
+                <Link to="/annotation" className="underline">
+                  Annotation
+                </Link>{" "}
+                screen. {editCount > 0 ? `${editCount} line(s) edited.` : ""}
               </p>
               {lines.length === 0 ? <p className="text-sm text-slate-600">No text lines detected on this page.</p> : null}
               <ol className="max-h-[32rem] space-y-1 overflow-auto pr-1">

@@ -1,0 +1,222 @@
+{
+  "commit": "8df84b2d41a9001ae1b797beaec5eec338bcf965",
+  "finished_at": "2026-11-26T09:37:28.287282+00:00",
+  "name": "rc1",
+  "orchestrator_checkout_dirty_files": [
+    "M strataocr/cli/main.py",
+    " M studio/package-lock.json",
+    " M studio/package.json",
+    "?? configs/release/",
+    "?? strataocr/release/candidate.py",
+    "?? studio/e2e/",
+    "?? studio/playwright.config.ts"
+  ],
+  "plan_sha256": "85e6dddf9e9248cd3ef2007ca1d169fa56a344d3c12f74ce8b067441027e43e6",
+  "started_at": "2026-11-26T06:25:18.976387+00:00",
+  "steps": {
+    "compare": [
+      {
+        "activated": false,
+        "active_value": 0.975864,
+        "active_version": "0.1.0+det-smoke-20261125-121651",
+        "family": "strataocr-detection-seg",
+        "higher_is_better": true,
+        "metric": "metrics.f_score",
+        "model": "detector",
+        "rc_value": 0.973983,
+        "rc_version": "0.1.0+rc1-detector-20261126-063438",
+        "split": "strata-synth-pages-r2:test"
+      },
+      {
+        "activated": true,
+        "active_value": 0.050055,
+        "active_version": "0.1.0+rec-v3-crops-20261126-032117",
+        "family": "strataocr-recognition-ctc",
+        "higher_is_better": false,
+        "metric": "metrics.strict.overall.cer",
+        "model": "recognizer",
+        "rc_value": 0.04714,
+        "rc_version": "0.1.0+rc1-recognizer-20261126-065322",
+        "split": "strata-synth-crops-v2-r2:test"
+      },
+      {
+        "activated": false,
+        "active_value": 0.955148,
+        "active_version": "0.1.0+layout-smoke-20261125-145502",
+        "family": "strataocr-layout-seg",
+        "higher_is_better": true,
+        "metric": "metrics.f_score",
+        "model": "layout",
+        "rc_value": 0.948025,
+        "rc_version": "0.1.0+rc1-layout-20261126-074132",
+        "split": "strata-synth-layout-r2:test"
+      },
+      {
+        "activated": false,
+        "active_value": 0.9875,
+        "active_version": "0.1.0+doccls-smoke-20261125-151101",
+        "family": "strataocr-doc-classifier",
+        "higher_is_better": true,
+        "metric": "metrics.accuracy",
+        "model": "classifier",
+        "rc_value": 0.9375,
+        "rc_version": "0.1.0+rc1-classifier-20261126-092639",
+        "split": "strata-synth-layout-r2:test"
+      }
+    ],
+    "dataset:strata-synth-crops-v1-r2": "/Users/dhiravpatel/Documents/Project2/StrataOCR/datasets/synthetic/strata-synth-crops-v1-r2/manifest.yaml",
+    "dataset:strata-synth-crops-v2-r2": "/Users/dhiravpatel/Documents/Project2/StrataOCR/datasets/synthetic/strata-synth-crops-v2-r2/manifest.yaml",
+    "dataset:strata-synth-layout-r2": "/Users/dhiravpatel/Documents/Project2/StrataOCR/datasets/synthetic/strata-synth-layout-r2/manifest.yaml",
+    "dataset:strata-synth-pages-r2": "/Users/dhiravpatel/Documents/Project2/StrataOCR/datasets/synthetic/strata-synth-pages-r2/manifest.yaml",
+    "dataset:strata-synth-tables-v2-r2": "/Users/dhiravpatel/Documents/Project2/StrataOCR/datasets/synthetic/strata-synth-tables-v2-r2/manifest.yaml",
+    "gates": {
+      "production_ready": false,
+      "summary": {
+        "blocking": [
+          "M5 model:strataocr-recognition-ctc@0.1.0+rc1-recognizer-20261126-065322: held-out evaluation on REAL (non-synthetic) documents",
+          "M7 model:strataocr-recognition-ctc@0.1.0+rc1-recognizer-20261126-065322: registry status is stable (explicit promotion)",
+          "M5 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: held-out evaluation on REAL (non-synthetic) documents",
+          "M6 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: not a smoke-test model",
+          "M7 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: registry status is stable (explicit promotion)",
+          "M8 model:strataocr-detection-seg@0.1.0+det-smoke-20261125-121651: trained from a clean, known source commit",
+          "P6 product: container image build verified",
+          "P8 product: every supported language has real held-out evaluation evidence"
+        ],
+        "required": 32,
+        "required_passed": 24
+      }
+    },
+    "model:classifier": {
+      "artifact": "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-doc-classifier/0.1.0+rc1-classifier-20261126-092639",
+      "evaluations": [
+        {
+          "dataset": "strata-synth-layout-r2",
+          "file": null,
+          "split": "test"
+        }
+      ],
+      "family": "strataocr-doc-classifier",
+      "onnx_parity": true,
+      "version": "0.1.0+rc1-classifier-20261126-092639"
+    },
+    "model:detector": {
+      "artifact": "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-detection-seg/0.1.0+rc1-detector-20261126-063438",
+      "evaluations": [
+        {
+          "dataset": "strata-synth-pages-r2",
+          "file": null,
+          "split": "test"
+        }
+      ],
+      "family": "strataocr-detection-seg",
+      "onnx_parity": true,
+      "version": "0.1.0+rc1-detector-20261126-063438"
+    },
+    "model:layout": {
+      "artifact": "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-layout-seg/0.1.0+rc1-layout-20261126-074132",
+      "evaluations": [
+        {
+          "dataset": "strata-synth-layout-r2",
+          "file": null,
+          "split": "test"
+        }
+      ],
+      "family": "strataocr-layout-seg",
+      "onnx_parity": true,
+      "version": "0.1.0+rc1-layout-20261126-074132"
+    },
+    "model:recognizer": {
+      "artifact": "/Users/dhiravpatel/Documents/Project2/StrataOCR/artifacts/models/strataocr-recognition-ctc/0.1.0+rc1-recognizer-20261126-065322",
+      "evaluations": [
+        {
+          "dataset": "strata-synth-crops-v2-r2",
+          "file": null,
+          "split": "test"
+        },
+        {
+          "dataset": "strata-synth-crops-v1-r2",
+          "file": null,
+          "split": "test"
+        },
+        {
+          "dataset": "strata-synth-lines-multiscript-smoke",
+          "file": null,
+          "split": "test"
+        }
+      ],
+      "family": "strataocr-recognition-ctc",
+      "onnx_parity": true,
+      "version": "0.1.0+rc1-recognizer-20261126-065322"
+    },
+    "pipeline": {
+      "benchmark": {
+        "latency_ms": {
+          "max": 1316.78,
+          "mean": 811.01,
+          "p50": 783.87,
+          "p95": 1241.96,
+          "p99": 1297.3
+        },
+        "load": 4.4,
+        "pages_per_second": 1.233,
+        "peak_rss_gb": 1.587
+      },
+      "e2e_layout_test": {
+        "detection_precision": 0.935458,
+        "detection_recall": 0.971808,
+        "e2e_cer": 0.134673,
+        "gt_words": 11812,
+        "matched_word_accuracy": 0.854517,
+        "pred_words": 12271,
+        "reading_order_accuracy": 0.971831,
+        "reading_order_pairs": 1208316,
+        "word_accuracy": 0.830427
+      },
+      "e2e_pages_en_test": {
+        "detection_precision": 0.962074,
+        "detection_recall": 0.956333,
+        "e2e_cer": 0.10749,
+        "gt_words": 3687,
+        "matched_word_accuracy": 0.931083,
+        "pred_words": 3665,
+        "reading_order_accuracy": null,
+        "reading_order_pairs": 0,
+        "word_accuracy": 0.890426
+      },
+      "fields_layout_test": {
+        "f_score": 0.629559,
+        "key_recall": 0.698182,
+        "precision": 0.666667,
+        "recall": 0.596364
+      },
+      "tables_e2e_layout_test": {
+        "cell_text_exact_accuracy": 0.801227,
+        "gt_tables": 42,
+        "methodology": "end-to-end; cell text includes OCR errors; cells of missed tables count as wrong",
+        "pred_tables": 43,
+        "shape_accuracy_of_found": 0.928571,
+        "table_detection_recall": 1.0
+      },
+      "tables_structure_test": {
+        "cell_structure_accuracy": 0.989236,
+        "cell_structure_f1": 0.992033,
+        "cell_structure_precision": 0.994845,
+        "cell_text_exact_accuracy": 0.978157,
+        "cells": 1877,
+        "col_count_accuracy": 0.970297,
+        "gt_span_cells": 55,
+        "methodology": "GT table regions and GT word boxes/texts are given; measures structure recognition only. cell_structure_*: a predicted cell matches a GT cell iff (row, col, row_span, col_span) all match; GT spans come from table_cell regions when present (else all cells are 1x1). Tables whose recognition raised count as wrong for words and cells. Pages were deskewed like the pipeline (GT median word angle >= 1 degree); perspective/shear and residual skew < 1 degree are not corrected.",
+        "pred_span_cells": 50,
+        "recognition_failures": 0,
+        "row_count_accuracy": 1.0,
+        "shape_accuracy": 0.970297,
+        "span_cell_precision": 1.0,
+        "span_cell_recall": 0.909091,
+        "table_structure_exact_accuracy": 0.950495,
+        "tables": 101,
+        "text_to_cell_accuracy": 0.986032,
+        "words": 3150
+      }
+    }
+  }
+}

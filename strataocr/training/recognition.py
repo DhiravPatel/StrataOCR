@@ -34,7 +34,6 @@ from strataocr.evaluation.metrics import evaluate_pairs
 from strataocr.recognition.decode import greedy_decode
 from strataocr.recognition.model import (
     ARCHITECTURE_NAME,
-    ARCHITECTURE_VERSION,
     INIT_DETAIL,
     INIT_METHOD,
     RecognizerConfig,
@@ -53,6 +52,7 @@ from strataocr.training.config import RecognitionTrainConfig
 from strataocr.training.data import (
     BucketBatchSampler,
     ConcatLineDataset,
+    EpochKeyedBatches,
     LineDataset,
     collate_lines,
     ctc_feasible,
@@ -179,6 +179,7 @@ class RecognitionTrainer:
             sequence_layers=m.sequence_layers,
             sequence_model=m.sequence_model,
             dropout=m.dropout,
+            stem_downsample=m.stem_downsample,
         )
         torch.manual_seed(cfg.experiment.seed)
         self.model = StrataRecNet(self.model_cfg).to(self.device)
@@ -233,15 +234,19 @@ class RecognitionTrainer:
         self.elapsed_before = 0.0  # training seconds from earlier (resumed) segments
         self.t0 = time.time()
 
-    def _loader(self, ds, sampler) -> DataLoader:
+    def _loader(self, ds, sampler, persistent: bool = False) -> DataLoader:
         return DataLoader(
             ds,
             batch_sampler=sampler,
             collate_fn=collate_lines,
             num_workers=self.cfg.data.workers,
-            persistent_workers=False,
+            persistent_workers=persistent and bool(self.cfg.data.workers),
             prefetch_factor=2 if self.cfg.data.workers else None,
         )
+
+    def _epoch_order(self, epoch: int) -> list[list[int]]:
+        self.sampler.set_epoch(epoch)
+        return list(iter(self.sampler))
 
     # ---------------------------------------------------------------- state io
     def _state(self) -> dict:
@@ -356,12 +361,12 @@ class RecognitionTrainer:
         accum = self.cfg.training.grad_accum_steps
         self.model.train()
         proc = psutil.Process()
+        # Persistent workers across epochs (T-046); the epoch travels inside each sample key.
+        keyed = EpochKeyedBatches(self._epoch_order)
+        loader = self._loader(self.train_ds, keyed, persistent=True)
         with _StopFlag() as flag:
             while self.epoch < self.cfg.training.epochs and self.step < self.total_steps:
-                self.sampler.set_epoch(self.epoch)
-                self.train_ds.epoch = self.epoch
-                batches = list(iter(self.sampler))[self.batch_in_epoch :]
-                loader = self._loader(self.train_ds, batches)
+                keyed.set_epoch(self.epoch, skip=self.batch_in_epoch)
                 self.opt.zero_grad(set_to_none=True)
                 for micro, batch in enumerate(loader, 1):
                     loss = self._loss(batch)
@@ -404,7 +409,7 @@ class RecognitionTrainer:
                             m["mps_allocated_gb"] = torch.mps.current_allocated_memory() / 1e9
                         elif self.device == "cuda":
                             m["cuda_allocated_gb"] = torch.cuda.memory_allocated() / 1e9
-                        tracker.log(self.step, m, "train")
+                        tracker.log(self.step, {k: float(v) for k, v in m.items()}, "train")
                         print(
                             f"step {self.step}/{self.total_steps} epoch {self.epoch} loss {m['loss']:.4f} "
                             f"lr {m['lr']:.2e} {m['samples_per_sec']:.0f} samples/s",
@@ -466,7 +471,8 @@ class RecognitionTrainer:
             flush=True,
         )
         cer = o["cer"] if o["cer"] is not None else 1.0
-        if self.best_metric is None or cer < self.best_metric:
+        # Ties go to the later checkpoint (see DetectionTrainer._eval).
+        if self.best_metric is None or cer <= self.best_metric:
             self.best_metric = cer
             self.best_validation = {k: v for k, v in val.items() if k != "samples"}
             self.best_validation["step"] = self.step
@@ -487,7 +493,7 @@ class RecognitionTrainer:
             "task": "recognition",
             "track": "strataocr-scratch",
             "architecture": ARCHITECTURE_NAME,
-            "architecture_version": ARCHITECTURE_VERSION,
+            "architecture_version": self.model_cfg.architecture_version,
             "initialization_method": INIT_METHOD,
             "initialization_detail": INIT_DETAIL,
             "pretrained_weights_used": False,

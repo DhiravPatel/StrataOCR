@@ -100,7 +100,9 @@ class LineDataset(Dataset):
         r = self.records[i]
         return min(self.max_width, max(TIME_STRIDE, int(round(r.width * self.height / r.height))))
 
-    def __getitem__(self, i: int) -> LineSample:
+    def __getitem__(self, key) -> LineSample:
+        i, epoch = split_key(key)
+        epoch = self.epoch if epoch is None else epoch
         r = self.records[i]
         path = safe_join(self.root, r.image)
         gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
@@ -108,10 +110,40 @@ class LineDataset(Dataset):
             raise ValidationFailed(f"cannot decode image for record {r.id}")
         img = gray.astype(np.float32) / 255.0
         if self.augment is not None:
-            rng = np.random.default_rng([self.seed, self.epoch, i])
+            rng = np.random.default_rng([self.seed, epoch, i])
             img, _, _ = degrade(img, rng, self.augment, allow_geometric=True)
         img = resize_to_height(img, self.height, self.max_width)
         return LineSample(img, self.targets[i], r.text, r.language, r.id)
+
+
+def split_key(key) -> tuple[int, int | None]:
+    """Dataset keys are ``index`` or ``(index, epoch)``; the epoch travels with the key so persistent workers
+    (which hold their own dataset copies) still use the right per-epoch augmentation seed."""
+    if isinstance(key, tuple):
+        return int(key[0]), int(key[1])
+    return int(key), None
+
+
+class EpochKeyedBatches(Sampler[list[tuple[int, int]]]):
+    """Batch sampler for a persistent DataLoader: yields ``[(index, epoch), ...]`` for the current epoch and skips
+    the first ``skip`` batches once (resume). ``order_fn(epoch)`` returns that epoch's list of index batches."""
+
+    def __init__(self, order_fn):
+        self.order_fn = order_fn
+        self.epoch = 0
+        self.skip = 0
+
+    def set_epoch(self, epoch: int, skip: int = 0) -> None:
+        self.epoch, self.skip = epoch, skip
+
+    def __iter__(self):
+        epoch, skip = self.epoch, self.skip
+        self.skip = 0
+        for batch in self.order_fn(epoch)[skip:]:
+            yield [(i, epoch) for i in batch]
+
+    def __len__(self) -> int:
+        return max(0, len(self.order_fn(self.epoch)) - self.skip)
 
 
 class ConcatLineDataset(Dataset):
@@ -138,9 +170,10 @@ class ConcatLineDataset(Dataset):
         k, j = self.index[i]
         return self.parts[k].scaled_width(j)
 
-    def __getitem__(self, i: int) -> LineSample:
+    def __getitem__(self, key) -> LineSample:
+        i, epoch = split_key(key)
         k, j = self.index[i]
-        return self.parts[k][j]
+        return self.parts[k][j if epoch is None else (j, epoch)]
 
 
 @dataclass

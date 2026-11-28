@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -127,7 +128,8 @@ def _summary(k: dict[str, int]) -> dict:
 
 
 def evaluate_table_structure(
-    manifest: str | Path, split: str = "test", max_pages: int | None = None, *, deskew: bool = True
+    manifest: str | Path, split: str = "test", max_pages: int | None = None, *, deskew: bool = True,
+    structure_fn=None, rows: list | None = None,
 ) -> dict:
     """Uses GT table regions and GT word boxes/texts, isolating structure recognition from detection/OCR.
 
@@ -155,10 +157,14 @@ def evaluate_table_structure(
             if unruled:
                 keys.append(f"unruled_{t['ruling']}")
             ks = [groups[k] for k in keys]
+            row: dict = {"id": f"{r.id}/{tid}", "groups": [k for k in keys if k != "all"]}
+            if rows is not None:  # per-table counts (report_version 2); filled by add() below
+                rows.append(row)
 
-            def add(name: str, v: int, ks=ks) -> None:
+            def add(name: str, v: int, ks=ks, row=row) -> None:
                 for k in ks:
                     k[name] += v
+                row[name] = row.get(name, 0) + v
 
             add("tables", 1)
             ws = t["words"]
@@ -173,7 +179,11 @@ def evaluate_table_structure(
             for rr, cc, g in ws:
                 gt_cell_text[(rr, cc)].append(g)
             try:
-                s = recognize_table(gray, t["box"], boxes, [g.text for _, _, g in ws])
+                fn: Any = structure_fn or recognize_table
+                if getattr(fn, "wants_record", False):  # oracle/diagnostic functions may need the GT record
+                    s = fn(gray, t["box"], boxes, [g.text for _, _, g in ws], record=r, table_id=tid, matrix=matrix)
+                else:
+                    s = fn(gray, t["box"], boxes, [g.text for _, _, g in ws])
             except Exception as exc:  # noqa: BLE001 - count as failure; its words and cells count as wrong
                 add("failed", 1)
                 add("words", len(ws))

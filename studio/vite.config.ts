@@ -39,5 +39,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // Component tests simulate typing and several renders; on a loaded CI runner they exceed vitest's 5 s
+    // default (reproduced by running two suites in parallel). Budgets, not logic: keep them generous.
+    testTimeout: 30_000,
   },
 });

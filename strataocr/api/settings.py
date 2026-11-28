@@ -49,6 +49,16 @@ class Settings:
     maintenance_interval_s: float = 3600.0  # periodic retention purge + cache cap enforcement
     datasets_root: Path | None = None
     shutdown_grace_s: float = 10.0
+    # Browser sessions (T-025, ADR-0021). Secure cookies by default; set COOKIE_SECURE=0 only for plain-HTTP
+    # development on a non-localhost name (browsers already accept Secure cookies on http://localhost).
+    session_idle_minutes: int = 30
+    session_max_hours: int = 12
+    cookie_secure: bool = True
+    login_max_failures: int = 5
+    login_lockout_minutes: int = 15
+    # Extra origins (scheme://host[:port]) allowed to send cookie-authenticated state-changing requests, e.g. a
+    # TLS reverse proxy name. The API's own Host is always allowed; CORS origins are allowed too.
+    trusted_origins: tuple[str, ...] = ()
     # Worker processes (ADR-0011): cooperative-cancel grace before SIGKILL, and the per-job RLIMIT_CPU
     # budget in CPU seconds (None = auto: timeout x CPU count + 30 s; 0 = disabled; POSIX only).
     cancel_grace_s: float = 2.0
@@ -66,6 +76,7 @@ class Settings:
         if self.datasets_root is not None:
             self.datasets_root = Path(self.datasets_root)
         self.cors_origins = tuple(self.cors_origins)
+        self.trusted_origins = tuple(self.trusted_origins)
         if self.max_queue < 1:
             raise ValueError("max_queue must be >= 1")
         if self.workers < 1:
@@ -80,6 +91,12 @@ class Settings:
             raise ValueError("cancel_grace_s must be >= 0")
         if self.rate_limit_per_minute < 1:
             raise ValueError("rate_limit_per_minute must be >= 1")
+        if self.session_idle_minutes < 1 or self.session_max_hours < 1:
+            raise ValueError("session_idle_minutes and session_max_hours must be >= 1")
+        if self.session_idle_minutes > self.session_max_hours * 60:
+            raise ValueError("session_idle_minutes must not exceed session_max_hours")
+        if self.login_max_failures < 1 or self.login_lockout_minutes < 1:
+            raise ValueError("login_max_failures and login_lockout_minutes must be >= 1")
         if "*" in self.cors_origins:
             raise ValueError("wildcard CORS origin is not allowed; list explicit origins")
 
@@ -119,8 +136,8 @@ class Settings:
         cors = tuple(o.strip() for o in (_env("CORS_ORIGINS", "") or "").split(",") if o.strip())
         ds = _env("DATASETS_ROOT", "datasets")
         return cls(
-            data_dir=Path(data_dir or _env("DATA_DIR", "var")),
-            artifacts=Path(artifacts or _env("ARTIFACTS", "artifacts")),
+            data_dir=Path(data_dir or _env("DATA_DIR", "var") or "var"),
+            artifacts=Path(artifacts or _env("ARTIFACTS", "artifacts") or "artifacts"),
             device=_env("DEVICE", "auto") or "auto",
             limits=limits,
             preview_max_bytes=_env_int("PREVIEW_MAX_BYTES", 10 * 1024 * 1024),
@@ -137,4 +154,10 @@ class Settings:
             page_cache_max_bytes=_env_int("PAGE_CACHE_MAX_BYTES", 2_000_000_000),
             maintenance_interval_s=_env_float("MAINTENANCE_INTERVAL_S", 3600.0),
             datasets_root=Path(ds) if ds else None,
+            session_idle_minutes=_env_int("SESSION_IDLE_MINUTES", 30),
+            session_max_hours=_env_int("SESSION_MAX_HOURS", 12),
+            cookie_secure=(_env("COOKIE_SECURE", "1") or "1").strip().lower() not in ("0", "false", "no", "off"),
+            login_max_failures=_env_int("LOGIN_MAX_FAILURES", 5),
+            login_lockout_minutes=_env_int("LOGIN_LOCKOUT_MINUTES", 15),
+            trusted_origins=tuple(o.strip() for o in (_env("TRUSTED_ORIGINS", "") or "").split(",") if o.strip()),
         )

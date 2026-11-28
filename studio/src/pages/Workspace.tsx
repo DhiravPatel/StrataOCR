@@ -167,11 +167,10 @@ export function Workspace() {
   }
 
   const isPdf = (doc?.mime ?? file?.type) === "application/pdf";
-  const noImageReason = isPdf
-    ? "PDF pages are not shown: the API does not provide page rendering, and Studio does not rasterize PDFs in the browser."
-    : !file
-      ? "The original image is not shown: the API has no endpoint to download an uploaded document, and this file was not selected in this browser tab."
-      : undefined;
+  // Shown only when the server-rendered page image (GET /documents/{id}/pages/{n}/image) could not be loaded.
+  const noImageReason = isPdf || !file
+    ? "The page image could not be loaded from the server (it may still be rendering, the document may have been deleted, or rendering failed). Polygons are drawn on a blank page of the same size."
+    : undefined;
   const nonStableModels = result ? Object.values(result.models).filter((m) => m.status !== "stable" || m.smoke_test) : [];
 
   return (

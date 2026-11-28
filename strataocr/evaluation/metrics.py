@@ -39,6 +39,22 @@ def _norm(text: str, mode: str) -> str:
     return text
 
 
+def pair_counts(ref: str, hyp: str) -> dict[str, int]:
+    """Edit counts of one (already mode-normalized) pair: the single source for totals and per-sample rows."""
+    rg, hg = graphemes(ref), graphemes(hyp)
+    rw, hw = ref.split(), hyp.split()
+    return {"char_err": levenshtein(ref, hyp), "chars": len(ref), "graph_err": levenshtein(rg, hg),
+            "graphs": len(rg), "word_err": levenshtein(rw, hw), "words": len(rw), "exact": int(ref == hyp)}
+
+
+def sample_row(sample_id: str, ref: str, hyp: str, language: str | None) -> dict:
+    """Per-sample counts (strict mode, plus normalized-mode characters). Counts only: no text."""
+    c = pair_counts(_norm(ref, "strict"), _norm(hyp, "strict"))
+    nr, nh = _norm(ref, "normalized"), _norm(hyp, "normalized")
+    return {"id": sample_id, "language": language, **c, "n": 1, "n_char_err": levenshtein(nr, nh),
+            "n_chars": len(nr)}
+
+
 @dataclass
 class _Acc:
     char_err: int = 0
@@ -51,15 +67,14 @@ class _Acc:
     n: int = 0
 
     def add(self, ref: str, hyp: str) -> None:
-        self.char_err += levenshtein(ref, hyp)
-        self.char_ref += len(ref)
-        rg, hg = graphemes(ref), graphemes(hyp)
-        self.graph_err += levenshtein(rg, hg)
-        self.graph_ref += len(rg)
-        rw, hw = ref.split(), hyp.split()
-        self.word_err += levenshtein(rw, hw)
-        self.word_ref += len(rw)
-        self.exact += int(ref == hyp)
+        c = pair_counts(ref, hyp)
+        self.char_err += c["char_err"]
+        self.char_ref += c["chars"]
+        self.graph_err += c["graph_err"]
+        self.graph_ref += c["graphs"]
+        self.word_err += c["word_err"]
+        self.word_ref += c["words"]
+        self.exact += c["exact"]
         self.n += 1
 
     def result(self) -> dict:

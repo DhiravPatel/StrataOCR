@@ -51,6 +51,12 @@ const STATUS_STYLES: Record<string, string> = {
   failed: "bg-red-100 text-red-900 ring-red-700/30",
   unavailable: "bg-red-100 text-red-900 ring-red-700/30",
   revoked: "bg-red-100 text-red-900 ring-red-700/30",
+  deleted: "bg-slate-200 text-slate-800 ring-slate-600/30",
+  draft: "bg-slate-100 text-slate-800 ring-slate-600/30",
+  submitted: "bg-blue-100 text-blue-900 ring-blue-700/30",
+  approved: "bg-green-100 text-green-900 ring-green-700/30",
+  rejected: "bg-red-100 text-red-900 ring-red-700/30",
+  current: "bg-blue-100 text-blue-900 ring-blue-700/30",
 };
 
 /** Status pill: always text + color (never color alone). */

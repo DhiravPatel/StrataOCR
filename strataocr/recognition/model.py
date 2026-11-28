@@ -35,9 +35,16 @@ class RecognizerConfig:
     sequence_layers: int = 2
     sequence_model: str = "bilstm"  # "bilstm" | "none"
     dropout: float = 0.1
+    # v0.2 option (T-042): stride-(2,1) stem halves the height before the most expensive full-resolution stage.
+    # Horizontal stride (CTC time steps) is unchanged. Default False = the v0.1 architecture exactly.
+    stem_downsample: bool = False
+
+    @property
+    def architecture_version(self) -> str:
+        return "0.2.0" if self.stem_downsample else ARCHITECTURE_VERSION
 
     def to_dict(self) -> dict:
-        return {"architecture": ARCHITECTURE_NAME, "architecture_version": ARCHITECTURE_VERSION, **asdict(self)}
+        return {"architecture": ARCHITECTURE_NAME, "architecture_version": self.architecture_version, **asdict(self)}
 
     @classmethod
     def from_dict(cls, d: dict) -> RecognizerConfig:
@@ -78,8 +85,11 @@ class StrataRecNet(nn.Module):
             raise ValueError("channels must list 4 stage widths")
         self.cfg = cfg
         c1, c2, c3, c4 = cfg.channels
-        self.stem = nn.Sequential(nn.Conv2d(1, c1, 3, padding=1, bias=False), nn.BatchNorm2d(c1), nn.ReLU(inplace=True))
-        self.stages = nn.Sequential(
+        stem_stride = (2, 1) if cfg.stem_downsample else 1
+        self.stem = nn.Sequential(
+            nn.Conv2d(1, c1, 3, stride=stem_stride, padding=1, bias=False), nn.BatchNorm2d(c1), nn.ReLU(inplace=True)
+        )
+        layers: list[nn.Module] = [
             ResidualBlock(c1, c1),
             nn.MaxPool2d(2, 2),
             ResidualBlock(c1, c2),
@@ -87,8 +97,10 @@ class StrataRecNet(nn.Module):
             ResidualBlock(c2, c3),
             nn.MaxPool2d((2, 1), (2, 1)),
             ResidualBlock(c3, c4),
-            nn.MaxPool2d((2, 1), (2, 1)),
-        )
+        ]
+        if not cfg.stem_downsample:  # v0.1: the last vertical halving happens here instead of in the stem
+            layers.append(nn.MaxPool2d((2, 1), (2, 1)))
+        self.stages = nn.Sequential(*layers)
         self.proj = nn.Sequential(nn.Linear(c4, cfg.hidden_size), nn.ReLU(inplace=True), nn.Dropout(cfg.dropout))
         if cfg.sequence_model == "bilstm":
             self.seq: nn.LSTM | None = nn.LSTM(

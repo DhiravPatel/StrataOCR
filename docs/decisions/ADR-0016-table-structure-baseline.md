@@ -2,7 +2,7 @@
 
 ## Status
 Accepted (baseline, v0.2 as of T-038). Implemented in `strataocr/tables/structure.py`
-(`STRUCTURE_VERSION = table-structure-v0.2`) and evaluated by `strataocr/tables/evaluate.py`.
+(`STRUCTURE_VERSION = table-structure-v0.2`) and evaluated by `strataocr/tables/evaluate.py`. Extended by ADR-0020 (learned model + hybrid reader; this reader remains the ruled-grid path and the fallback).
 
 ## Context
 Prompt §15 requires row, column and cell detection, merged cells, text-to-cell association, and JSON/HTML/CSV

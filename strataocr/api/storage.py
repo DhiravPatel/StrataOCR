@@ -93,6 +93,89 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX audit_ws ON audit_events(workspace_id, id);
     """,
+    # 2: users, browser sessions (cookie auth with CSRF tokens), user actors in the audit log (T-025, ADR-0021)
+    """
+    CREATE TABLE users (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      username TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      password_changed_at TEXT NOT NULL,
+      disabled_at TEXT,
+      last_login_at TEXT,
+      failed_logins INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT
+    );
+    CREATE INDEX users_ws ON users(workspace_id, username);
+    CREATE TABLE sessions (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      csrf_token TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE INDEX sessions_user ON sessions(user_id);
+    ALTER TABLE audit_events ADD COLUMN user_id TEXT;
+    CREATE INDEX audit_ws_action ON audit_events(workspace_id, action, id)
+    """,
+    # 3: human annotations with append-only revisions, review workflow and explicit exports (T-035, ADR-0022)
+    """
+    CREATE TABLE annotations (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      document_id TEXT NOT NULL REFERENCES documents(id),
+      page_index INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      current_revision INTEGER NOT NULL,
+      source_job_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      reviewed_by TEXT,
+      reviewed_at TEXT,
+      review_comment TEXT,
+      deleted_at TEXT
+    );
+    CREATE UNIQUE INDEX annotations_page ON annotations(workspace_id, document_id, page_index) WHERE deleted_at IS NULL;
+    CREATE INDEX annotations_ws ON annotations(workspace_id, status, updated_at);
+    CREATE TABLE annotation_revisions (
+      annotation_id TEXT NOT NULL REFERENCES annotations(id),
+      revision INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      author_id TEXT NOT NULL,
+      author_kind TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      comment TEXT,
+      changes TEXT NOT NULL,
+      PRIMARY KEY (annotation_id, revision)
+    );
+    CREATE TABLE annotation_exports (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      status TEXT NOT NULL,
+      dataset_id TEXT NOT NULL,
+      dataset_version TEXT NOT NULL,
+      split TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      finished_at TEXT,
+      error TEXT,
+      pages INTEGER,
+      archive_sha256 TEXT,
+      archive_bytes INTEGER,
+      documents TEXT NOT NULL,
+      annotation_ids TEXT NOT NULL,
+      validation TEXT
+    );
+    CREATE INDEX annotation_exports_ws ON annotation_exports(workspace_id, created_at)
+    """,
 ]
 
 
@@ -264,23 +347,424 @@ class Store:
 
     # ------------------------------------------------------------------ audit
     def audit(self, workspace_id: str | None, key_id: str | None, action: str, target: str | None,
-              request_id: str | None, detail: dict | None = None) -> None:
+              request_id: str | None, detail: dict | None = None, *, user_id: str | None = None) -> None:
         with self._tx() as c:
-            c.execute("INSERT INTO audit_events(ts,workspace_id,key_id,action,target,request_id,detail) "
-                      "VALUES(?,?,?,?,?,?,?)", (now_iso(), workspace_id, key_id, action, target, request_id,
-                                                json.dumps(detail or {}, sort_keys=True)))
+            self._audit_tx(c, workspace_id, key_id, action, target, request_id, detail, user_id)
 
-    def list_audit(self, workspace_id: str, limit: int, offset: int) -> list[dict]:
+    @staticmethod
+    def _audit_tx(c: sqlite3.Connection, workspace_id, key_id, action, target, request_id, detail, user_id) -> None:
+        c.execute("INSERT INTO audit_events(ts,workspace_id,key_id,user_id,action,target,request_id,detail) "
+                  "VALUES(?,?,?,?,?,?,?,?)", (now_iso(), workspace_id, key_id, user_id, action, target, request_id,
+                                              json.dumps(detail or {}, sort_keys=True)))
+
+    def list_audit(self, workspace_id: str, limit: int, offset: int, *, action: str | None = None,
+                   actor: str | None = None, since: str | None = None, until: str | None = None,
+                   ) -> tuple[list[dict], int]:
+        """Workspace audit events, newest first. ``action`` matches exactly or as a ``prefix.`` (e.g. ``user``);
+        ``actor`` is a key id or user id; ``since``/``until`` are ISO-8601 bounds (inclusive/exclusive)."""
+        where, args = ["a.workspace_id=?"], [workspace_id]
+        if action:
+            where.append("(a.action=? OR a.action LIKE ? ESCAPE '\\')")
+            args += [action, action.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + ".%"]
+        if actor:
+            where.append("(a.key_id=? OR a.user_id=?)")
+            args += [actor, actor]
+        for bound, op in ((since, ">="), (until, "<")):
+            if bound:
+                try:
+                    ts = datetime.fromisoformat(bound)
+                except ValueError as exc:
+                    raise ValidationFailed("since/until must be ISO-8601 timestamps") from exc
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=UTC)
+                where.append(f"a.ts {op} ?")
+                args.append(ts.astimezone(UTC).isoformat(timespec="milliseconds"))
+        cond = " AND ".join(where)
+        # Only fixed SQL fragments are concatenated; every value is a bound parameter.
+        q = ("SELECT a.id,a.ts,a.key_id,a.user_id,u.username AS username,k.name AS key_name,a.action,a.target,"  # noqa: S608
+             "a.request_id,a.detail FROM audit_events a LEFT JOIN users u ON u.id=a.user_id "
+             "LEFT JOIN api_keys k ON k.id=a.key_id WHERE " + cond + " ORDER BY a.id DESC LIMIT ? OFFSET ?")
         with self._ro() as c:
-            rows = c.execute("SELECT id,ts,key_id,action,target,request_id,detail FROM audit_events "
-                             "WHERE workspace_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-                             (workspace_id, limit, offset)).fetchall()
+            rows = c.execute(q, (*args, limit, offset)).fetchall()
+            total = c.execute("SELECT COUNT(*) FROM audit_events a WHERE " + cond, args).fetchone()[0]  # noqa: S608
         out = []
         for r in rows:
             d = dict(r)
             d["detail"] = json.loads(d["detail"] or "{}")
             out.append(d)
+        return out, total
+
+    # ------------------------------------------------------------------ users (T-025)
+    _USER_COLS = ("id,workspace_id,username,display_name,role,created_at,password_changed_at,disabled_at,"
+                  "last_login_at,failed_logins,locked_until")
+
+    def create_user(self, workspace_id: str, username: str, display_name: str, role: str,
+                    password_hash: str) -> dict:
+        if role not in ROLES:
+            raise ValidationFailed(f"role must be one of {', '.join(ROLES)}")
+        display_name = (display_name or username).strip()
+        if not display_name or len(display_name) > 100 or not display_name.isprintable():
+            raise ValidationFailed("display name must be 1-100 printable characters")
+        uid, ts = uuid.uuid4().hex, now_iso()
+        with self._tx() as c:
+            if c.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone() is None:
+                raise NotFound("workspace not found")
+            if c.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone() is not None:
+                from strataocr.api.security import Conflict
+
+                raise Conflict("username is already taken")
+            c.execute("INSERT INTO users(id,workspace_id,username,display_name,role,password_hash,created_at,"
+                      "password_changed_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (uid, workspace_id, username, display_name, role, password_hash, ts, ts))
+        return self.get_user(workspace_id, uid)
+
+    def get_user(self, workspace_id: str, user_id: str) -> dict:
+        with self._ro() as c:
+            row = c.execute(f"SELECT {self._USER_COLS} FROM users WHERE id=? AND workspace_id=?",  # noqa: S608
+                            (user_id, workspace_id)).fetchone()
+        if row is None:
+            raise NotFound("user not found")
+        return dict(row)
+
+    def list_users(self, workspace_id: str | None = None) -> list[dict]:
+        q = f"SELECT u.{self._USER_COLS.replace(',', ',u.')},w.name AS workspace FROM users u " \
+            "JOIN workspaces w ON w.id=u.workspace_id"  # noqa: S608
+        args: tuple = ()
+        if workspace_id is not None:
+            q += " WHERE u.workspace_id=?"
+            args = (workspace_id,)
+        with self._ro() as c:
+            return [dict(r) for r in c.execute(q + " ORDER BY u.username", args)]
+
+    def user_for_login(self, username: str) -> dict | None:
+        """Row including the password hash (internal use by the login flow only)."""
+        with self._ro() as c:
+            row = c.execute(f"SELECT {self._USER_COLS},password_hash FROM users WHERE username=?",  # noqa: S608
+                            (username,)).fetchone()
+        return dict(row) if row else None
+
+    def password_hash(self, workspace_id: str, user_id: str) -> str:
+        with self._ro() as c:
+            row = c.execute("SELECT password_hash FROM users WHERE id=? AND workspace_id=?",
+                            (user_id, workspace_id)).fetchone()
+        if row is None:
+            raise NotFound("user not found")
+        return str(row[0])
+
+    def record_login_failure(self, user_id: str, max_failures: int, lockout: timedelta) -> bool:
+        """Count a failed password; lock the account for ``lockout`` after ``max_failures``. True if now locked."""
+        with self._tx() as c:
+            row = c.execute("SELECT failed_logins FROM users WHERE id=?", (user_id,)).fetchone()
+            if row is None:
+                return False
+            n = row[0] + 1
+            locked = n >= max_failures
+            c.execute("UPDATE users SET failed_logins=?, locked_until=? WHERE id=?",
+                      (0 if locked else n,
+                       (datetime.now(UTC) + lockout).isoformat(timespec="milliseconds") if locked else None, user_id))
+        return locked
+
+    def record_login_success(self, user_id: str) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE users SET failed_logins=0, locked_until=NULL, last_login_at=? WHERE id=?",
+                      (now_iso(), user_id))
+
+    def _active_admins(self, c: sqlite3.Connection, workspace_id: str) -> int:
+        users = c.execute("SELECT COUNT(*) FROM users WHERE workspace_id=? AND role='admin' AND disabled_at IS NULL",
+                          (workspace_id,)).fetchone()[0]
+        keys = c.execute("SELECT COUNT(*) FROM api_keys WHERE workspace_id=? AND role='admin' AND revoked_at IS NULL",
+                         (workspace_id,)).fetchone()[0]
+        return int(users) + int(keys)
+
+    def update_user(self, workspace_id: str, user_id: str, *, role: str | None = None,
+                    disabled: bool | None = None, display_name: str | None = None) -> tuple[dict, dict]:
+        """Change role/disabled/display name. Refuses a change that removes the workspace's last active admin
+        (users and admin API keys both count).
+        Disabling or changing the role revokes the user's sessions. Returns ``(user, changes)``."""
+        if role is not None and role not in ROLES:
+            raise ValidationFailed(f"role must be one of {', '.join(ROLES)}")
+        if display_name is not None:
+            display_name = display_name.strip()
+            if not display_name or len(display_name) > 100 or not display_name.isprintable():
+                raise ValidationFailed("display name must be 1-100 printable characters")
+        changes: dict = {}
+        with self._tx() as c:
+            admins_before = self._active_admins(c, workspace_id)
+            row = c.execute("SELECT role,disabled_at,display_name FROM users WHERE id=? AND workspace_id=?",
+                            (user_id, workspace_id)).fetchone()
+            if row is None:
+                raise NotFound("user not found")
+            if role is not None and role != row["role"]:
+                changes["role"] = {"from": row["role"], "to": role}
+                c.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
+            if disabled is not None and disabled != (row["disabled_at"] is not None):
+                changes["disabled"] = disabled
+                c.execute("UPDATE users SET disabled_at=? WHERE id=?", (now_iso() if disabled else None, user_id))
+            if display_name is not None and display_name != row["display_name"]:
+                changes["display_name"] = True
+                c.execute("UPDATE users SET display_name=? WHERE id=?", (display_name, user_id))
+            if admins_before > 0 and self._active_admins(c, workspace_id) == 0:
+                from strataocr.api.security import Conflict
+
+                raise Conflict("this change would leave the workspace without an active admin")
+            if "role" in changes or changes.get("disabled"):
+                c.execute("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+                          (now_iso(), user_id))
+        return self.get_user(workspace_id, user_id), changes
+
+    def set_password(self, workspace_id: str, user_id: str, password_hash: str) -> int:
+        """Replace the password, clear any lockout and revoke all sessions. Returns revoked session count."""
+        with self._tx() as c:
+            cur = c.execute("UPDATE users SET password_hash=?, password_changed_at=?, failed_logins=0, "
+                            "locked_until=NULL WHERE id=? AND workspace_id=?",
+                            (password_hash, now_iso(), user_id, workspace_id))
+            if cur.rowcount == 0:
+                raise NotFound("user not found")
+            return c.execute("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+                             (now_iso(), user_id)).rowcount
+
+    # ------------------------------------------------------------------ annotations (T-035)
+    def annotation_path(self, workspace_id: str, annotation_id: str, revision: int) -> Path:
+        if not (is_valid_id(workspace_id) and is_valid_id(annotation_id)) or revision < 1:
+            raise NotFound("annotation not found")
+        return safe_join(self.data_dir / "annotations", f"{workspace_id}/{annotation_id}/{int(revision)}.json")
+
+    def export_path(self, workspace_id: str, export_id: str) -> Path:
+        if not (is_valid_id(workspace_id) and is_valid_id(export_id)):
+            raise NotFound("export not found")
+        return safe_join(self.data_dir / "exports", f"{workspace_id}/{export_id}.tar.gz")
+
+    _ANN_COLS = ("a.id,a.workspace_id,a.document_id,a.page_index,a.status,a.current_revision,a.source_job_id,"
+                 "a.created_at,a.updated_at,a.reviewed_by,a.reviewed_at,a.review_comment")
+
+    def _write_revision(self, c: sqlite3.Connection, workspace_id: str, annotation_id: str, revision: int,
+                        content: bytes, author_id: str, author_kind: str, comment: str | None, changes: dict) -> None:
+        path = self.annotation_path(workspace_id, annotation_id, revision)
+        atomic_write_bytes(path, content)
+        c.execute("INSERT INTO annotation_revisions VALUES(?,?,?,?,?,?,?,?,?)",
+                  (annotation_id, revision, hashlib.sha256(content).hexdigest(), len(content), author_id,
+                   author_kind, now_iso(), comment, json.dumps(changes, sort_keys=True)))
+
+    def create_annotation(self, workspace_id: str, document_id: str, page_index: int, content: bytes,
+                          author_id: str, author_kind: str, source_job_id: str | None, changes: dict) -> dict:
+        self.get_document(workspace_id, document_id)
+        aid, ts = uuid.uuid4().hex, now_iso()
+        with self._tx() as c:
+            if c.execute("SELECT 1 FROM annotations WHERE workspace_id=? AND document_id=? AND page_index=? AND "
+                         "deleted_at IS NULL", (workspace_id, document_id, page_index)).fetchone():
+                from strataocr.api.security import Conflict
+
+                raise Conflict("this page already has an annotation; edit it instead")
+            c.execute("INSERT INTO annotations(id,workspace_id,document_id,page_index,status,current_revision,"
+                      "source_job_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                      (aid, workspace_id, document_id, page_index, "draft", 1, source_job_id, ts, ts))
+            self._write_revision(c, workspace_id, aid, 1, content, author_id, author_kind, "created", changes)
+        return self.get_annotation(workspace_id, aid)
+
+    def get_annotation(self, workspace_id: str, annotation_id: str) -> dict:
+        if not is_valid_id(annotation_id):
+            raise NotFound("annotation not found")
+        with self._ro() as c:
+            row = c.execute(f"SELECT {self._ANN_COLS},r.author_id,r.author_kind,r.sha256 FROM annotations a "  # noqa: S608
+                            "JOIN annotation_revisions r ON r.annotation_id=a.id AND r.revision=a.current_revision "
+                            "WHERE a.id=? AND a.workspace_id=? AND a.deleted_at IS NULL",
+                            (annotation_id, workspace_id)).fetchone()
+        if row is None:
+            raise NotFound("annotation not found")
+        return dict(row)
+
+    def list_annotations(self, workspace_id: str, limit: int, offset: int, status: str | None = None,
+                         document_id: str | None = None) -> tuple[list[dict], int]:
+        where, args = ["a.workspace_id=?", "a.deleted_at IS NULL"], [workspace_id]
+        if status:
+            where.append("a.status=?")
+            args.append(status)
+        if document_id:
+            where.append("a.document_id=?")
+            args.append(document_id)
+        cond = " AND ".join(where)
+        with self._ro() as c:
+            rows = c.execute(f"SELECT {self._ANN_COLS},d.original_filename AS filename,r.author_id,r.author_kind "  # noqa: S608
+                             "FROM annotations a JOIN documents d ON d.id=a.document_id "
+                             "JOIN annotation_revisions r ON r.annotation_id=a.id AND r.revision=a.current_revision "
+                             "WHERE " + cond + " ORDER BY a.updated_at DESC LIMIT ? OFFSET ?",
+                             (*args, limit, offset)).fetchall()
+            total = c.execute("SELECT COUNT(*) FROM annotations a WHERE " + cond, args).fetchone()[0]  # noqa: S608
+        return [dict(r) for r in rows], int(total)
+
+    def read_annotation(self, workspace_id: str, annotation_id: str, revision: int | None = None) -> bytes:
+        """Content of a revision, verified against the SHA-256 recorded at write time (tamper/corruption check)."""
+        ann = self.get_annotation(workspace_id, annotation_id)
+        rev = ann["current_revision"] if revision is None else revision
+        with self._ro() as c:
+            row = c.execute("SELECT sha256 FROM annotation_revisions WHERE annotation_id=? AND revision=?",
+                            (annotation_id, rev)).fetchone()
+        if row is None:
+            raise NotFound("revision not found")
+        data = self.annotation_path(workspace_id, annotation_id, rev).read_bytes()
+        if hashlib.sha256(data).hexdigest() != row["sha256"]:
+            from strataocr.core.errors import IntegrityError
+
+            raise IntegrityError("annotation content does not match its recorded checksum")
+        return data
+
+    def list_revisions(self, workspace_id: str, annotation_id: str) -> list[dict]:
+        self.get_annotation(workspace_id, annotation_id)
+        with self._ro() as c:
+            rows = c.execute("SELECT revision,sha256,bytes,author_id,author_kind,created_at,comment,changes "
+                             "FROM annotation_revisions WHERE annotation_id=? ORDER BY revision DESC",
+                             (annotation_id,)).fetchall()
+        return [dict(r) | {"changes": json.loads(r["changes"])} for r in rows]
+
+    def add_revision(self, workspace_id: str, annotation_id: str, base_revision: int, content: bytes,
+                     author_id: str, author_kind: str, comment: str | None, changes: dict) -> dict:
+        """Optimistic concurrency: ``base_revision`` must be the current revision (else 409). Any edit returns
+        the annotation to ``draft`` and clears a previous review."""
+        from strataocr.api.security import Conflict
+
+        with self._tx() as c:
+            row = c.execute("SELECT current_revision FROM annotations WHERE id=? AND workspace_id=? AND "
+                            "deleted_at IS NULL", (annotation_id, workspace_id)).fetchone()
+            if row is None:
+                raise NotFound("annotation not found")
+            if row[0] != base_revision:
+                raise Conflict(f"annotation changed since revision {base_revision} (now {row[0]}); reload and retry")
+            rev = row[0] + 1
+            self._write_revision(c, workspace_id, annotation_id, rev, content, author_id, author_kind, comment, changes)
+            c.execute("UPDATE annotations SET current_revision=?, status='draft', updated_at=?, reviewed_by=NULL, "
+                      "reviewed_at=NULL, review_comment=NULL WHERE id=?", (rev, now_iso(), annotation_id))
+        return self.get_annotation(workspace_id, annotation_id)
+
+    def set_annotation_status(self, workspace_id: str, annotation_id: str, *, expect: tuple[str, ...],
+                              status: str, revision: int, reviewer: str | None = None,
+                              comment: str | None = None) -> dict:
+        from strataocr.api.security import Conflict
+
+        with self._tx() as c:
+            row = c.execute("SELECT status,current_revision FROM annotations WHERE id=? AND workspace_id=? AND "
+                            "deleted_at IS NULL", (annotation_id, workspace_id)).fetchone()
+            if row is None:
+                raise NotFound("annotation not found")
+            if row["current_revision"] != revision:
+                raise Conflict(f"annotation is at revision {row['current_revision']}, not {revision}; reload")
+            if row["status"] not in expect:
+                raise Conflict(f"annotation is {row['status']}; expected {' or '.join(expect)}")
+            c.execute("UPDATE annotations SET status=?, updated_at=?, reviewed_by=?, reviewed_at=?, review_comment=? "
+                      "WHERE id=?", (status, now_iso(), reviewer, now_iso() if reviewer else None, comment,
+                                     annotation_id))
+        return self.get_annotation(workspace_id, annotation_id)
+
+    def delete_annotations_of_document(self, c: sqlite3.Connection, workspace_id: str, document_id: str) -> list[str]:
+        ids = [r[0] for r in c.execute("SELECT id FROM annotations WHERE workspace_id=? AND document_id=? AND "
+                                       "deleted_at IS NULL", (workspace_id, document_id))]
+        c.execute("UPDATE annotations SET deleted_at=? WHERE workspace_id=? AND document_id=? AND deleted_at IS NULL",
+                  (now_iso(), workspace_id, document_id))
+        return ids
+
+    # ------------------------------------------------------------------ annotation exports (T-035)
+    def create_export(self, workspace_id: str, dataset_id: str, version: str, split: str, created_by: str,
+                      annotation_ids: list[list], documents: list[str]) -> dict:
+        eid = uuid.uuid4().hex
+        with self._tx() as c:
+            c.execute("INSERT INTO annotation_exports(id,workspace_id,status,dataset_id,dataset_version,split,"
+                      "created_by,created_at,documents,annotation_ids) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (eid, workspace_id, "queued", dataset_id, version, split, created_by, now_iso(),
+                       json.dumps(sorted(documents)), json.dumps(annotation_ids)))
+        return self.get_export(workspace_id, eid)
+
+    def get_export(self, workspace_id: str, export_id: str) -> dict:
+        if not is_valid_id(export_id):
+            raise NotFound("export not found")
+        with self._ro() as c:
+            row = c.execute("SELECT * FROM annotation_exports WHERE id=? AND workspace_id=?",
+                            (export_id, workspace_id)).fetchone()
+        if row is None:
+            raise NotFound("export not found")
+        d = dict(row)
+        for k in ("documents", "annotation_ids", "validation"):
+            d[k] = json.loads(d[k]) if d.get(k) else None
+        return d
+
+    def list_exports(self, workspace_id: str) -> list[dict]:
+        with self._ro() as c:
+            ids = [r[0] for r in c.execute("SELECT id FROM annotation_exports WHERE workspace_id=? "
+                                           "ORDER BY created_at DESC LIMIT 200", (workspace_id,))]
+        return [self.get_export(workspace_id, i) for i in ids]
+
+    def finish_export(self, workspace_id: str, export_id: str, *, status: str, error: str | None = None,
+                      pages: int | None = None, sha256: str | None = None, size: int | None = None,
+                      validation: dict | None = None) -> bool:
+        """False if the export was deleted meanwhile (e.g. one of its documents was deleted): caller cleans up."""
+        with self._tx() as c:
+            return c.execute("UPDATE annotation_exports SET status=?, finished_at=?, error=?, pages=?, "
+                             "archive_sha256=?, archive_bytes=?, validation=? WHERE id=? AND workspace_id=? AND "
+                             "status='running'",
+                             (status, now_iso(), error, pages, sha256, size,
+                              json.dumps(validation) if validation else None, export_id, workspace_id)).rowcount == 1
+
+    def mark_export_running(self, workspace_id: str, export_id: str) -> bool:
+        with self._tx() as c:
+            return c.execute("UPDATE annotation_exports SET status='running' WHERE id=? AND workspace_id=? AND "
+                             "status='queued'", (export_id, workspace_id)).rowcount == 1
+
+    def delete_export(self, workspace_id: str, export_id: str) -> None:
+        self.get_export(workspace_id, export_id)
+        with self._tx() as c:
+            c.execute("UPDATE annotation_exports SET status='deleted', archive_sha256=NULL WHERE id=? AND "
+                      "workspace_id=?", (export_id, workspace_id))
+        self.export_path(workspace_id, export_id).unlink(missing_ok=True)
+
+    def interrupt_stale_exports(self) -> int:
+        with self._tx() as c:
+            return c.execute("UPDATE annotation_exports SET status='failed', error='server restarted', finished_at=? "
+                             "WHERE status IN ('queued','running')", (now_iso(),)).rowcount
+
+    # ------------------------------------------------------------------ sessions (T-025)
+    def create_session(self, user: dict, token_hash: str, csrf_token: str, max_age: timedelta) -> dict:
+        sid, now = uuid.uuid4().hex, datetime.now(UTC)
+        exp = (now + max_age).isoformat(timespec="milliseconds")
+        with self._tx() as c:
+            c.execute("INSERT INTO sessions(id,token_hash,csrf_token,user_id,workspace_id,created_at,last_seen_at,"
+                      "expires_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (sid, token_hash, csrf_token, user["id"], user["workspace_id"],
+                       now.isoformat(timespec="milliseconds"), now.isoformat(timespec="milliseconds"), exp))
+        return {"id": sid, "expires_at": exp}
+
+    def session_for_token(self, token_hash: str, idle: timedelta) -> dict | None:
+        """Active session + user for a cookie token, or None (unknown, revoked, expired, idle, user disabled)."""
+        with self._ro() as c:
+            row = c.execute(
+                "SELECT s.id AS session_id,s.csrf_token,s.last_seen_at,s.expires_at,s.revoked_at,s.created_at,"
+                "u.id AS user_id,u.workspace_id,u.username,u.display_name,u.role,u.disabled_at "
+                "FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?", (token_hash,)).fetchone()
+        if row is None or row["revoked_at"] is not None or row["disabled_at"] is not None:
+            return None
+        now = datetime.now(UTC)
+        if now >= datetime.fromisoformat(row["expires_at"]) or now - datetime.fromisoformat(row["last_seen_at"]) > idle:
+            return None
+        out = dict(row)
+        if now - datetime.fromisoformat(row["last_seen_at"]) > timedelta(seconds=60):  # throttled sliding idle
+            with self._tx() as c:
+                c.execute("UPDATE sessions SET last_seen_at=? WHERE id=?",
+                          (now.isoformat(timespec="milliseconds"), row["session_id"]))
         return out
+
+    def revoke_session(self, session_id: str) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL", (now_iso(), session_id))
+
+    def revoke_session_by_token(self, token_hash: str) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+                      (now_iso(), token_hash))
+
+    def purge_sessions(self, idle: timedelta) -> int:
+        """Delete revoked, expired and idle sessions (they can never authenticate again)."""
+        now = datetime.now(UTC)
+        with self._tx() as c:
+            return c.execute("DELETE FROM sessions WHERE revoked_at IS NOT NULL OR expires_at<=? OR last_seen_at<?",
+                             (now.isoformat(timespec="milliseconds"),
+                              (now - idle).isoformat(timespec="milliseconds"))).rowcount
 
     # ------------------------------------------------------------------ paths (generated ids only)
     def upload_path(self, workspace_id: str, document_id: str) -> Path:
@@ -387,6 +871,17 @@ class Store:
                       (ts, document_id, workspace_id))
             c.execute("UPDATE jobs SET result_path=NULL WHERE document_id=? AND workspace_id=?",
                       (document_id, workspace_id))
+            ann_ids = self.delete_annotations_of_document(c, workspace_id, document_id)
+            exports = [r[0] for r in c.execute("SELECT e.id FROM annotation_exports e, json_each(e.documents) j "
+                                               "WHERE e.workspace_id=? AND j.value=? AND e.status!='deleted'",
+                                               (workspace_id, document_id))]
+            if exports:  # an export that contains this document must not outlive it
+                c.execute(f"UPDATE annotation_exports SET status='deleted', archive_sha256=NULL "  # noqa: S608
+                          f"WHERE id IN ({','.join('?' * len(exports))})", exports)
+        for aid in ann_ids:
+            shutil.rmtree(safe_join(self.data_dir / "annotations", f"{workspace_id}/{aid}"), ignore_errors=True)
+        for eid in exports:
+            self.export_path(workspace_id, eid).unlink(missing_ok=True)
         self.upload_path(workspace_id, document_id).unlink(missing_ok=True)
         self.drop_page_cache(workspace_id, document_id)
         for j in jobs:

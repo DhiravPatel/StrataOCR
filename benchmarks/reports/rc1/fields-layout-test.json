@@ -1,0 +1,229 @@
+{
+  "created_at": "2026-11-26T09:36:06.733618+00:00",
+  "error_samples": [
+    {
+      "gt": [
+        "રાજ્ય",
+        "₹1,007,613"
+      ],
+      "page": "test-000000",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "છે",
+        "42%"
+      ],
+      "page": "test-000005",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "open",
+        "313.10"
+      ],
+      "page": "test-000007",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "শিক্ষা",
+        "ঞি বাংলা শহর"
+      ],
+      "page": "test-000008",
+      "pred_same_key": [
+        [
+          "শিক্ষা",
+          "ఖ বাংলা শহর"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "মোট",
+        "8863"
+      ],
+      "page": "test-000008",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "സർക്കാർ",
+        "ബാങ്ക് ഩടൃംജൈ ള"
+      ],
+      "page": "test-000017",
+      "pred_same_key": [
+        [
+          "സർക്കാർ",
+          "ബാങ്ക് ഩടൃംജെ ള"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "ഘചൄം",
+        ""
+      ],
+      "page": "test-000017",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ਘ੍ਯੈ",
+        "ਅਤੇ payment ਗਾਹਕ"
+      ],
+      "page": "test-000021",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "੨੦/੦੩/੨੦੦੬",
+        "₹483,547"
+      ],
+      "page": "test-000021",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "હવામાન",
+        "₹2,123,734"
+      ],
+      "page": "test-000024",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ਸਿਹਤ",
+        "ਣਿਢੁਝ੍ਧੂ ਬੋ ਕੁੱਲ"
+      ],
+      "page": "test-000025",
+      "pred_same_key": [
+        [
+          "ਸਿਹਤ",
+          "ਵਿਞੂਝ੍ਧੂ rਬे ਕੁਲ"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "ਖ਼ਬਰ",
+        "ਔਣੂਝ ਸੇਵਾ ਸਤਿ ਸਿੱਖਿਆ"
+      ],
+      "page": "test-000025",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "paid",
+        "ದ್ಚೌಱ್ಜೌ ಭೇಂನ್ಧಢ ಸರ್ಕಾರ"
+      ],
+      "page": "test-000028",
+      "pred_same_key": [
+        [
+          "paid",
+          "ದ್ಿಱ್ಿ ಚೇಂನ್ನಡ ಸರ್ಕಾರ"
+        ]
+      ]
+    },
+    {
+      "gt": [
+        "ರೈತ",
+        "96%"
+      ],
+      "page": "test-000028",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "water",
+        "+91 78636 75951"
+      ],
+      "page": "test-000029",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ಸುದ್ದಿ",
+        ""
+      ],
+      "page": "test-000030",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "ಱಾ",
+        ""
+      ],
+      "page": "test-000030",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "$2,673,838",
+        "857.65"
+      ],
+      "page": "test-000033",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "charges",
+        "3464"
+      ],
+      "page": "test-000033",
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "balance",
+        "17-nov-2018"
+      ],
+      "page": "test-000039",
+      "pred_same_key": []
+    }
+  ],
+  "f_score": 0.629559,
+  "gt_pairs": 275,
+  "key_recall": 0.698182,
+  "methodology": "exact (key, value) match after casefold; key strips trailing ':'; values joined by spaces",
+  "models": {
+    "classifier": {
+      "checkpoint_sha256": "dea09f430d91fac2b589bcada1dd3b9e93395d645f2056d59028e3dca7ca259a",
+      "family": "strataocr-doc-classifier",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+doccls-smoke-20261125-151101"
+    },
+    "detector": {
+      "checkpoint_sha256": "63533b4f1dba259592eff7f05fbcf4775daa08df9b4750c34e0e4f23099a419e",
+      "family": "strataocr-detection-seg",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc1-detector-20261126-063438"
+    },
+    "layout": {
+      "checkpoint_sha256": "8dd24a74bc9fdf9124e53388918d520a8b048c5d924499ac139fcb20cf4827e7",
+      "family": "strataocr-layout-seg",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc1-layout-20261126-074132"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "16e57ff066a0f4b92cb45133f72f536ee236d6301bf81d6f0f6b620b7b843423",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc1-recognizer-20261126-065322"
+    }
+  },
+  "pages": 28,
+  "precision": 0.666667,
+  "pred_pairs": 246,
+  "recall": 0.596364,
+  "split": "test",
+  "task": "key_value_extraction"
+}

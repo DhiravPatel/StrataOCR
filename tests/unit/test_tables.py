@@ -208,3 +208,48 @@ def test_unruled_flag_and_span_evaluation(merged_tables, tmp_path):
     rep = evaluate_table_structure(unruled, "test")
     assert set(rep["breakdown"]) & {"ruled", "with_spans"} == set()
     assert rep["breakdown"]["unruled"]["tables"] == rep["tables"]
+
+
+# --- T-038: learned reader (StrataTableNet) wiring -----------------------------------------------------------
+
+from strataocr.tables.learned import (  # noqa: E402
+    StrataTableNet,
+    TableNetConfig,
+    TableStructureModel,
+    crop_geometry,
+    gt_cell_boxes,
+    prepare_crop,
+    separator_targets,
+    structure_from_maps,
+)
+
+
+def _oracle(gray, box, word_boxes, word_texts, *, record, table_id, matrix):
+    """GT separator maps through the learned postprocessing: bounds what a perfect network could score."""
+    crop, med_h = crop_geometry(gray.shape[:2], box, word_boxes)
+    img, scale = prepare_crop(gray, crop, 512)
+    t = separator_targets(gt_cell_boxes(record, table_id, matrix), crop, scale, img.shape, 4.0)
+    return structure_from_maps(t, crop, scale, word_boxes, word_texts, med_h)
+
+
+_oracle.wants_record = True  # type: ignore[attr-defined]
+
+
+def test_learned_postprocessing_reproduces_generated_spans_from_oracle_maps(merged_tables):
+    rep = evaluate_table_structure(merged_tables, "test", structure_fn=_oracle)
+    assert rep["tables"] > 0 and rep["gt_span_cells"] > 0 and rep["recognition_failures"] == 0
+    assert rep["table_structure_exact_accuracy"] == 1.0 and rep["span_cell_recall"] == 1.0
+
+
+def test_hybrid_reader_routes_ruled_grids_to_rules_and_the_rest_to_the_model():
+    torch = pytest.importorskip("torch")
+    torch.manual_seed(0)
+    net = StrataTableNet(TableNetConfig(channels=[8, 16, 24, 32, 40], fpn_channels=16, input_long_side=256))
+    model = TableStructureModel(net, None, "cpu")
+    img, words, texts = _page()
+    ruled = model.recognize_hybrid(img, (30, 32, 310, 126), words, texts)
+    assert ruled.ruled and "hybrid_unruled_route" not in ruled.warnings
+    img, words, texts = _page(ruled=False)
+    learned = model.recognize_hybrid(img, (30, 32, 310, 126), words, texts)
+    assert {"learned_structure", "hybrid_unruled_route"} <= set(learned.warnings) and not learned.ruled
+    assert sum(len(c.word_indices) for c in learned.cells) <= len(words)

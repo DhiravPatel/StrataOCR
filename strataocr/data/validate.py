@@ -293,10 +293,10 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
         shared = sum(1 for s in text_split.values() if len(s) > 1)
         if shared:
             report.add("warning", "text_shared_across_splits", f"{shared} transcriptions occur in >1 split")
-    for key, values in meta_split.items():
+    for meta_key, values in meta_split.items():
         for value, splits in values.items():
             if len(splits) > 1:
-                report.add("error", f"leakage_{key}", f"{key}={value} occurs in splits {sorted(splits)}")
+                report.add("error", f"leakage_{meta_key}", f"{meta_key}={value} occurs in splits {sorted(splits)}")
 
     for declared in manifest.languages:
         if not any(declared in c for c in lang_counts.values()):

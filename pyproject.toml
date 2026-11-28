@@ -58,6 +58,7 @@ ignore = ["S101", "S311", "B008"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "B", "E741"]
 "strataocr/core/env.py" = ["S603", "S607"]  # fixed argv `git` calls, no shell, no user input
+"strataocr/release/*.py" = ["S603", "S607"]  # fixed argv: git + this project's own CLI, no shell, no user input
 
 [tool.mypy]
 python_version = "3.13"

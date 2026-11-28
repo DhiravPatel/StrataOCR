@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import type { ApiKeyInfo, CreatedApiKey, Role } from "../api/types";
+import { AccountSettings, UserManagement } from "./Users";
 import { useApi, useAuth } from "../lib/auth";
 import { useAsync } from "../lib/hooks";
 import { formatBytes, formatTime } from "../lib/format";
@@ -47,7 +48,7 @@ function KeyManagement() {
     try {
       await api.revokeKey(toRevoke.id);
       if (toRevoke.id === identity?.key_id) {
-        signOut();
+        void signOut();
         return;
       }
       setToRevoke(null);
@@ -176,14 +177,26 @@ function KeyManagement() {
 }
 
 export function Settings() {
-  const { identity, capabilities, signOut } = useAuth();
+  const { identity, capabilities, signOut, mode, session, can } = useAuth();
   const l = capabilities?.limits;
   return (
     <>
-      <PageHeader title="Settings" actions={<Button onClick={signOut}>Sign out</Button>} />
+      <PageHeader title="Settings" actions={<Button onClick={() => void signOut()}>Sign out</Button>} />
       <div className="grid gap-4 xl:grid-cols-2">
         <Card title="Current session">
-          {identity ? (
+          {identity && mode === "session" ? (
+            <KeyValue
+              items={[
+                ["User", session ? `${session.user.display_name} (${session.user.username})` : identity.name],
+                ["User id", <span className="font-mono text-xs">{identity.user_id ?? "—"}</span>],
+                ["Role", <strong>{identity.role}</strong>],
+                ["Permissions", identity.permissions.join(", ")],
+                ["Session expires", session ? formatTime(session.expires_at) : "—"],
+                ["Idle timeout", session ? `${Math.round(session.idle_timeout_s / 60)} min` : "—"],
+                ["Credentials", "HttpOnly session cookie (not readable by this page); CSRF token held in memory only"],
+              ]}
+            />
+          ) : identity ? (
             <KeyValue
               items={[
                 ["Key name", identity.name],
@@ -197,6 +210,7 @@ export function Settings() {
             <Loading />
           )}
         </Card>
+        {mode === "session" ? <AccountSettings /> : null}
         <Card title="Server limits (from /capabilities)">
           {l ? (
             <KeyValue
@@ -216,6 +230,7 @@ export function Settings() {
             <Loading />
           )}
         </Card>
+        {can("users:manage") ? <UserManagement /> : null}
         {identity?.role === "admin" ? (
           <KeyManagement />
         ) : (

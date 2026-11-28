@@ -36,6 +36,10 @@ the OpenAPI schema is at `GET /api/v1/openapi.json` (unauthenticated, contains n
 | `STRATAOCR_CORS_ORIGINS` | empty (no CORS) | comma-separated explicit origins; `*` is refused |
 | `STRATAOCR_RETENTION_DAYS` | 0 (keep) | documents older than N days are deleted at startup |
 | `STRATAOCR_DATASETS_ROOT` | `datasets` | root scanned by `GET /datasets` |
+| `STRATAOCR_SESSION_IDLE_MINUTES` / `STRATAOCR_SESSION_MAX_HOURS` | 30 / 12 | browser session idle and absolute lifetime |
+| `STRATAOCR_COOKIE_SECURE` | 1 | `Secure` session cookie; set 0 only for plain-HTTP development on a non-loopback name |
+| `STRATAOCR_LOGIN_MAX_FAILURES` / `STRATAOCR_LOGIN_LOCKOUT_MINUTES` | 5 / 15 | per-user lockout after consecutive wrong passwords |
+| `STRATAOCR_TRUSTED_ORIGINS` | empty | extra `scheme://host[:port]` origins allowed for cookie-authenticated writes (e.g. the TLS proxy name if it rewrites `Host`) |
 
 ## Authentication and roles
 
@@ -44,7 +48,39 @@ API keys look like `sk_strata_<43 url-safe chars>`. They are shown once at creat
 stored. Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`. Revoked keys get 401.
 Repeated failed authentication from one client address is rate limited too.
 
-Health endpoints are unauthenticated; every other endpoint needs a key. Each key belongs to one
+### Users and browser sessions (Studio)
+
+People sign in to Studio with a **username and password** (`POST /auth/login`). The server sets a session cookie
+`strataocr_session`, which is `HttpOnly`, `SameSite=Strict`, `Secure` and scoped to `Path=/api/v1`, and returns a
+**CSRF token** for the page:
+- Only the SHA-256 of the session token is stored.
+- Sessions end after 30 idle minutes or 12 hours, whichever comes first.
+- Sign-out, a password change, an admin password reset, a role change or disabling the user revokes the user's
+  sessions immediately.
+
+**CSRF:** every cookie-authenticated request other than GET/HEAD/OPTIONS must send `X-CSRF-Token: <token>`.
+Requests from another site are refused with 403 `csrf_failed`, based on `Sec-Fetch-Site` or an `Origin` that is
+not the API's own host, a CORS origin or a trusted origin. Login itself also refuses cross-site requests.
+Requests that carry an API key header are not cookie-authenticated, so they need no CSRF token. If both a key
+header and a cookie are present, the key wins.
+
+**Passwords** are stored as scrypt hashes (N=2^14, r=8, p=1, random salt):
+- The policy is length-based: 12–256 characters, NFKC-normalized, not the username, not trivially repetitive.
+- After `LOGIN_MAX_FAILURES` consecutive wrong passwords, the account is locked for `LOGIN_LOCKOUT_MINUTES`.
+- Unknown users, wrong passwords, disabled and locked accounts all get the same 401
+  `invalid username or password`, with the same hashing cost, so usernames cannot be enumerated.
+- Failed logins are also rate limited per client address.
+- Users are created by an admin (`POST /admin/users`, or `strataocr admin create-user`). Leave the password out and
+  the server generates a one-time password, returned once.
+- Passwords are never accepted on the CLI command line; use the prompt, `--password-stdin` or
+  `--generate-password`.
+
+**Guards:**
+- An admin cannot change their own role or disable themselves.
+- No change may remove a workspace's last active admin; admin users and admin API keys both count, otherwise
+  409 `conflict`.
+
+Health endpoints are unauthenticated; every other endpoint needs a key or a session. Each key belongs to one
 workspace and every data query is scoped to that workspace. Resources of another workspace return
 **404** (not 403), so their existence is not revealed.
 
@@ -53,7 +89,7 @@ workspace and every data query is scoped to that workspace. Resources of another
 | read capabilities, models, documents, jobs, results | yes | yes | yes | yes |
 | export results | | yes | yes | yes |
 | upload/delete documents, create/cancel jobs, preview | | | yes | yes |
-| API keys, audit log, model provenance, experiments, datasets, system | | | | yes |
+| API keys, users, audit log, model provenance, experiments, datasets, system | | | | yes |
 
 ## Envelope
 
@@ -81,7 +117,8 @@ Responses carry `X-Content-Type-Options: nosniff`, `Content-Security-Policy: def
 |---|---|---|
 | 400 | `input_rejected` | content is not a supported image/PDF (sniffed from bytes), empty file, malformed multipart |
 | 401 | `unauthorized` | missing, invalid or revoked key |
-| 403 | `forbidden` | role lacks permission |
+| 403 | `forbidden` | role lacks permission; wrong current password on `/auth/password`; changing your own role |
+| 403 | `csrf_failed` | cookie-authenticated write without a valid `X-CSRF-Token`, or from another site/origin |
 | 404 | `not_found` | unknown id, other workspace, deleted document, unknown route |
 | 405 | `method_not_allowed` | |
 | 409 | `conflict` | `Idempotency-Key` reused with a different body; cancelling a finished job |
@@ -111,6 +148,8 @@ down), `worker_crashed` (the worker child process died while processing the job)
 | GET | `/models` | any key | families with active version/status |
 | GET | `/models/{family}/versions` | any key | registered versions (no filesystem paths) |
 | GET | `/models/{family}/versions/{version}` | admin | provenance (absolute paths redacted) |
+| GET | `/models/{family}/versions/{version}/evaluations` | readonly+ | held-out evaluation report summaries of a version: dataset identity (incl. split annotations SHA-256), split, samples, headline metrics. Error samples are never returned |
+| GET | `/models/{family}/compare?a=&b=` | readonly+ | B against A on every split both were evaluated on with identical annotations: per-metric Δ with direction, an approximate 95% noise band, `better`/`worse`/`equal`/`within_noise`, the primary verdict (the RC rule), a breakdown, `comparable=false` with reasons when methodology or sample counts differ (ADR-0023). When both reports carry per-sample results (report_version 2), each metric has `test: paired_bootstrap` and `paired: {delta, ci95, p_value, resamples, seed, n}`, and that test decides `change`. `untested` means no uncertainty estimate exists. Warnings flag a significantly collapsed breakdown group |
 | POST | `/documents` | operator | multipart field `file`; type sniffed from content; 201 |
 | GET | `/documents` | any key | `limit` (1-200), `offset`, `status` (`uploaded` or a job status of the latest job) |
 | GET | `/documents/{id}` | any key | metadata |
@@ -129,7 +168,28 @@ down), `worker_crashed` (the worker child process died while processing the job)
 | POST | `/admin/keys` | admin | body `{"name", "role"}`; returns the raw key once; audited |
 | GET | `/admin/keys` | admin | keys of the caller's workspace (never hashes or raw keys) |
 | DELETE | `/admin/keys/{id}` | admin | revoke; audited |
-| GET | `/audit` | admin | caller's workspace audit events (never document text or filenames) |
+| GET | `/audit` | admin | the caller's workspace audit events, newest first, with `meta.pagination.total`. Filters: `action` (exact, or a prefix such as `auth`, `user`, `key`, `document`, `job`), `actor` (key or user id), `since` / `until` (ISO-8601). Each event names its actor (`key_id` + `key_name` or `user_id` + `username`). Never contains document text or filenames |
+| POST | `/auth/login` | – | body `{"username", "password"}`; sets the session cookie; returns `{user, csrf_token, expires_at, idle_timeout_s}` |
+| GET | `/auth/session` | session | the signed-in user and the page's CSRF token (after a reload) |
+| POST | `/auth/logout` | session | revokes the session and clears the cookie; audited |
+| POST | `/auth/password` | session | body `{"current_password", "new_password"}`; signs out all other sessions; returns a fresh session; audited |
+| GET | `/admin/users` | admin | users of the caller's workspace (never password hashes) |
+| POST | `/admin/users` | admin | body `{"username", "role", "display_name"?, "password"?}`; returns a one-time password if none was given; audited |
+| PATCH | `/admin/users/{id}` | admin | body any of `{"role", "disabled", "display_name"}`; role change or disable signs the user out; audited |
+| POST | `/admin/users/{id}/password` | admin | body `{"password"?}`; clears lockout, signs the user out, returns a one-time password if none was given; audited |
+| GET | `/annotations` | readonly+ | annotations of the workspace (`status`, `document_id` filters; paginated) |
+| POST | `/annotations` | reviewer, operator, admin | body `{"document_id", "page_index", "prefill": "result"\|"empty"}`; one per page (409 otherwise); `result_not_ready` if there is no succeeded OCR result to start from |
+| GET | `/annotations/{id}` | readonly+ | metadata and content (`?revision=n` for history) |
+| GET | `/annotations/{id}/revisions` | readonly+ | append-only history: author, time, comment, change counts (no text) |
+| PUT | `/annotations/{id}` | reviewer, operator, admin | body `{"base_revision", "content", "comment"?}`; 409 if `base_revision` is stale; 413 above 8 MB; returns the annotation to draft |
+| POST | `/annotations/{id}/revert` | reviewer, operator, admin | body `{"base_revision", "restore_revision"}`; restores as a new revision |
+| POST | `/annotations/{id}/submit` | reviewer, operator, admin | body `{"revision"}`; from draft or rejected |
+| POST | `/annotations/{id}/approve` | reviewer, admin | body `{"revision", "comment"?}`; 403 for the author of that revision (four-eyes) |
+| POST | `/annotations/{id}/reject` | reviewer, admin | body `{"revision", "comment"}` (comment required) |
+| POST | `/annotations/exports` | admin | body `{"dataset_id", "version", "split", "description"?}`; 202, built in the background from **approved** annotations (at most 2,000 pages) |
+| GET | `/annotations/exports[/{id}]` | admin | status, page count, archive SHA-256, validation (`structure_ok`, `license_blocked`) |
+| GET | `/annotations/exports/{id}/download` | admin | `tar.gz` dataset (`manifest.yaml`, `<split>.jsonl`, `images/`, `PROVENANCE.json`); audited |
+| DELETE | `/annotations/exports/{id}` | admin | deletes the archive; audited |
 
 Job `progress` is `{"stage": <status>, "fraction": 0.0 | null | 1.0}`. The pipeline does not report
 per-page progress yet, so `fraction` is `null` while running.
@@ -137,6 +197,14 @@ per-page progress yet, so `fraction` is `null` while running.
 Idempotency: the same `Idempotency-Key` in the same workspace returns the original job (even if it
 has finished); with a different `document_id` it returns 409 `conflict`. Keys are per workspace. A request
 rejected with `queue_full` does not consume its key.
+
+### Annotations and exported datasets (ADR-0022)
+Annotation content (`PageAnnotation` v1) is validated as untrusted input. Polygons are in original-page pixels, text
+is NFC, and table cells must tile their grid. An export is a dataset in `strata-pages-jsonl` format, but its
+manifest says `license: UNVERIFIED` and `consent_status: unknown`. **`strataocr dataset validate` therefore rejects it
+for training and evaluation until a person with authority over the documents records the license and consent
+evidence** (ADR-0007). Corrections never reach training by any other path. Deleting a document deletes its
+annotations and any export that contains it.
 
 ### Not exposed over HTTP (by design)
 

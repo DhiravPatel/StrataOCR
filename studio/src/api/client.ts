@@ -3,17 +3,35 @@
 // Security notes:
 // - The API key is supplied by a getter on every request and is only ever placed in the
 //   Authorization header. It is never logged, never put in a URL, and never stored here.
+// - Browser sessions (password sign-in) use an HttpOnly cookie the page cannot read. In that mode the
+//   CSRF token (kept in memory by lib/auth.tsx, never persisted) is sent as X-CSRF-Token on every
+//   state-changing request. API-key requests never carry it: the server ignores cookies when an
+//   Authorization header is present.
 // - Only relative paths under /api/v1 are requested (same origin; the dev/preview server or
 //   a reverse proxy forwards them to the API).
 
 import type {
+  AnnotationContent,
+  AnnotationExport,
+  AnnotationRevision,
+  AnnotationStatus,
+  AnnotationSummary,
+  AnnotationView,
+  ExportCreate,
   ApiKeyInfo,
+  AuditEvent,
+  AuditQuery,
+  CreatedUser,
+  PasswordResetResult,
+  SessionInfo,
+  UserInfo,
   Capabilities,
   CreatedApiKey,
   DatasetInfo,
   DocumentInfo,
   DocumentStatus,
   Envelope,
+  EvaluationSummary,
   ExperimentRun,
   ExportFormat,
   HealthLive,
@@ -29,6 +47,7 @@ import type {
   OCRResult,
   Role,
   SystemInfo,
+  VersionComparison,
 } from "./types";
 
 export const API_PREFIX = "/api/v1";
@@ -61,12 +80,14 @@ export interface RequestOptions {
   form?: FormData;
   headers?: Record<string, string>;
   signal?: AbortSignal;
-  /** Send without credentials (health endpoints). */
+  /** Send no Authorization / CSRF header (health endpoints, login, session probe). */
   anonymous?: boolean;
 }
 
 export interface ApiClientOptions {
   getKey: () => string | null;
+  /** CSRF token of the current browser session (null in API-key mode or when signed out). */
+  getCsrfToken?: () => string | null;
   fetchImpl?: typeof fetch;
   baseUrl?: string;
   /** Called on any 401 so the app can drop the stored key. */
@@ -90,6 +111,9 @@ function parseRetryAfter(h: string | null): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+export const CSRF_HEADER = "X-CSRF-Token";
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 export function newIdempotencyKey(): string {
   const c = globalThis.crypto;
   if (c && typeof c.randomUUID === "function") return `studio-${c.randomUUID()}`;
@@ -100,12 +124,14 @@ export function newIdempotencyKey(): string {
 
 export class ApiClient {
   private readonly getKey: () => string | null;
+  private readonly getCsrfToken: () => string | null;
   private readonly fetchImpl: typeof fetch;
   private readonly baseUrl: string;
   private readonly onUnauthorized?: () => void;
 
   constructor(opts: ApiClientOptions) {
     this.getKey = opts.getKey;
+    this.getCsrfToken = opts.getCsrfToken ?? (() => null);
     // Bind so that window.fetch is not called with a foreign `this`.
     const f = opts.fetchImpl ?? globalThis.fetch;
     this.fetchImpl = (...args: Parameters<typeof fetch>) => f(...args);
@@ -125,9 +151,14 @@ export class ApiClient {
 
   private async send(method: string, path: string, opts: RequestOptions = {}): Promise<Response> {
     const headers: Record<string, string> = { Accept: "application/json", ...(opts.headers ?? {}) };
-    if (!opts.anonymous) {
-      const key = this.getKey();
-      if (key) headers.Authorization = `Bearer ${key}`;
+    const m = method.toUpperCase();
+    const key = opts.anonymous ? null : this.getKey();
+    if (key) {
+      headers.Authorization = `Bearer ${key}`;
+    } else if (!opts.anonymous && !SAFE_METHODS.has(m)) {
+      // Cookie-session mode: the synchronizer token must accompany every unsafe request.
+      const csrf = this.getCsrfToken();
+      if (csrf) headers[CSRF_HEADER] = csrf;
     }
     let body: BodyInit | undefined;
     if (opts.form) {
@@ -138,11 +169,12 @@ export class ApiClient {
     }
     try {
       return await this.fetchImpl(this.url(path, opts.query), {
-        method,
+        method: m,
         headers,
         body,
         signal: opts.signal,
-        credentials: "omit",
+        // The session cookie is HttpOnly + SameSite=Strict + Path=/api/v1 and only ever sent same-origin.
+        credentials: "same-origin",
         cache: "no-store",
         referrerPolicy: "no-referrer",
       });
@@ -240,6 +272,27 @@ export class ApiClient {
     return this.get<SystemInfo>("/system", undefined, signal);
   }
 
+  // ------------------------------------------------------------ browser sessions
+  /** Password sign-in. Sets the HttpOnly session cookie; returns the page's CSRF token. */
+  async login(username: string, password: string): Promise<SessionInfo> {
+    return (await this.request<SessionInfo>("POST", "/auth/login", { json: { username, password }, anonymous: true })).data;
+  }
+  /** Current cookie session (after a page reload). 401 when there is none. */
+  session(signal?: AbortSignal) {
+    return this.request<SessionInfo>("GET", "/auth/session", { anonymous: true, signal }).then((r) => r.data);
+  }
+  async logout(): Promise<void> {
+    await this.request<{ signed_out: boolean }>("POST", "/auth/logout");
+  }
+  /** Change your own password. Other sessions are signed out; the returned CSRF token replaces the old one. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<SessionInfo> {
+    return (
+      await this.request<SessionInfo>("POST", "/auth/password", {
+        json: { current_password: currentPassword, new_password: newPassword },
+      })
+    ).data;
+  }
+
   // ------------------------------------------------------------ models
   models(signal?: AbortSignal) {
     return this.get<ModelFamily[]>("/models", undefined, signal);
@@ -253,6 +306,21 @@ export class ApiClient {
       undefined,
       signal,
     );
+  }
+  /** Held-out evaluation reports (summaries) of one version; `models:read`. */
+  modelEvaluations(family: string, version: string, signal?: AbortSignal) {
+    return this.get<EvaluationSummary[]>(
+      `/models/${encodeURIComponent(family)}/versions/${encodeURIComponent(version)}/evaluations`,
+      undefined,
+      signal,
+    );
+  }
+  /**
+   * Compare version `b` against `a` on every held-out split both were evaluated on (byte-identical annotations).
+   * 422 when a == b; 404 for an unknown version or when neither version has a report.
+   */
+  compareVersions(family: string, a: string, b: string, signal?: AbortSignal) {
+    return this.get<VersionComparison>(`/models/${encodeURIComponent(family)}/compare`, { a, b }, signal);
   }
 
   // ------------------------------------------------------------ documents
@@ -323,6 +391,74 @@ export class ApiClient {
     return this.get<OCRResult>(`/ocr/jobs/${encodeURIComponent(id)}/result`, undefined, signal);
   }
 
+  // ------------------------------------------------------------ annotations (T-035)
+  listAnnotations(
+    q: { limit?: number; offset?: number; status?: AnnotationStatus | ""; document_id?: string } = {},
+    signal?: AbortSignal,
+  ) {
+    return this.page<AnnotationSummary>("/annotations", q, signal);
+  }
+  /** Start annotating one page. 409 `conflict` if it already has one; 409 `result_not_ready` for prefill=result without a succeeded job. */
+  async createAnnotation(documentId: string, pageIndex: number, prefill: "result" | "empty" = "result"): Promise<AnnotationView> {
+    return (
+      await this.request<AnnotationView>("POST", "/annotations", { json: { document_id: documentId, page_index: pageIndex, prefill } })
+    ).data;
+  }
+  getAnnotation(id: string, revision?: number, signal?: AbortSignal) {
+    return this.get<AnnotationView>(`/annotations/${encodeURIComponent(id)}`, { revision }, signal);
+  }
+  annotationRevisions(id: string, signal?: AbortSignal) {
+    return this.get<AnnotationRevision[]>(`/annotations/${encodeURIComponent(id)}/revisions`, undefined, signal);
+  }
+  /** Save a new revision (optimistic concurrency: 409 when `baseRevision` is not the current revision). */
+  async saveAnnotation(id: string, baseRevision: number, content: AnnotationContent, comment?: string): Promise<AnnotationView> {
+    const json: Record<string, unknown> = { base_revision: baseRevision, content };
+    if (comment && comment.trim()) json.comment = comment.trim();
+    return (await this.request<AnnotationView>("PUT", `/annotations/${encodeURIComponent(id)}`, { json })).data;
+  }
+  async submitAnnotation(id: string, revision: number): Promise<AnnotationSummary> {
+    return (await this.request<AnnotationSummary>("POST", `/annotations/${encodeURIComponent(id)}/submit`, { json: { revision } })).data;
+  }
+  async approveAnnotation(id: string, revision: number, comment?: string): Promise<AnnotationSummary> {
+    const json: Record<string, unknown> = { revision };
+    if (comment && comment.trim()) json.comment = comment.trim();
+    return (await this.request<AnnotationSummary>("POST", `/annotations/${encodeURIComponent(id)}/approve`, { json })).data;
+  }
+  async rejectAnnotation(id: string, revision: number, comment: string): Promise<AnnotationSummary> {
+    return (
+      await this.request<AnnotationSummary>("POST", `/annotations/${encodeURIComponent(id)}/reject`, { json: { revision, comment } })
+    ).data;
+  }
+  /** Restore an earlier revision as a new revision. */
+  async revertAnnotation(id: string, baseRevision: number, restoreRevision: number): Promise<AnnotationView> {
+    return (
+      await this.request<AnnotationView>("POST", `/annotations/${encodeURIComponent(id)}/revert`, {
+        json: { base_revision: baseRevision, restore_revision: restoreRevision },
+      })
+    ).data;
+  }
+  listAnnotationExports(signal?: AbortSignal) {
+    return this.get<AnnotationExport[]>("/annotations/exports", undefined, signal);
+  }
+  async createAnnotationExport(body: ExportCreate): Promise<AnnotationExport> {
+    return (await this.request<AnnotationExport>("POST", "/annotations/exports", { json: body })).data;
+  }
+  getAnnotationExport(id: string, signal?: AbortSignal) {
+    return this.get<AnnotationExport>(`/annotations/exports/${encodeURIComponent(id)}`, undefined, signal);
+  }
+  async deleteAnnotationExport(id: string): Promise<AnnotationExport> {
+    return (await this.request<AnnotationExport>("DELETE", `/annotations/exports/${encodeURIComponent(id)}`)).data;
+  }
+  /** Dataset archive (application/gzip, not enveloped), fetched with the normal auth headers. */
+  async downloadAnnotationExport(id: string): Promise<{ blob: Blob; filename: string; sha256: string | null }> {
+    const res = await this.send("GET", `/annotations/exports/${encodeURIComponent(id)}/download`, { headers: { Accept: "application/gzip" } });
+    if (!res.ok) throw await this.toError(res);
+    const blob = await res.blob();
+    const m = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "");
+    const filename = (m?.[1] ?? `annotations-${id}.tar.gz`).replace(/[^A-Za-z0-9._-]/g, "_");
+    return { blob, filename, sha256: res.headers.get("x-content-sha256") };
+  }
+
   // ------------------------------------------------------------ admin
   experiments(signal?: AbortSignal) {
     return this.get<ExperimentRun[]>("/experiments", undefined, signal);
@@ -342,13 +478,31 @@ export class ApiClient {
   async revokeKey(id: string): Promise<ApiKeyInfo> {
     return (await this.request<ApiKeyInfo>("DELETE", `/admin/keys/${encodeURIComponent(id)}`)).data;
   }
+  listUsers(signal?: AbortSignal) {
+    return this.get<UserInfo[]>("/admin/users", undefined, signal);
+  }
+  /** Omit `password` to have the server generate a one-time password (returned once in the response). */
+  async createUser(body: { username: string; role: Role; display_name?: string; password?: string }): Promise<CreatedUser> {
+    return (await this.request<CreatedUser>("POST", "/admin/users", { json: body })).data;
+  }
+  async updateUser(id: string, body: { role?: Role; disabled?: boolean; display_name?: string }): Promise<UserInfo> {
+    return (await this.request<UserInfo>("PATCH", `/admin/users/${encodeURIComponent(id)}`, { json: body })).data;
+  }
+  async resetUserPassword(id: string, password?: string): Promise<PasswordResetResult> {
+    const json = password === undefined ? {} : { password };
+    return (await this.request<PasswordResetResult>("POST", `/admin/users/${encodeURIComponent(id)}/password`, { json })).data;
+  }
+  listAudit(q: AuditQuery = {}, signal?: AbortSignal) {
+    return this.page<AuditEvent>("/audit", { ...q }, signal);
+  }
 }
 
 /** Human-readable explanation for well-known error codes (docs/api/README.md). */
 export function describeError(e: unknown): string {
   if (e instanceof ApiError) {
     const hints: Record<string, string> = {
-      unauthorized: "The API key is missing, invalid or revoked.",
+      unauthorized: "Sign-in credentials are missing, invalid, revoked or expired.",
+      csrf_failed: "The request was refused as a possible cross-site request; reload the page and try again.",
       forbidden: "Your role is not allowed to do this.",
       not_found: "Not found (it may have been deleted or belong to another workspace).",
       rate_limited: "Rate limit reached; wait a moment and retry.",
@@ -358,7 +512,9 @@ export function describeError(e: unknown): string {
       limit_exceeded: "The file exceeds a server limit.",
       input_rejected: "The server rejected the input (unsupported or empty file).",
     };
-    const hint = hints[e.code];
+    // "forbidden" is also used for a wrong current password or acting on yourself: only add the role hint
+    // when the server message is about the role.
+    const hint = e.code === "forbidden" && !/^role '/.test(e.message) ? undefined : hints[e.code];
     return hint && hint !== e.message ? `${e.message} — ${hint}` : e.message;
   }
   if (e instanceof Error) return e.message;

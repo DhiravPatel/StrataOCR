@@ -49,6 +49,7 @@ REC_FAMILY = "strataocr-recognition-ctc"
 DET_FAMILY = "strataocr-detection-seg"
 LAYOUT_FAMILY = "strataocr-layout-seg"
 CLS_FAMILY = "strataocr-doc-classifier"
+TABLE_FAMILY = "strataocr-table-split"
 PIPELINE_VERSION = f"pipeline-v1/{DET_PRE}/{REC_PRE}"
 
 
@@ -69,6 +70,9 @@ class PipelineConfig:
     # validation (max 0-degree score of a rotated page 0.737). Skipping 180 as well failed 1/84 held-out trials.
     orientation_accept: float = 0.80
     rec_batch_size: int = 64
+    # Table structure reader when a learned table model is active: "rules" (ADR-0016 baseline), "learned", or
+    # "hybrid" (rules when a full ruling grid is found, else learned). Without an active model: always "rules".
+    table_reader: str = "hybrid"
     document_timeout_s: float = 300.0
     limits: InputLimits = InputLimits()
 
@@ -90,7 +94,7 @@ def crop_word(gray: np.ndarray, poly: np.ndarray, pad: float, pad_x: float | Non
     px = (pad if pad_x is None else pad_x) * h  # small horizontal pad: neighbouring words are ~0.3h away
     src = order_clockwise(cv2.boxPoints(((cx, cy), (w + 2 * px, h + 2 * p), ang))).astype(np.float32)
     ow, oh = max(4, int(round(w + 2 * px))), max(4, int(round(h + 2 * p)))
-    dst = np.float32([[0, 0], [ow, 0], [ow, oh], [0, oh]])
+    dst = np.array([[0, 0], [ow, 0], [ow, oh], [0, oh]], dtype=np.float32)
     m = cv2.getPerspectiveTransform(src, dst)
     return cv2.warpPerspective(gray, m, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
@@ -160,7 +164,13 @@ class OCRPipeline:
         layout_status: str = "unregistered",
         classifier=None,
         classifier_status: str = "unregistered",
+        table_model=None,
+        table_status: str = "unregistered",
     ):
+        if (config or PipelineConfig()).table_reader not in ("rules", "learned", "hybrid"):
+            raise ValueError("table_reader must be rules, learned or hybrid")
+        self.table_model = table_model
+        self.table_ref = _model_ref(table_model.provenance, table_status) if table_model is not None else None
         self.classifier = classifier
         self.cls_ref = _model_ref(classifier.provenance, classifier_status) if classifier is not None else None
         self.detector = detector
@@ -184,6 +194,7 @@ class OCRPipeline:
         recognizer_ref: str | None = None,
         detector_ref: str | None = None,
         layout_ref: str | None = None,
+        table_ref: str | None = None,
         config: PipelineConfig | None = None,
     ) -> OCRPipeline:
         from strataocr.registry.registry import ModelRegistry
@@ -197,13 +208,13 @@ class OCRPipeline:
                     return p, "unregistered"
                 e = reg.find_version(ref)
                 return Path(e["artifact_dir"]), e["status"]
-            e = reg.active(family)
-            if e is None:
+            act = reg.active(family)
+            if act is None:
                 raise ModelUnavailable(
                     f"no active {family} model. Train one and run `strataocr models activate <version>`; "
                     "StrataOCR does not fall back to any external OCR engine."
                 )
-            return Path(e["artifact_dir"]), e["status"]
+            return Path(act["artifact_dir"]), act["status"]
 
         rec_dir, rec_status = resolve(recognizer_ref, REC_FAMILY)
         det_dir, det_status = resolve(detector_ref, DET_FAMILY)
@@ -219,6 +230,12 @@ class OCRPipeline:
 
             cls_dir, cls_status = resolve(None, CLS_FAMILY)
             classifier = DocClassifier.from_artifact(cls_dir, device)
+        table_model, table_status = None, "unregistered"
+        if (config is None or config.table_reader != "rules") and (table_ref or reg.active(TABLE_FAMILY) is not None):
+            from strataocr.tables.learned import TableStructureModel
+
+            tab_dir, table_status = resolve(table_ref, TABLE_FAMILY)  # optional model: absent = rule-based reader
+            table_model = TableStructureModel.from_artifact(tab_dir, device)
         return cls(
             Detector.from_artifact(det_dir, device),
             Recognizer.from_artifact(rec_dir, device),
@@ -231,6 +248,8 @@ class OCRPipeline:
             layout_status=layout_status,
             classifier=classifier,
             classifier_status=cls_status,
+            table_model=table_model,
+            table_status=table_status,
         )
 
     # ------------------------------------------------------------------ public entry points
@@ -301,7 +320,8 @@ class OCRPipeline:
             except Exception as exc:  # noqa: BLE001 - isolate unexpected failures to this page
                 out_pages.append(self._failed_page(gray, i, "page_failed", type(exc).__name__))
         warnings = []
-        for ref in (r for r in (self.det_ref, self.rec_ref, self.layout_ref, self.cls_ref) if r is not None):
+        refs = (self.det_ref, self.rec_ref, self.layout_ref, self.cls_ref, self.table_ref)
+        for ref in (r for r in refs if r is not None):
             if ref.status != "stable":
                 warnings.append(
                     Warning_(
@@ -334,6 +354,7 @@ class OCRPipeline:
                 "recognizer": self.rec_ref,
                 **({"layout": self.layout_ref} if self.layout_ref else {}),
                 **({"classifier": self.cls_ref} if self.cls_ref else {}),
+                **({"table": self.table_ref} if self.table_ref else {}),
             },
             preprocessing_version=PIPELINE_VERSION,
             pages=out_pages,
@@ -434,8 +455,16 @@ class OCRPipeline:
                 refs.append(WordRef(line_id=line.id, word_index=k))
                 boxes.append((b.x0, b.y0, b.x1, b.y1))
                 texts.append(line.words[k].text)
+        fn, version = recognize_table, STRUCTURE_VERSION
+        if self.table_model is not None and self.cfg.table_reader != "rules":
+            from strataocr.tables.learned import STRUCTURE_VERSION as LEARNED_VERSION
+
+            hybrid = self.cfg.table_reader == "hybrid"
+            fn = self.table_model.recognize_hybrid if hybrid else self.table_model.recognize
+            version = f"{STRUCTURE_VERSION}+{LEARNED_VERSION}" if hybrid else LEARNED_VERSION
         try:
-            st = recognize_table(upright, (unit.box.x0, unit.box.y0, unit.box.x1, unit.box.y1), boxes, texts)
+            with self._lock:
+                st = fn(upright, (unit.box.x0, unit.box.y0, unit.box.x1, unit.box.y1), boxes, texts)
         except ValidationFailed as exc:
             warnings.append(Warning_(code="table_structure_failed", message=exc.message))
             return None
@@ -444,7 +473,7 @@ class OCRPipeline:
                       polygon=_box_poly(Box(*c.box), orient, w, h), words=[refs[i] for i in c.word_indices])
             for c in st.cells
         ]
-        return Table(structure_version=STRUCTURE_VERSION, n_rows=st.n_rows, n_cols=st.n_cols, ruled=st.ruled,
+        return Table(structure_version=version, n_rows=st.n_rows, n_cols=st.n_cols, ruled=st.ruled,
                      csv_valid=st.csv_valid, cells=cells, warnings=st.warnings)
 
     def _process_page(self, gray: np.ndarray, index: int, cancel: threading.Event | None) -> Page:

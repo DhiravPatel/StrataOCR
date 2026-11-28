@@ -27,10 +27,11 @@ def evaluate_doc_classifier(
             raise ValidationFailed(f"split {split!r} of {ds.id} was used for training/validation of this model")
     cfg = ClsTrainConfig.model_validate(clf.provenance.training_config)
     pages = DocPageDataset(manifest, split, cfg, 0, False, None)
-    res = evaluate_classifier(clf.model, pages, clf.device)
+    rows: list[dict] = []
+    res = evaluate_classifier(clf.model, pages, clf.device, rows=rows)
     p = clf.provenance
     out = {
-        "report_version": 1,
+        "report_version": 2,
         "task": "classification",
         "created_at": datetime.now(UTC).isoformat(),
         "model": {
@@ -56,5 +57,9 @@ def evaluate_doc_classifier(
         "evaluator_git_commit": git_commit(),
         "limitations": ["Labels are synthetic template types; trivially separable compared with real documents."],
     }
-    atomic_write_json(Path(artifact_dir) / "evaluations" / f"{m.dataset.id}-{m.dataset.version}-{split}.json", out)
+    from strataocr.evaluation.samples import write_samples
+
+    name = f"{m.dataset.id}-{m.dataset.version}-{split}.json"
+    out["per_sample"] = write_samples(artifact_dir, name, "classification", rows)
+    atomic_write_json(Path(artifact_dir) / "evaluations" / name, out)
     return out

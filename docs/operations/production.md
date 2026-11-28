@@ -5,14 +5,20 @@
 > clean training commit, verified container build). Do not deploy smoke models for business-critical OCR.
 
 ## 1. Release process (gated, nothing automatic)
+0. Build a release candidate reproducibly: `make release-rc`, which is `strataocr release build-rc --plan
+   configs/release/rc1.yaml` (ADR-0019). Training, evaluation and ONNX export run in a clean worktree of HEAD;
+   the report is `artifacts/rc/<name>-<commit>/report.md`.
 1. Train from a **clean commit** (`git status` empty). Provenance records `git_commit`, and `-dirty` blocks stable.
 2. Evaluate on a **held-out, non-synthetic, license-verified** test split:
    `strataocr evaluate --model <ver> --manifest <real manifest> --split test`.
-3. `strataocr models card <ver>`, then `strataocr models promote <ver> --to candidate`.
-4. Run the full gate check: `strataocr release check --run-tests -o benchmarks/reports/release-gates.json`.
+3. Compare with the current version: `strataocr models compare <current> <ver>` (ADR-0023). It only compares splits with
+   identical annotations and flags differences that are within sampling noise. A "better" inside the noise band
+   is not evidence of improvement.
+4. `strataocr models card <ver>`, then `strataocr models promote <ver> --to candidate`.
+5. Run the full gate check: `strataocr release check --run-tests -o benchmarks/reports/release-gates.json`.
    It exits 0 only when every required gate passes.
-5. `strataocr models promote <ver> --to stable --yes`. This is audited, and the previous stable version is archived.
-6. Rollback: `strataocr models rollback <family> --yes`.
+6. `strataocr models promote <ver> --to stable --yes`. This is audited, and the previous stable version is archived.
+7. Rollback: `strataocr models rollback <family> --yes`.
 
 Gate list and rationale: `strataocr/release/gates.py` and spec §12.
 
@@ -23,6 +29,16 @@ Gate list and rationale: `strataocr/release/gates.py` and spec §12.
 - Without a container: `strataocr serve --host 127.0.0.1`. Put a TLS reverse proxy in front for remote access.
   Binding a non-loopback address requires `--allow-public`.
 - Offline: see `docs/deployment/README.md`. No network is needed at inference time. Telemetry is off.
+- First admin (ADR-0021):
+  ```bash
+  strataocr admin create-user --workspace <ws> --username <name> --role admin
+  ```
+  Enter the password at the prompt, or pass `--password-stdin` / `--generate-password`. People then sign in to
+  Studio with a password, while integrations keep using API keys (`strataocr admin create-key`).
+- Serve Studio and the API from **one origin**: the proxy forwards `/api/` to the API and serves Studio's `dist/`
+  for everything else. Session cookies are `Secure`, so this needs TLS (or http://localhost).
+- If the proxy rewrites `Host`, list the public origin in `STRATAOCR_TRUSTED_ORIGINS`; otherwise
+  cookie-authenticated writes get 403 `csrf_failed`.
 
 ## 3. Configuration (environment, `STRATAOCR_*`)
 The full table is in `docs/api/README.md`. Production-relevant settings:
@@ -37,6 +53,8 @@ The full table is in `docs/api/README.md`. Production-relevant settings:
 | `RETENTION_DAYS` | 0 (keep) | Purged at startup and every `MAINTENANCE_INTERVAL_S` (3600). |
 | `PAGE_CACHE_MAX_BYTES` | 2 GB | Rendered-page cache. Oldest files are evicted first; 0 disables the cache. |
 | `DEVICE` | auto | `cpu` in containers. MPS and CUDA are detected and recorded. |
+
+Optional models (layout, classifier, table) are used only when one is active in the registry. With an active `strataocr-table-split` model, tables are read by the **hybrid** reader: rule-based for full ruling grids, the learned model otherwise (ADR-0020). To disable it, run `strataocr models deactivate strataocr-table-split --yes` (audited; the version stays registered and can be re-activated). Each table records the reader it used in `structure_version`.
 
 Memory is **not** capped by the application. Use the container or cgroup limit (compose sets 6 GB).
 
@@ -61,6 +79,8 @@ The repository reports come from an Apple M4 laptop and synthetic pages.
 - `strataocr restore <file> <empty dir>` verifies every checksum and refuses traversal or a non-empty target.
 - Schedule daily backups and test a restore at least monthly (`tests/integration/test_backup_restore.py` shows
   the procedure).
+- Backups contain password hashes and API-key hashes, so store and transfer them as sensitive data. Browser
+  sessions are never archived: after a restore, everyone signs in again.
 
 ## 7. Supply chain
 - `requirements.lock` is hash-pinned (`make lock`), `make audit` runs pip-audit, and `make sbom` writes a
@@ -75,5 +95,12 @@ The repository reports come from an Apple M4 laptop and synthetic pages.
 2. Worker crash loops: the job error is `worker_crashed`. Isolate the input document; parsing or decoding bugs stay
    contained in the child process.
 3. Suspected key leak: `DELETE /api/v1/admin/keys/{id}` (revocation is immediate), then review `GET /api/v1/audit`.
-4. Bad model release: `strataocr models rollback <family> --yes`. Worker processes check the registry's active
+4. Suspected account compromise:
+   - Run `strataocr admin set-user --username <u> --disable` (or `PATCH /admin/users/{id}` with `{"disabled": true}`).
+     This signs every session of that user out immediately.
+   - Then `strataocr admin reset-password --username <u> --generate-password`.
+   - Review `GET /api/v1/audit?actor=<user id>` and `?action=auth`.
+
+   Repeated `auth.login_failed` events with `"locked": true` mean someone is guessing passwords.
+5. Bad model release: `strataocr models rollback <family> --yes`. Worker processes check the registry's active
    versions before each job and reload automatically. No restart is needed.

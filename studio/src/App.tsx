@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useState } from "react";
+import { Navigate, Route, RouterProvider, Routes, createBrowserRouter } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { Layout } from "./components/Layout";
 import { Loading } from "./components/ui";
@@ -12,7 +13,9 @@ import { Datasets } from "./pages/Datasets";
 import { Experiments } from "./pages/Experiments";
 import { Evaluation } from "./pages/Evaluation";
 import { Annotation } from "./pages/Annotation";
+import { AnnotationEditor } from "./pages/AnnotationEditor";
 import { Settings } from "./pages/Settings";
+import { Audit } from "./pages/Audit";
 
 export function AppRoutes() {
   const { identity, restoring } = useAuth();
@@ -36,6 +39,8 @@ export function AppRoutes() {
         <Route path="experiments" element={<Experiments />} />
         <Route path="evaluation" element={<Evaluation />} />
         <Route path="annotation" element={<Annotation />} />
+        <Route path="annotation/:id" element={<AnnotationEditor />} />
+        <Route path="audit" element={<Audit />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
@@ -43,12 +48,24 @@ export function AppRoutes() {
   );
 }
 
+/** Future flags shared by the app router and data-router tests (opt in to v7 behaviour, no console warnings). */
+export const ROUTER_FUTURE = {
+  v7_relativeSplatPath: true,
+  v7_fetcherPersist: true,
+  v7_normalizeFormMethod: true,
+  v7_partialHydration: true,
+  v7_skipActionErrorRevalidation: true,
+} as const;
+
+/** A single splat route rendering the declarative <AppRoutes/>; a data router is needed for `useBlocker`
+ *  (the annotation editor's unsaved-changes guard). */
+export const APP_ROUTE_OBJECTS = [{ path: "*", element: <AppRoutes /> }];
+
 export function App() {
+  const [router] = useState(() => createBrowserRouter(APP_ROUTE_OBJECTS, { future: ROUTER_FUTURE }));
   return (
     <AuthProvider>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <AppRoutes />
-      </BrowserRouter>
+      <RouterProvider router={router} future={{ v7_startTransition: true }} />
     </AuthProvider>
   );
 }

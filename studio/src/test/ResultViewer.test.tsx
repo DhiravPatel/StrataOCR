@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AuthProvider } from "../lib/auth";
@@ -155,9 +156,11 @@ const ALL_FORMATS: ExportFormat[] = ["json", "txt", "md", "csv", "html", "table_
 function renderViewer(routes: MockRoute[] = [], formats: ExportFormat[] = ALL_FORMATS) {
   const fetchImpl = mockFetch(routes);
   const utils = render(
-    <AuthProvider fetchImpl={fetchImpl as unknown as typeof fetch}>
-      <ResultViewer result={result} imageUrl={null} noImageReason="test" documentId="doc1" exportFormats={formats} canExport />
-    </AuthProvider>,
+    <MemoryRouter>
+      <AuthProvider fetchImpl={fetchImpl as unknown as typeof fetch}>
+        <ResultViewer result={result} imageUrl={null} noImageReason="test" documentId="doc1" exportFormats={formats} canExport />
+      </AuthProvider>
+    </MemoryRouter>,
   );
   return { ...utils, fetchImpl };
 }

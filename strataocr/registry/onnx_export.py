@@ -28,6 +28,7 @@ OPSET = 18
 
 def _load(artifact_dir: Path):
     state, cfg, prov = load_artifact(artifact_dir)
+    model: torch.nn.Module
     if prov.task == "recognition":
         from strataocr.recognition.model import RecognizerConfig, StrataRecNet
 
@@ -44,6 +45,10 @@ def _load(artifact_dir: Path):
         from strataocr.document.classifier import DocClassifierConfig, StrataDocNet
 
         model = StrataDocNet(DocClassifierConfig.from_dict(cfg))
+    elif prov.task == "table":
+        from strataocr.tables.learned import StrataTableNet, TableNetConfig
+
+        model = StrataTableNet(TableNetConfig.from_dict(cfg))
     else:  # pragma: no cover
         raise ValidationFailed(f"ONNX export not supported for task {prov.task}")
     model.load_state_dict(state, strict=True)
@@ -105,7 +110,7 @@ def export_onnx(artifact_dir: str | Path, *, atol: float = 1e-3) -> dict:
         diff = float(np.abs(ref - got).max())
         if task == "recognition":
             agree = bool((ref.argmax(-1) == got.argmax(-1)).all())
-        elif task == "detection":
+        elif task in ("detection", "table"):  # per-pixel sigmoid maps
             agree_frac = float(((ref > 0) == (got > 0)).mean())  # logit 0 == probability 0.5
             agree = agree_frac > 0.999
         else:

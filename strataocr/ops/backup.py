@@ -25,10 +25,20 @@ SKIP_SUFFIXES = (".sqlite-wal", ".sqlite-shm", ".tmp")
 
 
 def _sqlite_snapshot(src: Path) -> bytes:
+    from contextlib import closing
+
     with tempfile.TemporaryDirectory() as td:
         dst = Path(td) / "snap.sqlite"
-        with sqlite3.connect(src) as s, sqlite3.connect(dst) as d:
+        with closing(sqlite3.connect(src)) as s, closing(sqlite3.connect(dst)) as d:
             s.backup(d)
+            # A self-contained file: no WAL, so every change below lands in the bytes we archive.
+            d.execute("PRAGMA journal_mode=DELETE")
+            # Browser sessions are short-lived credentials (ADR-0021): never archive them. A restored instance
+            # starts with everyone signed out; password and API-key hashes are kept (treat backups as sensitive).
+            if d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone():
+                d.execute("DELETE FROM sessions")
+                d.commit()
+                d.execute("VACUUM")  # do not leave deleted session rows in free pages
         return dst.read_bytes()
 
 

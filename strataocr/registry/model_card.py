@@ -73,6 +73,15 @@ def build_model_card(artifact_dir: str | Path) -> str:
                       f"macro F {_fmt(m['macro_f_score'])} at IoU {m['iou_threshold']}; per class F: "
                       + ", ".join(f"{c}={_fmt(v['f_score'])}" for c, v in m["per_class"].items()), ""]
             continue
+        if r.get("task") == "table":
+            m, b = r["metrics"], r["baseline"]["metrics"]
+            hy = r.get("hybrid", {}).get("metrics", {})
+            lines += [header, "| metric | learned | hybrid | rule-based baseline |", "|---|---|---|---|"]
+            lines += [f"| {k} | {_fmt(m.get(k))} | {_fmt(hy.get(k))} | {_fmt(b.get(k))} |"
+                      for k in ("cell_structure_f1", "shape_accuracy", "table_structure_exact_accuracy",
+                                "span_cell_recall")]
+            lines.append("")
+            continue
         if r.get("task") == "detection":
             m = r["metrics"]
             lines += [
@@ -121,9 +130,20 @@ def build_model_card(artifact_dir: str | Path) -> str:
         "## Known limitations",
         "- Trained on synthetic data only unless listed otherwise above; accuracy on real scans is unmeasured.",
         "- Scores are raw posteriors, not calibrated probabilities.",
-        "- Line-level recognizer: requires a detector to produce line crops for full pages.",
     ]
+    lines.append(_TASK_LIMITATION.get(p.task, ""))
     return "\n".join(lines) + "\n"
+
+
+_TASK_LIMITATION = {
+    "recognition": "- Line-level recognizer: requires a detector to produce line crops for full pages.",
+    "detection": "- Word-level detector: boxes only; reading order and lines come from the pipeline.",
+    "layout": "- Region classes are those of the synthetic generator; real layouts may need new classes.",
+    "classification": "- Synthetic template types only; real document types are unmeasured.",
+    "table": "- Table structure only, given a table region and word boxes; validation metrics recorded at training "
+             "time use the postprocessing version of that time (see the test-split report for the current one). "
+             "In the pipeline it runs as the hybrid reader: rule-based for full ruling grids, learned otherwise.",
+}
 
 
 def write_model_card(artifact_dir: str | Path) -> Path:

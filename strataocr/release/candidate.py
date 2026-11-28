@@ -1,0 +1,510 @@
+"""Release-candidate (RC) build orchestrator: reproducible data -> clean-commit training -> evaluation -> decision.
+
+Why a separate checkout: model provenance must name the exact code that trained the model. Training runs inside a
+detached ``git worktree`` at the current HEAD (the tree must be clean), so edits made in the main checkout while an
+RC builds can never leak into training, evaluation or export. Data, fonts and artifacts are shared by absolute
+path; the worktree itself is never modified (so provenance records a clean commit, not ``-dirty``).
+
+Steps (each recorded in ``<rc_dir>/state.json``; a rerun resumes after the last completed step):
+  1. preflight: clean tree, HEAD commit
+  2. worktree at that commit (+ symlink to the approved fonts, which are not in git)
+  3. datasets: regenerate from configs (with an RC-specific id/version/output) and validate
+  4. per model: train -> held-out evaluation(s) -> model card -> ONNX parity -> promote to *candidate*
+  5. comparison: evaluate the currently active model on the same held-out split; the RC replaces it only if it
+     is at least as good on the primary metric (no automatic *stable* promotion — that stays a human decision)
+  6. pipeline evaluation with the RC models: E2E words + reading order, tables, fields, benchmark
+  7. release-gate snapshot and a report (JSON + Markdown)
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess  # noqa: S404 - fixed argv, no shell
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from strataocr.core.errors import ValidationFailed
+from strataocr.core.io import atomic_write_json, atomic_write_text
+
+PRIMARY_METRIC = {  # task -> (path into the evaluation report, higher_is_better)
+    "detection": (("metrics", "f_score"), True),
+    "recognition": (("metrics", "strict", "overall", "cer"), False),
+    "layout": (("metrics", "f_score"), True),
+    "classification": (("metrics", "accuracy"), True),
+    "table": (("hybrid", "metrics", "cell_structure_f1"), True),  # the pipeline runs the hybrid reader
+}
+FAMILY_TASK = {
+    "strataocr-detection-seg": "detection",
+    "strataocr-recognition-ctc": "recognition",
+    "strataocr-layout-seg": "layout",
+    "strataocr-doc-classifier": "classification",
+    "strataocr-table-split": "table",
+}
+
+
+def activation_decision(better: bool, evidence: dict | None, plan: dict) -> tuple[bool, bool, list[str]]:
+    """(activate, blocked_by_collapse, collapse warnings). The aggregate rule ("at least as good", ADR-0019) is
+    necessary; a significant collapse of a breakdown group (paired test, ADR-0023) blocks activation unless the plan
+    sets ``block_on_collapse: false``."""
+    collapses = [w for w in (evidence or {}).get("warnings", []) if "hide" in w]
+    blocked = bool(better and collapses and plan.get("block_on_collapse", True))
+    return bool(better and not blocked and plan.get("activate_if_better", True)), blocked, collapses
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,  # noqa: S603,S607
+        timeout=60,
+    ).stdout.strip()
+
+
+def _last_json(stdout: str) -> Any:
+    """Commands may print progress lines before their JSON result: parse the last top-level JSON object/array."""
+    lines = stdout.rstrip().splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i][:1] in ("{", "["):
+            try:
+                return json.loads("\n".join(lines[i:]))
+            except json.JSONDecodeError:
+                continue
+    raise ValidationFailed("command produced no JSON result")
+
+
+def _same_generator_config(manifest: Path, cfg: dict) -> bool:
+    """True if ``manifest`` exists and records the SHA-256 of exactly this (default-resolved) generator config."""
+    if not manifest.is_file():
+        return False
+    from strataocr.core.hashing import sha256_json
+    from strataocr.data.manifest import load_manifest
+
+    gen = cfg.get("generator", "lines")
+    if gen == "pages":
+        from strataocr.synthetic.pages import PagesConfig as C
+    elif gen == "crops":
+        from strataocr.synthetic.crops import CropsConfig as C  # type: ignore[assignment]
+    else:
+        from strataocr.synthetic.lines import LinesConfig as C  # type: ignore[assignment]
+    resolved = sha256_json(C.model_validate(cfg).model_dump(mode="json"))
+    return load_manifest(manifest).origin.generator_config_sha256 == resolved
+
+
+def _dig(d: dict, path: tuple[str, ...]) -> Any:
+    for k in path:
+        d = d[k]
+    return d
+
+
+class RCBuild:
+    def __init__(self, repo: Path, plan_path: Path, artifacts: Path, python: str | None = None):
+        self.repo = repo.resolve()
+        self.plan_path = plan_path.resolve()
+        self.plan = yaml.safe_load(self.plan_path.read_text(encoding="utf-8"))
+        self.artifacts = artifacts.resolve()
+        self.python = python or sys.executable
+        self.commit = ""
+        self.rc_dir = Path()
+        self.state: dict[str, Any] = {}
+
+    # ------------------------------------------------------------------ plumbing
+    def log(self, msg: str) -> None:
+        line = f"{datetime.now(UTC).isoformat(timespec='seconds')} {msg}"
+        print(line, flush=True)
+        with open(self.rc_dir / "build.log", "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+    def save(self) -> None:
+        atomic_write_json(self.rc_dir / "state.json", self.state)
+
+    def done(self, key: str) -> bool:
+        return key in self.state.get("steps", {})
+
+    def mark(self, key: str, value: Any = True) -> None:
+        self.state.setdefault("steps", {})[key] = value
+        self.save()
+
+    def run(self, args: list[str], log_name: str, timeout: float = 4 * 3600, ok: tuple[int, ...] = (0,)) -> str:
+        """Run ``python -m strataocr.cli.main ...`` (or ``python -c``) inside the clean worktree."""
+        out = self.rc_dir / "logs" / f"{log_name}.log"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        t0 = time.time()
+        stdout_path = self.rc_dir / "logs" / f"{log_name}.stdout"
+        # stdout is streamed to a file (live progress for long trainings), then read back for the JSON result.
+        with open(out, "w", encoding="utf-8") as fh, open(stdout_path, "w", encoding="utf-8") as so:
+            proc = subprocess.run(
+                [self.python, *args],
+                cwd=self.src,
+                stdout=so,
+                stderr=fh,  # noqa: S603
+                text=True,
+                timeout=timeout,
+            )
+        stdout = stdout_path.read_text(encoding="utf-8")
+        self.log(f"{log_name}: exit {proc.returncode} in {time.time() - t0:.0f}s")
+        if proc.returncode not in ok:
+            raise ValidationFailed(f"step {log_name} failed (exit {proc.returncode}); see {out}")
+        return stdout
+
+    def cli(self, *args: str, log_name: str, timeout: float = 4 * 3600, ok: tuple[int, ...] = (0,)) -> str:
+        return self.run(["-m", "strataocr.cli.main", "--artifacts", str(self.artifacts), *args], log_name, timeout, ok)
+
+    @property
+    def src(self) -> Path:
+        return self.rc_dir / "src"
+
+    # ------------------------------------------------------------------ steps
+    def preflight(self) -> None:
+        # Everything that trains, evaluates or configures the RC comes from HEAD via a clean worktree. Local edits
+        # in this checkout cannot affect it; they are recorded (orchestrator provenance) rather than blocking.
+        dirty = _git(self.repo, "status", "--porcelain")
+        self.commit = _git(self.repo, "rev-parse", "HEAD")
+        self.rc_dir = self.artifacts / "rc" / f"{self.plan['name']}-{self.commit[:8]}"
+        self.rc_dir.mkdir(parents=True, exist_ok=True)
+        state_file = self.rc_dir / "state.json"
+        self.state = (
+            json.loads(state_file.read_text())
+            if state_file.is_file()
+            else {
+                "name": self.plan["name"],
+                "commit": self.commit,
+                "started_at": datetime.now(UTC).isoformat(),
+                "plan_sha256": __import__("hashlib").sha256(self.plan_path.read_bytes()).hexdigest(),
+                "orchestrator_checkout_dirty_files": dirty.splitlines()[:200],
+            }
+        )
+        shutil.copy2(self.plan_path, self.rc_dir / "plan.yaml")
+        self.save()
+        self.log(f"RC {self.plan['name']} at commit {self.commit}")
+
+    def worktree(self) -> None:
+        if not self.src.exists():
+            _git(self.repo, "worktree", "add", "--detach", str(self.src), self.commit)
+        # Approved font binaries are gitignored (fetched + SHA-verified by `make fonts`): link them in one by one.
+        # *.ttf is ignored, so the worktree stays clean; FontRegistry re-verifies every SHA-256 on load.
+        fonts = self.src / "assets" / "fonts"
+        fonts.mkdir(parents=True, exist_ok=True)
+        for ttf in sorted((self.repo / "assets" / "fonts").glob("*.ttf")):
+            link = fonts / ttf.name
+            if not link.exists():
+                link.symlink_to(ttf)
+        head = _git(self.src, "rev-parse", "HEAD")
+        status = _git(self.src, "status", "--porcelain", "--untracked-files=no")
+        if head != self.commit or status:
+            raise ValidationFailed("RC worktree is not a clean checkout of the RC commit")
+
+    def dataset_dir(self, ds_id: str) -> Path:
+        root = (
+            Path(self.plan["datasets_root"]) if self.plan.get("datasets_root") else self.repo / "datasets" / "synthetic"
+        )
+        return root.resolve() / ds_id
+
+    def datasets(self) -> None:
+        for spec in self.plan["datasets"]:
+            key = f"dataset:{spec['id']}"
+            if self.done(key):
+                continue
+            cfg = yaml.safe_load((self.src / spec["base"]).read_text(encoding="utf-8"))
+            cfg["dataset"]["id"] = spec["id"]
+            cfg["dataset"]["version"] = spec["version"]
+            cfg["dataset"]["name"] = f"{cfg['dataset']['name']} [{spec['id']} {spec['version']}]"
+            cfg["output_dir"] = str(self.dataset_dir(spec["id"]))
+            cfg.update(spec.get("overrides") or {})
+            path = self.rc_dir / "configs" / "datasets" / f"{spec['id']}.yaml"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(path, yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
+            manifest = self.dataset_dir(spec["id"]) / "manifest.yaml"
+            if _same_generator_config(manifest, cfg) and self._same_generator_code(manifest, cfg):
+                # Identical resolved generator config already produced this dataset (byte-reproducible since r2):
+                # validate it instead of regenerating.
+                self.cli("dataset", "validate", str(manifest), log_name=f"validate-{spec['id']}")
+            else:
+                self.cli("synthetic", "generate", "--config", str(path), "--overwrite",
+                         log_name=f"generate-{spec['id']}")
+            self.mark(key, str(manifest))
+
+    def _same_generator_code(self, manifest: Path, cfg: dict) -> bool:
+        """The dataset must have been produced by the generator version of the RC commit (asked in the worktree)."""
+        from strataocr.data.manifest import load_manifest
+
+        module = {"pages": "pages", "crops": "crops"}.get(cfg.get("generator", "lines"), "lines")
+        gen_id = self.run(["-c", f"from strataocr.synthetic.{module} import GENERATOR_ID; print(GENERATOR_ID)"],
+                          f"generator-id-{module}").strip().splitlines()[-1]
+        return load_manifest(manifest).origin.generator == gen_id
+
+    def _rewrite(self, text: str) -> str:
+        """Point training configs at the regenerated datasets (old output_dir -> new absolute dir)."""
+        for spec in self.plan["datasets"]:
+            old = yaml.safe_load((self.src / spec["base"]).read_text(encoding="utf-8"))["output_dir"].rstrip("/")
+            text = text.replace(old + "/", str(self.dataset_dir(spec["id"])) + "/")
+        # Datasets that are not regenerated (e.g. line datasets, already reproducible) live in the main checkout.
+        import re
+
+        return re.sub(r"(?<![\w/.-])datasets/synthetic/", str(self.repo / "datasets" / "synthetic") + "/", text)
+
+    def _manifest(self, ev: dict) -> str:
+        if "dataset" in ev:
+            return str(self.dataset_dir(ev["dataset"]) / "manifest.yaml")
+        return str((self.repo / ev["manifest"]).resolve())
+
+    def train_models(self) -> None:
+        for m in self.plan["models"]:
+            key = f"model:{m['name']}"
+            if self.done(key):
+                continue
+            cfg = yaml.safe_load(self._rewrite((self.src / m["base"]).read_text(encoding="utf-8")))
+            cfg["experiment"]["name"] = f"{self.plan['name']}-{m['name']}"
+            cfg["experiment"]["output_dir"] = str(self.rc_dir / "experiments")
+            cfg["experiment"]["artifact_root"] = str(self.artifacts)
+            cfg["experiment"]["smoke_test"] = bool(self.plan.get("smoke_test", False))
+            for k, v in (m.get("overrides") or {}).items():
+                sec, field = k.split(".", 1)
+                cfg[sec][field] = v
+            path = self.rc_dir / "configs" / "models" / f"{m['name']}.yaml"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(path, yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
+            out = _last_json(self.cli("--json", "train", "--config", str(path), log_name=f"train-{m['name']}"))
+            if out.get("status") != "completed" or not out.get("artifact"):
+                raise ValidationFailed(f"training {m['name']} did not complete: {out}")
+            version = out["registered"].split("@", 1)[1].split(" ", 1)[0]
+            family = out["registered"].split("@", 1)[0]
+            reports = []
+            for ev in m["evaluate"]:
+                rep = _last_json(
+                    self.cli(
+                        "--json",
+                        "evaluate",
+                        "--model",
+                        out["artifact"],
+                        "--manifest",
+                        self._manifest(ev),
+                        "--split",
+                        ev.get("split", "test"),
+                        log_name=f"eval-{m['name']}-{Path(self._manifest(ev)).parent.name}",
+                    )
+                )
+                reports.append(rep)
+            self.cli("models", "card", version, log_name=f"card-{m['name']}")
+            # exit 4 = parity failed: recorded (ONNX is an optional format), never silently deployed
+            onnx = _last_json(self.cli("models", "export-onnx", version, log_name=f"onnx-{m['name']}", ok=(0, 4)))
+            self.cli("models", "promote", version, "--to", "candidate", log_name=f"promote-{m['name']}")
+            self.mark(
+                key,
+                {
+                    "family": family,
+                    "version": version,
+                    "artifact": out["artifact"],
+                    "onnx_parity": onnx.get("passed"),
+                    "evaluations": [
+                        {"dataset": r.get("dataset", {}).get("id"), "split": r.get("split"), "file": None}
+                        for r in reports
+                    ],
+                },
+            )
+
+    def compare_and_activate(self) -> None:
+        if self.done("compare"):
+            return
+        from strataocr.registry.registry import ModelRegistry
+
+        reg = ModelRegistry(self.artifacts)
+        decisions = []
+        for m in self.plan["models"]:
+            rc = self.state["steps"][f"model:{m['name']}"]
+            task = FAMILY_TASK[rc["family"]]
+            path, higher = PRIMARY_METRIC[task]
+            ev = m["evaluate"][0]
+            manifest = self._manifest(ev)
+            cur = reg.active(rc["family"])
+            rc_rep = _last_json(
+                self.cli(
+                    "--json",
+                    "evaluate",
+                    "--model",
+                    rc["artifact"],
+                    "--manifest",
+                    manifest,
+                    "--split",
+                    ev.get("split", "test"),
+                    log_name=f"cmp-rc-{m['name']}",
+                )
+            )
+            rc_val = _dig(rc_rep, path)
+            cur_val = None
+            if cur is not None and cur["version"] != rc["version"]:
+                try:
+                    cur_rep = _last_json(
+                        self.cli(
+                            "--json",
+                            "evaluate",
+                            "--model",
+                            cur["artifact_dir"],
+                            "--manifest",
+                            manifest,
+                            "--split",
+                            ev.get("split", "test"),
+                            log_name=f"cmp-active-{m['name']}",
+                        )
+                    )
+                    cur_val = _dig(cur_rep, path)
+                except ValidationFailed as exc:  # e.g. the split was used to train the active model
+                    self.log(f"active {rc['family']} not comparable on this split: {exc.message}")
+            better = cur_val is None or (rc_val >= cur_val if higher else rc_val <= cur_val)
+            evidence = None  # informational (ADR-0023): paired statistics and collapse warnings; rule unchanged
+            if cur is not None and cur_val is not None:
+                try:
+                    from strataocr.evaluation.compare import compare_artifacts
+
+                    cmp = compare_artifacts(cur["artifact_dir"], rc["artifact"])
+                    want = Path(manifest).parent.name
+                    for c in cmp["comparisons"]:
+                        if c["dataset"]["id"] and want.startswith(c["dataset"]["id"]) and c["primary"]:
+                            pr = c["primary"]
+                            evidence = {"change": pr["change"], "test": pr.get("test"),
+                                        "ci95": (pr.get("paired") or {}).get("ci95"),
+                                        "p_value": (pr.get("paired") or {}).get("p_value"),
+                                        "warnings": c["warnings"]}
+                except Exception as exc:  # noqa: BLE001 - evidence must never break a build
+                    self.log(f"comparison evidence unavailable for {m['name']}: {type(exc).__name__}")
+            activate, blocked, collapses = activation_decision(better, evidence, self.plan)
+            if blocked:
+                self.log(f"{m['name']}: not activated despite the aggregate rule: {'; '.join(collapses)}")
+            if activate:
+                self.cli("models", "activate", rc["version"], log_name=f"activate-{m['name']}")
+            decisions.append(
+                {
+                    "model": m["name"],
+                    "family": rc["family"],
+                    "metric": ".".join(path),
+                    "higher_is_better": higher,
+                    "rc_version": rc["version"],
+                    "rc_value": rc_val,
+                    "active_version": cur["version"] if cur else None,
+                    "active_value": cur_val,
+                    "activated": bool(activate),
+                    "blocked_by_collapse": blocked,
+                    "split": f"{Path(manifest).parent.name}:{ev.get('split', 'test')}",
+                    "evidence": evidence,
+                }
+            )
+        self.mark("compare", decisions)
+
+    def pipeline_eval(self) -> None:
+        if self.done("pipeline"):
+            return
+        pe = self.plan["pipeline_evaluation"]
+        refs = {m["name"]: self.state["steps"][f"model:{m['name']}"]["version"] for m in self.plan["models"]}
+        out_dir = self.rc_dir / "reports"
+        script = f"""
+import json
+from pathlib import Path
+from strataocr.pipeline.ocr import OCRPipeline
+from strataocr.evaluation.e2e_eval import evaluate_end_to_end
+from strataocr.evaluation.fields_eval import evaluate_fields
+from strataocr.tables.evaluate import evaluate_tables_end_to_end, evaluate_table_structure
+from strataocr.evaluation.benchmark import run_benchmark
+art = {str(self.artifacts)!r}
+out = Path({str(out_dir)!r}); out.mkdir(parents=True, exist_ok=True)
+p = OCRPipeline.from_registry(art, recognizer_ref={refs.get("recognizer")!r}, detector_ref={refs.get("detector")!r},
+                              layout_ref={refs.get("layout")!r}, table_ref={refs.get("table")!r})
+lay = {str(self.dataset_dir(pe["layout_dataset"]) / "manifest.yaml")!r}
+pages = {str(self.dataset_dir(pe["pages_dataset"]) / "manifest.yaml")!r}
+tables = {str(self.dataset_dir(pe["tables_dataset"]) / "manifest.yaml")!r}
+res = {{}}
+res["e2e_layout_test"] = evaluate_end_to_end(p, lay, "test", out_file=out / "e2e-layout-test.json")["metrics"]
+res["e2e_pages_en_test"] = evaluate_end_to_end(p, pages, "test", languages={{"en"}},
+                                               out_file=out / "e2e-pages-en-test.json")["metrics"]
+t = evaluate_tables_end_to_end(p, lay, "test"); json.dump(t, open(out / "tables-e2e-layout-test.json", "w"), indent=2)
+res["tables_e2e_layout_test"] = t
+ts = evaluate_table_structure(tables, "test", structure_fn=p.table_model.recognize_hybrid if p.table_model else None)
+json.dump(ts, open(out / "tables-structure-test.json", "w"), indent=2)
+res["tables_structure_test"] = {{k: v for k, v in ts.items() if not isinstance(v, (list, dict))}}
+f = evaluate_fields(p, lay, "test", out_file=out / "fields-layout-test.json")
+res["fields_layout_test"] = {{k: f[k] for k in ("precision", "recall", "f_score", "key_recall")}}
+b = run_benchmark(p, lay, "test", max_pages=30, artifacts=art, out_file=out / "benchmark.json")
+res["benchmark"] = {{"pages_per_second": b["throughput"]["pages_per_second"], "latency_ms": b["latency_ms"],
+                    "peak_rss_gb": b["resources"]["peak_rss_gb"], "load": b["machine_load_avg_1m_at_end"]}}
+print(json.dumps(res))
+"""
+        res = json.loads(self.run(["-c", script], "pipeline-eval").strip().splitlines()[-1])
+        self.mark("pipeline", res)
+
+    def gates(self) -> None:
+        out = self.rc_dir / "reports" / "release-gates.json"
+        # exit 5 = "not production ready" — an expected outcome to record, not a build failure
+        args = ["release", "check", "--output", str(out)] + (
+            ["--run-tests"] if self.plan.get("run_tests", True) else []
+        )
+        self.cli(*args, log_name="release-check", timeout=7200, ok=(0, 5))
+        rep = json.loads(out.read_text(encoding="utf-8"))
+        self.mark("gates", {"production_ready": rep["production_ready"], "summary": rep["summary"]})
+
+    def report(self) -> Path:
+        s = self.state["steps"]
+        lines = [
+            f"# Release candidate {self.plan['name']} @ `{self.commit[:12]}`",
+            "",
+            f"Built {self.state['started_at']} → {datetime.now(UTC).isoformat(timespec='seconds')}. "
+            "All data is synthetic; this report makes no claim about real documents.",
+            "",
+            "## Models",
+            "| model | version | ONNX parity |",
+            "|---|---|---|",
+        ]
+        for m in self.plan["models"]:
+            r = s[f"model:{m['name']}"]
+            lines.append(f"| {m['name']} | `{r['version']}` | {r['onnx_parity']} |")
+        lines += [
+            "",
+            "## Comparison with the previously active model (same held-out split)",
+            "| model | metric | RC | previous | activated | paired evidence (ADR-0023) |",
+            "|---|---|---|---|---|---|",
+        ]
+        for d in s.get("compare", []):
+            ev = d.get("evidence") or {}
+            ci = ev.get("ci95")
+            evtxt = "n/a"
+            if ev:
+                ci_txt = f", 95% CI [{ci[0]:+.4f}, {ci[1]:+.4f}], p={ev.get('p_value')}" if ci else ""
+                evtxt = f"{ev.get('change')}{ci_txt}" + "".join(f"; {w}" for w in ev.get("warnings", []) if "hide" in w)
+            lines.append(
+                f"| {d['model']} | {d['metric']} ({'higher' if d['higher_is_better'] else 'lower'} better, "
+                f"{d['split']}) | {d['rc_value']} | {d['active_value']} | {d['activated']} | {evtxt} |"
+            )
+        lines += [
+            "",
+            "## Pipeline",
+            "```json",
+            json.dumps(s.get("pipeline", {}), indent=2),
+            "```",
+            "",
+            "## Release gates",
+            "```json",
+            json.dumps(s.get("gates", {}), indent=2),
+            "```",
+        ]
+        path = self.rc_dir / "report.md"
+        atomic_write_text(path, "\n".join(lines) + "\n")
+        return path
+
+    def build(self) -> Path:
+        self.preflight()
+        self.worktree()
+        self.datasets()
+        self.train_models()
+        self.compare_and_activate()
+        self.pipeline_eval()
+        self.gates()
+        path = self.report()
+        self.state["finished_at"] = datetime.now(UTC).isoformat()
+        self.save()
+        self.log(f"RC report: {path}")
+        return path

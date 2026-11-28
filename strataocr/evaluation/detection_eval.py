@@ -50,6 +50,7 @@ def evaluate_detector(
     acc = DetectionAccumulator(iou_threshold)
     per_layout: dict[str, DetectionAccumulator] = {}
     latencies = []
+    rows: list[dict] = []
     for k, r in enumerate(records):
         gray = read_gray(safe_join(root, r.image))
         t = time.perf_counter()
@@ -59,12 +60,13 @@ def evaluate_detector(
         gts = [np.array(g.polygon) for g in r.regions if not g.ignore and g.level == "word"]
         ign = [np.array(g.polygon) for g in r.regions if g.ignore and g.level == "word"]
         preds = [b.polygon for b in boxes]
-        acc.add(gts, preds, ign)
+        counts = acc.add(gts, preds, ign)
         layout = str(r.meta.get("layout", "unknown"))
+        rows.append({"id": r.id, "layout": layout, **counts})
         per_layout.setdefault(layout, DetectionAccumulator(iou_threshold)).add(gts, preds, ign)
     p = det.provenance
     out = {
-        "report_version": 1,
+        "report_version": 2,
         "task": "detection",
         "created_at": datetime.now(UTC).isoformat(),
         "model": {
@@ -109,7 +111,9 @@ def evaluate_detector(
         ],
     }
     if write_report:
-        atomic_write_json(
-            Path(artifact_dir) / "evaluations" / f"{manifest.dataset.id}-{manifest.dataset.version}-{split}.json", out
-        )
+        from strataocr.evaluation.samples import write_samples
+
+        name = f"{manifest.dataset.id}-{manifest.dataset.version}-{split}.json"
+        out["per_sample"] = write_samples(artifact_dir, name, "detection", rows)
+        atomic_write_json(Path(artifact_dir) / "evaluations" / name, out)
     return out

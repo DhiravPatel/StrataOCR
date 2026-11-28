@@ -19,7 +19,7 @@ from strataocr import __version__
 from strataocr.core.env import git_commit
 
 REQUIRED_FAMILIES = ("strataocr-recognition-ctc", "strataocr-detection-seg")
-OPTIONAL_FAMILIES = ("strataocr-layout-seg", "strataocr-doc-classifier")
+OPTIONAL_FAMILIES = ("strataocr-layout-seg", "strataocr-doc-classifier", "strataocr-table-split")
 MAX_EVIDENCE_AGE_DAYS = 30
 
 
@@ -50,48 +50,116 @@ def _model_gates(entry: dict) -> list[Gate]:
         gates.append(Gate("M1", scope, "artifact checksum and provenance verify", "pass", evidence=[str(art)]))
     except Exception as exc:  # noqa: BLE001 - any failure fails the gate
         return [Gate("M1", scope, "artifact checksum and provenance verify", "fail", detail=str(exc))]
-    gates.append(Gate("M2", scope, "Track A: own architecture, random init, no pretrained weights",
-                      "pass" if prov.track == "strataocr-scratch" and prov.initialization_method == "random"
-                      and not prov.pretrained_weights_used else "fail"))
-    rights = all(d.license_allowed and d.license_purpose == "training-commercial" and not d.research_only
-                 for d in prov.datasets)
-    gates.append(Gate("M3", scope, "all training data licensed for commercial training and weight redistribution",
-                      "pass" if rights and not prov.research_only else "fail",
-                      detail=", ".join(f"{d.id}:{d.license_purpose}" for d in prov.datasets)))
-    evals = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((art / "evaluations").glob("*.json"))] \
-        if (art / "evaluations").is_dir() else []
+    gates.append(
+        Gate(
+            "M2",
+            scope,
+            "Track A: own architecture, random init, no pretrained weights",
+            "pass"
+            if prov.track == "strataocr-scratch"
+            and prov.initialization_method == "random"
+            and not prov.pretrained_weights_used
+            else "fail",
+        )
+    )
+    rights = all(
+        d.license_allowed and d.license_purpose == "training-commercial" and not d.research_only for d in prov.datasets
+    )
+    gates.append(
+        Gate(
+            "M3",
+            scope,
+            "all training data licensed for commercial training and weight redistribution",
+            "pass" if rights and not prov.research_only else "fail",
+            detail=", ".join(f"{d.id}:{d.license_purpose}" for d in prov.datasets),
+        )
+    )
+    evals = (
+        [json.loads(p.read_text(encoding="utf-8")) for p in sorted((art / "evaluations").glob("*.json"))]
+        if (art / "evaluations").is_dir()
+        else []
+    )
     held = [e for e in evals if e.get("split") == "test"]
     real = [e for e in held if e.get("dataset", {}).get("origin") != "synthetic"]
-    gates.append(Gate("M4", scope, "held-out (test split) evaluation report exists",
-                      "pass" if held else "fail", evidence=[e["dataset"]["id"] for e in held]))
-    gates.append(Gate("M5", scope, "held-out evaluation on REAL (non-synthetic) documents",
-                      "pass" if real else "fail",
-                      detail="" if real else "only synthetic evaluations exist; real legally usable data needed"))
+    gates.append(
+        Gate(
+            "M4",
+            scope,
+            "held-out (test split) evaluation report exists",
+            "pass" if held else "fail",
+            evidence=[e["dataset"]["id"] for e in held],
+        )
+    )
+    gates.append(
+        Gate(
+            "M5",
+            scope,
+            "held-out evaluation on REAL (non-synthetic) documents",
+            "pass" if real else "fail",
+            detail="" if real else "only synthetic evaluations exist; real legally usable data needed",
+        )
+    )
     gates.append(Gate("M6", scope, "not a smoke-test model", "fail" if prov.smoke_test else "pass"))
-    gates.append(Gate("M7", scope, "registry status is stable (explicit promotion)",
-                      "pass" if entry["status"] == "stable" else "fail", detail=f"status={entry['status']}"))
+    gates.append(
+        Gate(
+            "M7",
+            scope,
+            "registry status is stable (explicit promotion)",
+            "pass" if entry["status"] == "stable" else "fail",
+            detail=f"status={entry['status']}",
+        )
+    )
     commit = prov.git_commit
-    gates.append(Gate("M8", scope, "trained from a clean, known source commit",
-                      "pass" if commit != "unknown" and not commit.endswith("-dirty") else "fail",
-                      detail=f"git_commit={commit}"))
+    gates.append(
+        Gate(
+            "M8",
+            scope,
+            "trained from a clean, known source commit",
+            "pass" if commit != "unknown" and not commit.endswith("-dirty") else "fail",
+            detail=f"git_commit={commit}",
+        )
+    )
     gates.append(Gate("M9", scope, "model card present", "pass" if (art / "model_card.md").is_file() else "fail"))
     parity = art / "onnx_parity.json"
     if parity.is_file():
         ok = json.loads(parity.read_text(encoding="utf-8")).get("passed")
-        gates.append(Gate("M10", scope, "ONNX export parity (optional deployment format)", "pass" if ok else "fail",
-                          required=False, evidence=[str(parity)]))
+        gates.append(
+            Gate(
+                "M10",
+                scope,
+                "ONNX export parity (optional deployment format)",
+                "pass" if ok else "fail",
+                required=False,
+                evidence=[str(parity)],
+            )
+        )
     else:
         gates.append(Gate("M10", scope, "ONNX export parity (optional deployment format)", "not_run", required=False))
     return gates
 
 
 def _run_tests(repo: Path) -> Gate:
-    cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/unit", "tests/property",
-           "tests/security", "tests/integration"]
+    cmd = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/unit",
+        "tests/property",
+        "tests/security",
+        "tests/integration",
+    ]
     proc = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=3600)  # noqa: S603
     tail = (proc.stdout.strip().splitlines() or ["(no output)"])[-1]
-    return Gate("P1", "product", "unit, property, security and integration test suites pass",
-                "pass" if proc.returncode == 0 else "fail", detail=tail)
+    return Gate(
+        "P1",
+        "product",
+        "unit, property, security and integration test suites pass",
+        "pass" if proc.returncode == 0 else "fail",
+        detail=tail,
+    )
 
 
 def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", run_tests: bool = False) -> dict:
@@ -103,43 +171,90 @@ def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", r
     for fam in (*REQUIRED_FAMILIES, *OPTIONAL_FAMILIES):
         entry = reg.active(fam)
         if entry is None:
-            gates.append(Gate("M0", f"model:{fam}", "an active model exists", "fail",
-                              required=fam in REQUIRED_FAMILIES))
+            gates.append(
+                Gate("M0", f"model:{fam}", "an active model exists", "fail", required=fam in REQUIRED_FAMILIES)
+            )
             continue
         for g in _model_gates(entry):
             # Optional models (layout, classifier) must still be safe and licensed; quality gates are advisory.
             if fam not in REQUIRED_FAMILIES and g.id not in ("M1", "M2", "M3"):
                 g.required = False
             gates.append(g)
-    gates.append(_run_tests(repo) if run_tests else
-                 Gate("P1", "product", "unit, property, security and integration test suites pass", "not_run",
-                      detail="run with --run-tests"))
+    gates.append(
+        _run_tests(repo)
+        if run_tests
+        else Gate(
+            "P1",
+            "product",
+            "unit, property, security and integration test suites pass",
+            "not_run",
+            detail="run with --run-tests",
+        )
+    )
     audit = repo / "benchmarks/reports/security/pip-audit.json"
     if audit.is_file():
         data = json.loads(audit.read_text(encoding="utf-8"))
         vulns = [d["name"] for d in data.get("dependencies", []) if d.get("vulns")]
         fresh = _age_days(audit) <= MAX_EVIDENCE_AGE_DAYS
-        gates.append(Gate("P2", "product", f"dependency audit clean and < {MAX_EVIDENCE_AGE_DAYS} days old",
-                          "pass" if not vulns and fresh else "fail", evidence=[str(audit)],
-                          detail=f"vulnerable={vulns}; age_days={_age_days(audit):.1f}"))
+        gates.append(
+            Gate(
+                "P2",
+                "product",
+                f"dependency audit clean and < {MAX_EVIDENCE_AGE_DAYS} days old",
+                "pass" if not vulns and fresh else "fail",
+                evidence=[str(audit)],
+                detail=f"vulnerable={vulns}; age_days={_age_days(audit):.1f}",
+            )
+        )
     else:
         gates.append(Gate("P2", "product", "dependency audit clean", "fail", detail="run `make audit`"))
     lock = repo / "requirements.lock"
-    gates.append(Gate("P3", "product", "hash-pinned dependency lockfile present",
-                      "pass" if lock.is_file() and "--hash=sha256:" in lock.read_text(encoding="utf-8") else "fail"))
+    gates.append(
+        Gate(
+            "P3",
+            "product",
+            "hash-pinned dependency lockfile present",
+            "pass" if lock.is_file() and "--hash=sha256:" in lock.read_text(encoding="utf-8") else "fail",
+        )
+    )
     sbom = repo / "benchmarks/reports/security/sbom.cdx.json"
     gates.append(Gate("P4", "product", "SBOM (CycloneDX) present", "pass" if sbom.is_file() else "fail"))
     bench = sorted((repo / "benchmarks/reports").glob("benchmark-*.json"))
-    gates.append(Gate("P5", "product", "performance benchmark report present and recent",
-                      "pass" if bench and _age_days(bench[-1]) <= MAX_EVIDENCE_AGE_DAYS else "fail",
-                      evidence=[str(b) for b in bench[-3:]]))
+    gates.append(
+        Gate(
+            "P5",
+            "product",
+            "performance benchmark report present and recent",
+            "pass" if bench and _age_days(bench[-1]) <= MAX_EVIDENCE_AGE_DAYS else "fail",
+            evidence=[str(b) for b in bench[-3:]],
+        )
+    )
     docker = repo / "benchmarks/reports/docker-build.json"
-    gates.append(Gate("P6", "product", "container image build verified", "pass" if docker.is_file() else "fail",
-                      detail="" if docker.is_file() else "no evidence; Docker daemon was unavailable"))
-    docs = subprocess.run([sys.executable, "scripts/docs_check.py"], cwd=repo, capture_output=True,  # noqa: S603
-                          text=True, timeout=120)
-    gates.append(Gate("P7", "product", "required documentation present, links resolve",
-                      "pass" if docs.returncode == 0 else "fail", detail=docs.stdout.strip()[-200:]))
+    gates.append(
+        Gate(
+            "P6",
+            "product",
+            "container image build verified",
+            "pass" if docker.is_file() else "fail",
+            detail="" if docker.is_file() else "no evidence; Docker daemon was unavailable",
+        )
+    )
+    docs = subprocess.run(
+        [sys.executable, "scripts/docs_check.py"],
+        cwd=repo,
+        capture_output=True,  # noqa: S603
+        text=True,
+        timeout=120,
+    )
+    gates.append(
+        Gate(
+            "P7",
+            "product",
+            "required documentation present, links resolve",
+            "pass" if docs.returncode == 0 else "fail",
+            detail=docs.stdout.strip()[-200:],
+        )
+    )
     langs_with_real_eval: set[str] = set()
     rec = reg.active("strataocr-recognition-ctc")
     if rec:
@@ -148,16 +263,27 @@ def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", r
             r = json.loads(p.read_text(encoding="utf-8"))
             if r.get("split") == "test" and r.get("dataset", {}).get("origin") != "synthetic":
                 langs_with_real_eval |= set(r.get("metrics", {}).get("strict", {}).get("by_language", {}))
-    gates.append(Gate("P8", "product", "every supported language has real held-out evaluation evidence",
-                      "pass" if langs_with_real_eval else "fail",
-                      detail=f"languages with real evidence: {sorted(langs_with_real_eval) or 'none'}"))
+    gates.append(
+        Gate(
+            "P8",
+            "product",
+            "every supported language has real held-out evaluation evidence",
+            "pass" if langs_with_real_eval else "fail",
+            detail=f"languages with real evidence: {sorted(langs_with_real_eval) or 'none'}",
+        )
+    )
     required = [g for g in gates if g.required]
     ready = all(g.status == "pass" for g in required)
     return {
-        "created_at": datetime.now(UTC).isoformat(), "strataocr": __version__, "git_commit": git_commit(),
+        "created_at": datetime.now(UTC).isoformat(),
+        "strataocr": __version__,
+        "git_commit": git_commit(),
         "production_ready": ready,
-        "summary": {"required": len(required), "required_passed": sum(g.status == "pass" for g in required),
-                    "blocking": [f"{g.id} {g.scope}: {g.description}" for g in required if g.status != "pass"]},
+        "summary": {
+            "required": len(required),
+            "required_passed": sum(g.status == "pass" for g in required),
+            "blocking": [f"{g.id} {g.scope}: {g.description}" for g in required if g.status != "pass"],
+        },
         "gates": [asdict(g) for g in gates],
         "policy": "production_ready requires every required gate to pass; gates cannot be waived by configuration",
     }

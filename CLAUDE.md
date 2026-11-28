@@ -30,10 +30,20 @@ The product contract is `docs/StrataOCR_Master_Engineering_Specification.md`. Re
 - Pillow needs libraqm for Indic shaping: `brew install fribidi` was required on this machine.
 - Fonts: `make fonts` downloads the OFL Noto fonts pinned in `configs/fonts/inventory.yaml`.
 
+## Release workflow (ADR-0018, ADR-0019)
+- `strataocr release check [--run-tests]` is the only production-readiness verdict. Never claim readiness otherwise.
+- Release candidates are built with `strataocr release build-rc --plan configs/release/<rc>.yaml`. It trains in a clean
+  `git worktree` of HEAD under `artifacts/rc/<name>-<commit>/`, so edits in the main checkout never touch an RC.
+  Long builds run detached: `nohup ... &`, log in `artifacts/logs/`. The build is resumable (`state.json`).
+- The RC replaces an active model only if it is at least as good on the same held-out split. Stable promotion stays a human decision.
+- Synthetic datasets must be byte-reproducible across processes: never iterate sets/dicts in an order that feeds RNG
+  draws (see ADR-0008 amendment and `tests/unit/test_hashseed_reproducibility.py`).
+
 ## Commands
 `make install | test | test-unit | test-model | test-integration | test-security | lint | typecheck`
 `make synthetic-smoke | dataset-validate | train-recognition-smoke | evaluate-recognition`
 `make synthetic-pages-smoke | train-detection-smoke`; CLI: `.venv/bin/strataocr --help`.
+`make benchmark | onnx-export | lock | audit | sbom | release-check | release-rc | studio-e2e | docker-build`.
 Background training logs go to `artifacts/logs/`. Experiments live in `artifacts/experiments/<name>/<run>/`.
 Models are under `artifacts/models/<family>/<version>/`, with registry state in `artifacts/registry.sqlite`.
 

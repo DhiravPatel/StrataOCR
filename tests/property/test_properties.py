@@ -57,6 +57,7 @@ coord = st.floats(-1e4, 1e4, allow_nan=False, allow_infinity=False)
 )
 @settings(suppress_health_check=[HealthCheck.too_slow])
 @example(a=[(0.0, 0.0), (0.0, 1.0), (1.0, -1.0)], b=[(0.0, -1.0), (1.0, 9.078926297042028e-30), (-1.0, 0.0)])
+@example(a=[(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 5.960464477539063e-08)], b=[(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)])
 def test_iou_bounded_and_symmetric_for_any_polygons(a, b):
     import cv2
 

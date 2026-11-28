@@ -1,0 +1,33 @@
+# Release candidate 1: reproducible (generator r2) data + clean-commit training of all four models.
+# Base configs are read from the RC commit (not the working copy). Budgets equal the best smoke runs; models are
+# marked smoke_test=false because they use the full planned budget for this hardware — they are still trained and
+# evaluated on synthetic data only, so release gates M5/P8 (real data) remain blocking.
+name: rc1
+smoke_test: false
+activate_if_better: true   # replace the active model only if at least as good on the same held-out split
+datasets:
+  - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
+  - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-multiscript-smoke.yaml, id: strata-synth-crops-v1-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-v2.yaml, id: strata-synth-crops-v2-r2, version: 0.2.0}
+  - {base: configs/synthetic/tables-v2.yaml, id: strata-synth-tables-v2-r2, version: 0.2.0}
+models:
+  - name: detector
+    base: configs/detection/smoke.yaml
+    evaluate: [{dataset: strata-synth-pages-r2, split: test}]
+  - name: recognizer
+    base: configs/recognition/v3-crops.yaml
+    evaluate:
+      - {dataset: strata-synth-crops-v2-r2, split: test}
+      - {dataset: strata-synth-crops-v1-r2, split: test}
+      - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
+  - name: layout
+    base: configs/layout/smoke.yaml
+    evaluate: [{dataset: strata-synth-layout-r2, split: test}]
+  - name: classifier
+    base: configs/document/classifier-smoke.yaml
+    evaluate: [{dataset: strata-synth-layout-r2, split: test}]
+pipeline_evaluation:
+  layout_dataset: strata-synth-layout-r2
+  pages_dataset: strata-synth-pages-r2
+  tables_dataset: strata-synth-tables-v2-r2

@@ -25,6 +25,7 @@ function routes(role: string): MockRoute[] {
   return [
     { path: "/me", body: envelope({ key_id: "k1", name: "ops", role, permissions: ["capabilities:read", "documents:read", "jobs:read", "models:read"] }) },
     { path: "/capabilities", body: envelope(capabilities) },
+    { path: "/auth/session", status: 401, body: errorEnvelope("unauthorized", "missing API key") },
     { path: "/health/live", body: envelope({ status: "live", version: "0.1.0" }) },
     { path: "/health/ready", status: 503, body: errorEnvelope("model_unavailable", "no active model resolves for: x") },
     { path: "/models", body: envelope([{ family: "strataocr-recognition-ctc", task: "recognition", active_version: "0.1.0+x", active_status: "experimental", version_count: 1 }]) },
@@ -46,6 +47,11 @@ function authFetch(role: string) {
   return { f: f as typeof fetch, inner };
 }
 
+/** The sign-in screen defaults to username/password; switch to the API-key form. */
+async function chooseApiKey() {
+  await userEvent.click(await screen.findByRole("button", { name: "Use an API key instead" }));
+}
+
 function renderApp(f: typeof fetch) {
   return render(
     <AuthProvider fetchImpl={f}>
@@ -60,6 +66,7 @@ describe("sign-in flow", () => {
   it("rejects an invalid key with the API error code and stores nothing", async () => {
     const { f } = authFetch("operator");
     renderApp(f);
+    await chooseApiKey();
     await userEvent.type(screen.getByLabelText("API key"), "sk_strata_wrong");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     const alert = await screen.findByRole("alert");
@@ -73,6 +80,7 @@ describe("sign-in flow", () => {
   it("validates the key, shows the role and the honest model banner, and signs out", async () => {
     const { f, inner } = authFetch("operator");
     renderApp(f);
+    await chooseApiKey();
     await userEvent.type(screen.getByLabelText("API key"), GOOD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
@@ -92,7 +100,9 @@ describe("sign-in flow", () => {
     expect(screen.getByText(/visible to admin keys only/)).toBeInTheDocument();
 
     await userEvent.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
-    expect(await screen.findByLabelText("API key")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    // API-key sign-out never calls the session logout endpoint
+    expect(inner.mock.calls.some((c) => String(c[0]) === "/api/v1/auth/logout")).toBe(false);
     expect(window.sessionStorage.getItem(SESSION_KEY)).toBeNull();
   });
 
@@ -108,7 +118,7 @@ describe("sign-in flow", () => {
     window.sessionStorage.setItem(SESSION_KEY, "sk_strata_revoked");
     const { f } = authFetch("readonly");
     renderApp(f);
-    expect(await screen.findByLabelText("API key")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(window.sessionStorage.getItem(SESSION_KEY)).toBeNull();
   });
 });

@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "decisions_agree": true,
+      "input_shape": [
+        1,
+        1,
+        256,
+        192
+      ],
+      "max_abs_diff": 1.9073486328125e-05,
+      "ok": true
+    },
+    {
+      "decisions_agree": true,
+      "input_shape": [
+        1,
+        1,
+        640,
+        480
+      ],
+      "max_abs_diff": 0.00017642974853515625,
+      "ok": true
+    },
+    {
+      "decisions_agree": true,
+      "input_shape": [
+        1,
+        1,
+        1024,
+        768
+      ],
+      "max_abs_diff": 0.00017452239990234375,
+      "ok": true
+    }
+  ],
+  "checkpoint_sha256": "bd4e509f92ee6e7a664ffd0034fb4e626b939aa56b853a7ff60b893ee5b26461",
+  "created_at": "2026-11-26T11:52:22.139381+00:00",
+  "model_version": "0.1.0+table-split-smoke-20261126-112006",
+  "note": "",
+  "onnx_file": "model.onnx",
+  "onnx_sha256": "76bd4941810d4c52fad3bdad868898d417b48365229d065b8cbc0cb0c456b60c",
+  "onnxruntime": "1.32.0",
+  "opset": 18,
+  "passed": true,
+  "task": "table",
+  "tolerance_atol": 0.001,
+  "torch": "2.15.0"
+}

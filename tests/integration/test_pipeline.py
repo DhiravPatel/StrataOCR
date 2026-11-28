@@ -196,3 +196,54 @@ def test_table_exports_html_and_csv_and_refuse_merged():
         export_result(_result_with_table(True), "table_csv")
     with pytest.raises(ValidationFailed):
         export_result(_result_with_table(False), "table_csv", table_index=3)
+
+
+def _table_inputs():
+    """A 3x3 ruled (or unruled) table block as the pipeline's _table() receives it."""
+    from types import SimpleNamespace
+
+    from tests.unit.test_tables import _page
+
+    def build(ruled: bool):
+        img, words, texts = _page(ruled=ruled)
+        wboxes = [SimpleNamespace(x0=a, y0=b, x1=c, y1=d) for a, b, c, d in words]
+        groups = [SimpleNamespace(word_indices=[i]) for i in range(len(words))]
+        lines = [SimpleNamespace(id=f"l{i}", words=[SimpleNamespace(text=t)]) for i, t in enumerate(texts)]
+        unit = SimpleNamespace(box=SimpleNamespace(x0=30, y0=32, x1=310, y1=126), lines=list(range(len(words))))
+        return img, unit, groups, wboxes, lines
+
+    return build
+
+
+@pytest.mark.parametrize("reader", ["rules", "hybrid", "learned"])
+def test_table_reader_routing(pipe, reader):
+    import copy
+    from dataclasses import replace
+
+    import torch
+
+    from strataocr.tables.learned import StrataTableNet, TableNetConfig, TableStructureModel
+
+    torch.manual_seed(0)
+    net = StrataTableNet(TableNetConfig(channels=[8, 16, 24, 32, 40], fpn_channels=16, input_long_side=256))
+    p = copy.copy(pipe)
+    p.cfg = replace(pipe.cfg, table_reader=reader)
+    p.table_model = TableStructureModel(net, None, "cpu")
+    p._lock = threading.Lock()
+    build = _table_inputs()
+    for ruled in (True, False):
+        img, unit, groups, wboxes, lines = build(ruled)
+        warnings: list = []
+        t = p._table(img, unit, groups, wboxes, lines, 0, img.shape[1], img.shape[0], warnings)
+        learned = reader == "learned" or (reader == "hybrid" and not ruled)
+        assert ("learned_structure" in t.warnings) is learned
+        assert t.structure_version.startswith("table-structure-learned") is (reader == "learned")
+        if reader == "hybrid":
+            assert "+table-structure-learned" in t.structure_version
+
+
+def test_invalid_table_reader_is_rejected(pipe):
+    from dataclasses import replace
+
+    with pytest.raises(ValueError):
+        OCRPipeline(pipe.detector, pipe.recognizer, config=replace(pipe.cfg, table_reader="magic"))

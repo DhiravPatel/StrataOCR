@@ -1,0 +1,210 @@
+{
+  "created_at": "2026-11-26T09:35:07.759643+00:00",
+  "dataset": {
+    "id": "strata-synth-layout-r2",
+    "origin": "synthetic",
+    "version": "0.2.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "Rver",
+      "page": "test-000000",
+      "ref": "River"
+    },
+    {
+      "hyp": "તૈ",
+      "page": "test-000000",
+      "ref": "નદી"
+    },
+    {
+      "hyp": "ac०.१ব",
+      "page": "test-000000",
+      "ref": "૭૮૦.૯૫"
+    },
+    {
+      "hyp": "ન્્્ો",
+      "page": "test-000000",
+      "ref": "નમસ્તે"
+    },
+    {
+      "hyp": "26/089008",
+      "page": "test-000000",
+      "ref": "26/02/2008"
+    },
+    {
+      "hyp": "ખતવૈનય",
+      "page": "test-000000",
+      "ref": "આરોગ્ય"
+    },
+    {
+      "hyp": "ણં",
+      "page": "test-000000",
+      "ref": "ણાં"
+    },
+    {
+      "hyp": "છ",
+      "page": "test-000000",
+      "ref": "છે"
+    },
+    {
+      "hyp": "967%",
+      "page": "test-000000",
+      "ref": "9676"
+    },
+    {
+      "hyp": "પ",
+      "page": "test-000000",
+      "ref": "પજગ્યિં"
+    },
+    {
+      "hyp": "કવો્ૈત",
+      "page": "test-000000",
+      "ref": "ક્ઞેંણૌસ"
+    },
+    {
+      "hyp": "ઉિત",
+      "page": "test-000000",
+      "ref": "કિંમત"
+    },
+    {
+      "hyp": "નભ",
+      "page": "test-000000",
+      "ref": "ગામ"
+    },
+    {
+      "hyp": "tat",
+      "page": "test-000000",
+      "ref": "tax"
+    },
+    {
+      "hyp": "ঝક",
+      "page": "test-000000",
+      "ref": "ગ્રાહક"
+    },
+    {
+      "hyp": "પકતતી",
+      "page": "test-000000",
+      "ref": "પ્રકરણ"
+    },
+    {
+      "hyp": "સસોશ",
+      "page": "test-000000",
+      "ref": "રસીદ"
+    },
+    {
+      "hyp": "₹6,84৫",
+      "page": "test-000000",
+      "ref": "₹6,646,762"
+    },
+    {
+      "hyp": "ષ્વૈ",
+      "page": "test-000000",
+      "ref": "પાણી"
+    },
+    {
+      "hyp": "સૈર",
+      "page": "test-000000",
+      "ref": "શહેર"
+    },
+    {
+      "hyp": "10102030",
+      "page": "test-000000",
+      "ref": "10/10/2030"
+    },
+    {
+      "hyp": "છી",
+      "page": "test-000000",
+      "ref": "દંધી"
+    },
+    {
+      "hyp": "िਿণ",
+      "page": "test-000000",
+      "ref": "શિક્ષણ"
+    },
+    {
+      "hyp": "ধમ",
+      "page": "test-000000",
+      "ref": "હવામાન"
+    },
+    {
+      "hyp": "₹4,101,90",
+      "page": "test-000000",
+      "ref": "₹4,101,890"
+    },
+    {
+      "hyp": "105",
+      "page": "test-000000",
+      "ref": "1075"
+    },
+    {
+      "hyp": "ષ્રત",
+      "page": "test-000000",
+      "ref": "પર્વત"
+    },
+    {
+      "hyp": "ભીમ",
+      "page": "test-000000",
+      "ref": "તારીખ"
+    },
+    {
+      "hyp": "+91 72838",
+      "page": "test-000000",
+      "ref": "+91 72828 96073"
+    },
+    {
+      "hyp": "08/001996",
+      "page": "test-000000",
+      "ref": "08/08/1996"
+    }
+  ],
+  "language_filter": null,
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; reading order = fraction of matched word pairs ordered as in GT (block order, line/row, column, x); unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.935458,
+    "detection_recall": 0.971808,
+    "e2e_cer": 0.134673,
+    "gt_words": 11812,
+    "matched_word_accuracy": 0.854517,
+    "pred_words": 12271,
+    "reading_order_accuracy": 0.971831,
+    "reading_order_pairs": 1208316,
+    "word_accuracy": 0.830427
+  },
+  "models": {
+    "classifier": {
+      "checkpoint_sha256": "dea09f430d91fac2b589bcada1dd3b9e93395d645f2056d59028e3dca7ca259a",
+      "family": "strataocr-doc-classifier",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+doccls-smoke-20261125-151101"
+    },
+    "detector": {
+      "checkpoint_sha256": "63533b4f1dba259592eff7f05fbcf4775daa08df9b4750c34e0e4f23099a419e",
+      "family": "strataocr-detection-seg",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc1-detector-20261126-063438"
+    },
+    "layout": {
+      "checkpoint_sha256": "8dd24a74bc9fdf9124e53388918d520a8b048c5d924499ac139fcb20cf4827e7",
+      "family": "strataocr-layout-seg",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc1-layout-20261126-074132"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "16e57ff066a0f4b92cb45133f72f536ee236d6301bf81d6f0f6b620b7b843423",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc1-recognizer-20261126-065322"
+    }
+  },
+  "pages": 80,
+  "split": "test",
+  "task": "end_to_end"
+}

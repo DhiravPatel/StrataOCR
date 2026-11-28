@@ -97,6 +97,7 @@ class StrataDetNet(nn.Module):
                 nn.init.ones_(m.weight)
                 nn.init.zeros_(m.bias)
         nn.init.normal_(self.head.weight, std=0.01)
+        assert self.head.bias is not None
         nn.init.constant_(self.head.bias, -2.0)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

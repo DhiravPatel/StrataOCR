@@ -56,3 +56,23 @@ def test_rejects_traversal_and_tamper(tmp_path):
         tar.addfile(info, io.BytesIO(b"x"))
     with pytest.raises(IntegrityError):
         restore_backup(nomanifest, tmp_path / "r2")
+
+
+def test_backup_never_contains_browser_sessions(tmp_path):
+    from strataocr.api import accounts
+    from strataocr.api.storage import Store
+
+    data = tmp_path / "var"
+    st = Store(data)
+    ws = st.ensure_workspace("ws-a")
+    user = st.create_user(ws["id"], "alice", "Alice", "admin", accounts.hash_password("correct horse battery staple"))
+    token = accounts.new_token()
+    st.create_session(user, accounts.token_hash(token), accounts.new_token(), __import__("datetime").timedelta(hours=1))
+    create_backup({"data": data}, tmp_path / "b.tar.gz")
+    with tarfile.open(tmp_path / "b.tar.gz") as tar:
+        blob = tar.extractfile([m for m in tar.getmembers() if m.name.endswith("metadata.sqlite")][0]).read()
+    assert accounts.token_hash(token).encode() not in blob  # not even in free pages
+    restore_backup(tmp_path / "b.tar.gz", tmp_path / "restored")
+    with sqlite3.connect(tmp_path / "restored" / "data" / "metadata.sqlite") as c:
+        assert c.execute("SELECT COUNT(*) FROM sessions").fetchone() == (0,)
+        assert c.execute("SELECT username FROM users").fetchone() == ("alice",)

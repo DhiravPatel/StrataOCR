@@ -22,6 +22,12 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0016](ADR-0016-table-structure-baseline.md) | Table structure recognition baseline | Accepted (baseline) |
 | [0017](ADR-0017-document-intelligence.md) | Document classification and evidence-only fields | Accepted |
 | [0018](ADR-0018-release-hardening.md) | Release gates, benchmarks, ONNX parity, supply chain, operations | Accepted |
+| [0019](ADR-0019-release-candidate-builds.md) | Reproducible release-candidate builds from a clean commit | Accepted |
+| [0020](ADR-0020-learned-table-structure.md) | Learned table structure model (StrataTableNet) and hybrid table reader | Accepted |
+| [0021](ADR-0021-users-sessions-csrf.md) | Users, browser sessions with CSRF protection, audit review | Accepted |
+| [0022](ADR-0022-annotations.md) | Human annotations: revisions, four-eyes review, fail-closed dataset export | Accepted |
+| [0023](ADR-0023-evaluation-comparison.md) | Comparing model versions on identical held-out data (noise-aware) | Accepted |
+| [0024](ADR-0024-mfa-totp.md) | Multi-factor authentication (TOTP) for Studio users | Proposed (dependency decision pending) |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

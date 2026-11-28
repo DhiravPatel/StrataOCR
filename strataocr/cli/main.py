@@ -182,6 +182,11 @@ def cmd_train(args) -> int:
 
         cfg = load_layout_config(args.config)
         trainer_cls = LayoutTrainer
+    elif task == "table":
+        from strataocr.training.tables import TableTrainer, load_table_config
+
+        cfg = load_table_config(args.config)
+        trainer_cls = TableTrainer
     elif task == "classification":
         from strataocr.training.classification import ClassificationTrainer, load_classification_config
 
@@ -202,7 +207,7 @@ def cmd_train(args) -> int:
         cfg.data.max_samples = min(cfg.data.max_samples or 512, 512)
         if task == "recognition":
             cfg.data.max_validation_samples = 128
-        else:
+        elif "max_validation_pages" in type(cfg.data).model_fields:
             cfg.data.max_validation_pages = 5
     elif args.max_steps:
         cfg.training.max_steps = args.max_steps
@@ -275,6 +280,21 @@ def cmd_evaluate(args) -> int:
         rep = evaluate_doc_classifier(DocClassifier.from_artifact(art, args.device), art, args.manifest, args.split)
         write_model_card(art)
         _print({k: v for k, v in rep.items() if k != "confusion"} if not args.json else rep, True)
+        return 0
+    if read_provenance(art).task == "table":
+        from strataocr.evaluation.table_eval import HEADLINE, evaluate_table_model
+        from strataocr.tables.learned import TableStructureModel
+
+        rep = evaluate_table_model(TableStructureModel.from_artifact(art, args.device), art, args.manifest,
+                                   args.split, max_pages=args.max_samples)
+        write_model_card(art)
+        if args.json:
+            _print(rep, True)
+        else:
+            print(f"{rep['model']['version']} on {rep['dataset']['id']}:{rep['split']} ({rep['samples']} tables)")
+            for k in HEADLINE:
+                print(f"  {k}: learned {rep['metrics'].get(k)}  hybrid {rep['hybrid']['metrics'].get(k)}  "
+                      f"baseline {rep['baseline']['metrics'].get(k)}")
         return 0
     if read_provenance(art).task == "detection":
         from strataocr.evaluation.detection_eval import evaluate_detector
@@ -379,6 +399,57 @@ def cmd_models_activate(args) -> int:
     e = reg.activate(entry["family"], args.version)
     note = "" if e["status"] == "stable" else f"  WARNING: status is {e['status']} — results will be flagged"
     print(f"active {e['family']} = {e['version']}{note}")
+    return 0
+
+
+def cmd_models_deactivate(args) -> int:
+    from strataocr.registry.registry import ModelRegistry
+
+    if not _confirm(f"Stop using the active {args.family} model for inference?", args.yes):
+        print("aborted")
+        return 1
+    v = ModelRegistry(args.artifacts).deactivate(args.family)
+    print(f"deactivated {args.family} (was {v}); optional families fall back to the rule-based path")
+    return 0
+
+
+def cmd_models_compare(args) -> int:
+    """Compare version B against version A on shared held-out splits (reports from `strataocr evaluate`)."""
+    from strataocr.evaluation.compare import compare_artifacts
+    from strataocr.registry.registry import ModelRegistry
+
+    reg = ModelRegistry(args.artifacts)
+    ea, eb = reg.find_version(args.version_a), reg.find_version(args.version_b)
+    if ea["family"] != eb["family"]:
+        raise StrataError(f"versions belong to different families ({ea['family']} vs {eb['family']})")
+    rep = compare_artifacts(ea["artifact_dir"], eb["artifact_dir"])
+    if args.json:
+        _print({"family": ea["family"], "a": ea["version"], "b": eb["version"], **rep}, True)
+        return 0
+    print(f"{ea['family']}: A={ea['version']}  B={eb['version']}")
+    if not rep["comparisons"]:
+        print("  no shared held-out split (same annotations); evaluate both versions on the same split first")
+    for c in rep["comparisons"]:
+        ds = c["dataset"]
+        print(f"\n[{ds['id']} {ds['version']} :{ds['split']}] {ds['samples']} samples, origin {ds['origin']}"
+              + ("" if c["comparable"] else "  NOT COMPARABLE: " + "; ".join(c["reasons"])))
+        for w in c["warnings"]:
+            print(f"  ! {w}")
+        for m in c["metrics"]:
+            arrow = "higher" if m["higher_is_better"] else "lower"
+            if m.get("paired"):
+                lo, hi = m["paired"]["ci95"]
+                noise = f" (paired 95% CI [{lo:+.4f}, {hi:+.4f}], p={m['paired']['p_value']})"
+            else:
+                noise = f" (approx. noise ±{m['noise_95']:.4f})" if m["noise_95"] is not None else " (no test)"
+            print(f"  {m['metric']:<38} A {m['a']!s:<10} B {m['b']!s:<10} Δ {m['delta']!s:<10} {m['change']} "
+                  f"[{arrow} is better]{noise}")
+        if c["primary"]:
+            pr = c["primary"]
+            print(f"  primary {pr['metric']}: B at least as good as A: {pr['b_at_least_as_good']} ({pr['change']})")
+    for side, rows in (("A", rep["only_a"]), ("B", rep["only_b"])):
+        for r in rows:
+            print(f"  only {side}: {r['dataset']['id']} {r['dataset']['version']}:{r['split']}")
     return 0
 
 
@@ -574,6 +645,14 @@ def cmd_benchmark(args) -> int:
     return 0
 
 
+def cmd_release_build_rc(args) -> int:
+    from strataocr.release.candidate import RCBuild
+
+    report = RCBuild(Path.cwd(), Path(args.plan), Path(args.artifacts)).build()
+    print(f"RC report: {report}")
+    return 0
+
+
 def cmd_release_check(args) -> int:
     from strataocr.release.gates import check_release
 
@@ -638,6 +717,99 @@ def cmd_admin_list_keys(args) -> int:
         for r in rows:
             state = f"revoked {r['revoked_at']}" if r["revoked_at"] else "active"
             print(f"{r['id']}  {r['workspace']}  {r['role']:<8}  {r['key_prefix']}...  {r['name']}  [{state}]")
+    return 0
+
+
+def _read_password(args, username: str) -> tuple[str, bool]:
+    """Password from stdin (``--password-stdin``), an interactive prompt, or generated. Never from argv."""
+    import getpass
+    import sys
+
+    from strataocr.api import accounts
+
+    if args.password_stdin:
+        raw = sys.stdin.readline().rstrip("\r\n")
+        return accounts.check_password_policy(raw, username), False
+    if args.generate_password or not sys.stdin.isatty():
+        return accounts.new_token()[:24], True
+    a = getpass.getpass("New password: ")
+    if a != getpass.getpass("Repeat password: "):
+        raise StrataError("passwords do not match")
+    return accounts.check_password_policy(a, username), False
+
+
+def _store_user(args):
+    from strataocr.api.storage import Store
+
+    store = Store(args.data_dir)
+    match = [u for u in store.list_users() if u["username"] == args.username.strip().lower()]
+    if not match:
+        raise StrataError(f"no user named {args.username!r}")
+    return store, match[0]
+
+
+def cmd_admin_create_user(args) -> int:
+    from strataocr.api import accounts
+    from strataocr.api.storage import Store
+
+    store = Store(args.data_dir)
+    ws = store.ensure_workspace(args.workspace)
+    username = accounts.normalize_username(args.username)
+    pw, generated = _read_password(args, username)
+    user = store.create_user(ws["id"], username, args.display_name or username, args.role, accounts.hash_password(pw))
+    store.audit(ws["id"], None, "user.create", user["id"], None,
+                {"username": username, "role": args.role, "via": "cli", "generated_password": generated})
+    out = {"workspace": ws["name"], "user_id": user["id"], "username": username, "role": user["role"]}
+    if generated:
+        out["password"] = pw
+    if args.json:
+        _print(out, True)
+    else:
+        print(f"user {username} ({user['id']}) role {user['role']} in workspace {ws['name']}")
+        if generated:
+            print(f"one-time password: {pw}")
+            print("Share it securely; it is shown only once. The user should change it after signing in.")
+    return 0
+
+
+def cmd_admin_list_users(args) -> int:
+    from strataocr.api.storage import Store
+
+    rows = Store(args.data_dir).list_users()
+    if args.json:
+        _print(rows, True)
+        return 0
+    if not rows:
+        print("no users")
+    for u in rows:
+        state = "disabled" if u["disabled_at"] else ("locked" if u["locked_until"] else "active")
+        print(f"{u['id']}  {u['workspace']}  {u['role']:<8}  {u['username']}  [{state}]  "
+              f"last login {u['last_login_at']}")
+    return 0
+
+
+def cmd_admin_reset_password(args) -> int:
+    from strataocr.api import accounts
+
+    store, user = _store_user(args)
+    pw, generated = _read_password(args, user["username"])
+    revoked = store.set_password(user["workspace_id"], user["id"], accounts.hash_password(pw))
+    store.audit(user["workspace_id"], None, "user.password_reset", user["id"], None,
+                {"via": "cli", "sessions_revoked": revoked, "generated_password": generated})
+    print(f"password reset for {user['username']}; {revoked} session(s) signed out")
+    if generated:
+        print(f"one-time password: {pw}")
+    return 0
+
+
+def cmd_admin_set_user(args) -> int:
+    store, user = _store_user(args)
+    disabled = True if args.disable else False if args.enable else None
+    updated, changes = store.update_user(user["workspace_id"], user["id"], role=args.role, disabled=disabled)
+    if changes:
+        store.audit(user["workspace_id"], None, "user.update", user["id"], None, {**changes, "via": "cli"})
+    state = "disabled" if updated["disabled_at"] else "active"
+    print(f"{updated['username']}: role {updated['role']}, {state}" + ("" if changes else " (no change)"))
     return 0
 
 
@@ -717,6 +889,14 @@ def build_parser() -> argparse.ArgumentParser:
     ma = m.add_parser("activate")
     ma.add_argument("version")
     ma.set_defaults(fn=cmd_models_activate)
+    mc = m.add_parser("compare", help="compare two versions on shared held-out splits (from evaluation reports)")
+    mc.add_argument("version_a")
+    mc.add_argument("version_b")
+    mc.set_defaults(fn=cmd_models_compare)
+    md = m.add_parser("deactivate", help="stop using a family's active model (audited; version stays registered)")
+    md.add_argument("family")
+    md.add_argument("--yes", action="store_true")
+    md.set_defaults(fn=cmd_models_deactivate)
     mo = m.add_parser("export-onnx", help="export to ONNX and verify parity against PyTorch")
     mo.add_argument("version")
     mo.set_defaults(fn=cmd_models_export_onnx)
@@ -788,6 +968,9 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--run-tests", action="store_true")
     rc.add_argument("--output", "-o")
     rc.set_defaults(fn=cmd_release_check)
+    rb = rel.add_parser("build-rc", help="reproducible release-candidate build from the clean HEAD commit")
+    rb.add_argument("--plan", required=True)
+    rb.set_defaults(fn=cmd_release_build_rc)
 
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
@@ -796,7 +979,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--data-dir", default="var")
     s.set_defaults(fn=cmd_serve)
 
-    ad = sub.add_parser("admin", help="API administration (keys)").add_subparsers(dest="sub", required=True)
+    ad = sub.add_parser("admin", help="API administration (keys, users)").add_subparsers(dest="sub", required=True)
     ack = ad.add_parser("create-key", help="create an API key (printed once)")
     ack.add_argument("--workspace", required=True)
     ack.add_argument("--role", required=True, choices=["admin", "operator", "reviewer", "readonly"])
@@ -806,6 +989,36 @@ def build_parser() -> argparse.ArgumentParser:
     alk = ad.add_parser("list-keys", help="list API keys (hashes and raw keys are never shown)")
     alk.add_argument("--data-dir", default="var")
     alk.set_defaults(fn=cmd_admin_list_keys)
+
+    def pw_opts(sp) -> None:
+        g = sp.add_mutually_exclusive_group()
+        g.add_argument("--password-stdin", action="store_true", help="read the password from the first stdin line")
+        g.add_argument("--generate-password", action="store_true", help="generate a one-time password (printed once)")
+
+    acu = ad.add_parser("create-user", help="create a Studio user (password via prompt, stdin or generated)")
+    acu.add_argument("--workspace", required=True)
+    acu.add_argument("--username", required=True)
+    acu.add_argument("--role", required=True, choices=["admin", "operator", "reviewer", "readonly"])
+    acu.add_argument("--display-name")
+    acu.add_argument("--data-dir", default="var")
+    pw_opts(acu)
+    acu.set_defaults(fn=cmd_admin_create_user)
+    alu = ad.add_parser("list-users", help="list users (password hashes are never shown)")
+    alu.add_argument("--data-dir", default="var")
+    alu.set_defaults(fn=cmd_admin_list_users)
+    arp = ad.add_parser("reset-password", help="set a new password, clear lockout, sign out all sessions")
+    arp.add_argument("--username", required=True)
+    arp.add_argument("--data-dir", default="var")
+    pw_opts(arp)
+    arp.set_defaults(fn=cmd_admin_reset_password)
+    asu = ad.add_parser("set-user", help="change a user's role or disable/enable them (audited)")
+    asu.add_argument("--username", required=True)
+    asu.add_argument("--role", choices=["admin", "operator", "reviewer", "readonly"])
+    en = asu.add_mutually_exclusive_group()
+    en.add_argument("--disable", action="store_true")
+    en.add_argument("--enable", action="store_true")
+    asu.add_argument("--data-dir", default="var")
+    asu.set_defaults(fn=cmd_admin_set_user)
     return p
 
 

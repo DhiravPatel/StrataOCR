@@ -40,3 +40,107 @@ in the pipeline: without it, behaviour is unchanged (geometric order, type "text
 - No footer class is generated synthetically yet.
 - Reading-order ground truth comes from template generation order.
 - The model needs real annotated layouts before any claim about real documents.
+
+## Amendment (2026-11-27): rare tiny classes and class weighting (T-052)
+**Finding.** The RC1 layout model finds 0 of 27 `page_number` regions on the r2 test split; the previous model finds 26.
+Inside the ground-truth boxes, RC1's mean page_number probability is 0.08, against 0.55 for the previous model, and it
+predicts the class on only 3 of the 27 pages. So the class was never learned. Ruled out:
+- the data: page_number count, size (≈26×12 px) and position are identical in both datasets, and no target vanishes;
+- the config: identical apart from data paths;
+- the loss code: identical;
+- early checkpoint selection: best step 2500 of 2805.
+
+**Root cause (evidenced, not yet confirmed by retraining).** page_number is **0.02%** of foreground target pixels, about
+3,000× fewer than paragraph. Uniform cross-entropy weights give it almost no gradient, so whether it is learned
+depends on the training trajectory.
+
+**Change.** `data.class_weighting: inverse_sqrt_frequency` (opt-in; the default `none` keeps existing configs
+byte-reproducible). Class c gets weight sqrt(median_freq / freq_c), clipped to [1, `class_weight_cap`] (default 10), computed
+deterministically from the training targets and recorded in the artifact provenance (`training_summary.class_weights`).
+On r2 this gives page_number 10 (capped), header 3.6, caption 1.7, heading 1.6, and ≈1 for the rest.
+
+**Status.** The controlled experiment `configs/layout/weighted-r2.yaml` is identical to the RC1 run except for the
+weighting. It was paused at step 550 of 2805 because the host was under severe memory pressure from unrelated workloads
+(about 30 GB swap, load average 173), which stalled the MPS backend. Resume it when the machine is quiet with
+`strataocr train --config configs/layout/weighted-r2.yaml --resume artifacts/experiments/layout-weighted-r2/layout-weighted-r2-20261126-165906`.
+Acceptance: page_number F on the r2 test split is restored, and the overall F is not worse in the paired comparison (ADR-0023).
+Until then, the weighting is not used by any release plan.
+
+### Update (2026-11-27): the class-weighting hypothesis is refuted
+The controlled retraining completed: `0.1.0+layout-weighted-r2-20261126-165906`, page_number weight 10, otherwise the RC1
+recipe. It still finds **0 of 27** page numbers. Its overall F is 0.950 against RC1's 0.948 (paired CI
+[−0.0046, +0.0093], within noise), and it predicts page_number on **no** page at all.
+
+Further checks:
+- Training targets are correctly aligned with the ink (13% ink inside page_number targets; about 3×8 output px).
+- Train and test ink are the same in both datasets.
+- Overfitting 16 pages that contain page numbers for 400 steps learns paragraph (F 0.89–0.91), but page_number gives zero
+  predictions on both datasets, **with or without weight 10**.
+
+So the signal is aligned and strongly weighted, yet never learned by the current training code. The only model that
+learned the class was trained on 2026-11-25, before the first commit, so its exact code cannot be recovered. Its provenance
+records the same config and classes.
+
+**Open.** Next steps: a longer overfit with per-step page_number logits and argmax counts, then the loss's interaction with
+3×8-pixel blobs (Dice over the batch, background weight 0.4) and the postprocessing thresholds (`min_area_px=2`,
+`min_score=0.4`).
+
+**Disposition.**
+- The weighting option stays (tested, opt-in), but it is documented as **not effective** for this defect and is not used by any plan.
+- The weighted model stays registered as *experimental*. It is not activated. The RC collapse block would refuse it
+  against the active model, as `strataocr models compare` shows.
+
+### Update (2026-11-27, later): root cause found in overfit diagnostics; full confirmation run pending
+`scripts/layout_overfit_trace.py` overfits 16 r2 training pages that contain page numbers. Every 100 steps it traces
+page_number's probability on its own target pixels and the share of those pixels it wins the argmax on:
+
+| variant (from scratch unless noted) | p(page_number) on target | pixels won |
+|---|---|---|
+| current loss: pixel-mean CE + batch Dice | 0.06–0.07, flat for 1,200 steps | 0% |
+| CE only (no Dice) | ≈0.06 at 700 steps | 0% |
+| page_number weight 10 (pixel-mean) | — | 0% at 400 steps |
+| input_long_side 1024 | ≈0.06 at 800 steps | 0% |
+| **class-mean CE + Dice** (`loss_reduction: class_mean`) | **0.92–0.99 from step 100** | **93–100%** |
+| fine-tune *from the working pre-git model* with the current loss | stays 0.90–0.98 | about 92–99% |
+
+Conclusions:
+- The targets are correct: fine-tuning keeps the class.
+- Dice, resolution and weighting are not the cause.
+- **Cause:** with pixel-mean CE, a ≈24-pixel class carries ≈0.004% of the gradient, so a model trained from scratch never leaves the
+  "background" solution for it. Averaging CE per present class (each class contributes equally) learns it within 100 steps.
+
+The class-mean and 1024 traces are in `artifacts/diagnostics/t052/`. The first four rows came from an earlier run of the
+same diagnostic whose files were lost when the machine restarted (they were in `/tmp`). The numbers are as observed, and
+each row can be reproduced with `--mode full|ce_only|weighted` and `--init <artifact>`.
+
+**Fix (opt-in):** `data.loss_reduction: class_mean`; the default stays `pixel_mean`, so existing configs reproduce.
+
+**Confirmation:** the full controlled run `configs/layout/classmean-r2.yaml` is the RC1 recipe with only this change. Acceptance:
+page_number restored on the r2 test split, and the overall F not worse than RC1 in the paired comparison.
+
+### Update: full runs
+- **`class_mean`** (`0.1.0+layout-classmean-r2-20261127-161721`, RC1 recipe + this change). On the r2 test split, page_number goes
+  **0.00 → 0.78**, which confirms the root cause on a full run. But overall F is **0.823 vs RC1 0.948** (paired CI [−0.154, −0.094],
+  p = 0.0005): paragraph 0.92 → 0.65, form_field 0.97 → 0.79. The large classes get too little gradient at this budget.
+  Rejected; it stays experimental and is never activated.
+- **`pixel_plus_class_mean`** (the average of both reductions, `configs/layout/pixclass-r2.yaml`) is the next controlled run.
+  Same acceptance criteria. Validation F so far: 0.694 at step 500, 0.859 at 1000, 0.852 at 1500. That compares with 0.477
+  at step 1000 for `class_mean` and 0.872 at 1000 for the default loss, so the large classes keep most of their accuracy.
+  **Result after resuming and completing** (`0.1.0+layout-pixclass-r2-20261127-180305`): on the r2 test split, page_number is
+  **0.889** (RC1 0.00), macro F 0.954 (RC1 0.878), but overall F is **0.930**. That is significantly worse than RC1
+  (Δ −0.018, paired CI [−0.035, −0.002], p = 0.031) and than the active model (Δ −0.025, p = 0.0005); paragraph is 0.86 vs
+  0.92. **Rejected**: it stays experimental and is not activated. Validation (per class, from provenance) shows the same
+  pattern, so the mix can be **tuned on validation**. Having now seen the test split for these runs, it must not be used to choose
+  the mix. `data.class_mean_mix` (default 0.5) makes the share configurable. Next run: mix 0.2
+  (`configs/layout/pixclass20-r2.yaml`), judged first on validation per-class F, and only then once on test.
+  Training now logs per-class validation F (`f_<class>` in metrics.jsonl), so a collapsing class is visible during training.
+- **`pixel_plus_class_mean` with `class_mean_mix: 0.2`** (`0.1.0+layout-pixclass20-r2-20261128-053758`).
+  - Chosen on validation: val F 0.939, macro 0.960, page_number 0.889 (= the active model's validation value).
+  - Then tested once on the held-out split: page_number **0.963** (RC1 0.000; active model 0.963), macro F 0.960 (RC1 0.878),
+    overall F **0.946**. That is **not worse** in the paired comparison vs RC1 (Δ −0.002, CI [−0.018, +0.012], p = 0.83) or vs the
+    active model (Δ −0.009, CI [−0.022, +0.004], p = 0.16), with no collapse warnings.
+  - **This meets the T-052 acceptance criteria. The defect is resolved by a recipe change.**
+  - It becomes the RC2 layout recipe (`configs/release/rc2.yaml` overrides), so the production model is trained from a clean commit and judged by the RC machinery. It is **not** activated by hand: under the strict rule it is "not at least as good" as the active model (−0.009, within noise), which is exactly the open replacement-policy question.
+  (History: the run was paused at step 1685 of 2805. The host became too loaded to train (about 3 steps per hour after step 1600; even
+  `memory_pressure` hung), so the run was stopped with SIGINT. Resume state was saved and no artifact exported. It was resumed
+  with `--resume <run dir>` in a quiet window and completed.)

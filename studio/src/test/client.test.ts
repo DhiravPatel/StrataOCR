@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiClient, ApiError, describeError } from "../api/client";
+import { ApiClient, ApiError, CSRF_HEADER, describeError } from "../api/client";
 import { envelope, errorEnvelope, headersOf, mockFetch } from "./fetchMock";
 
 const KEY = "sk_strata_TESTKEY_abcdefghijklmnopqrstuvwxyz0123456789ABC";
@@ -128,5 +128,119 @@ describe("ApiClient", () => {
     const f = mockFetch([]);
     await client(f).modelVersion("fam", "0.1.0+rec/x").catch(() => undefined);
     expect(String(f.mock.calls[0]![0])).toBe("/api/v1/models/fam/versions/0.1.0%2Brec%2Fx");
+  });
+
+  it("uses same-origin credentials for every request", async () => {
+    const f = mockFetch([{ path: "/me", body: envelope({}) }, { path: "/health/live", body: envelope({}) }]);
+    await client(f).me();
+    await client(f).healthLive();
+    for (const call of f.mock.calls) expect((call[1] as RequestInit).credentials).toBe("same-origin");
+  });
+});
+
+describe("ApiClient CSRF handling", () => {
+  const CSRF = "csrf-token-in-memory-0123456789";
+  const ok = { body: envelope({ id: "u1" }) };
+
+  function sessionClient(f: typeof fetch) {
+    return new ApiClient({ getKey: () => null, getCsrfToken: () => CSRF, fetchImpl: f });
+  }
+
+  it("sends X-CSRF-Token on POST, PATCH and DELETE in session mode, never in the URL", async () => {
+    const f = mockFetch([
+      { method: "POST", path: "/admin/users", ...ok },
+      { method: "PATCH", path: "/admin/users/u1", ...ok },
+      { method: "DELETE", path: "/documents/d1", ...ok },
+      { method: "POST", path: "/auth/logout", ...ok },
+      { method: "POST", path: "/ocr/jobs", ...ok },
+    ]);
+    const c = sessionClient(f);
+    await c.createUser({ username: "bob", role: "readonly" });
+    await c.updateUser("u1", { disabled: true });
+    await c.deleteDocument("d1");
+    await c.logout();
+    await c.createJob("d1", "studio-idem");
+    expect(f.mock.calls).toHaveLength(5);
+    for (const call of f.mock.calls) {
+      const h = headersOf(call);
+      expect(h[CSRF_HEADER]).toBe(CSRF);
+      expect(h.Authorization).toBeUndefined();
+      expect(String(call[0])).not.toContain(CSRF);
+    }
+    expect((f.mock.calls[1]![1] as RequestInit).method).toBe("PATCH");
+    expect((f.mock.calls[2]![1] as RequestInit).method).toBe("DELETE");
+  });
+
+  it("does not send the CSRF token on GET requests", async () => {
+    const f = mockFetch([{ path: "/me", body: envelope({}) }, { path: "/audit", body: envelope([], { pagination: { limit: 50, offset: 0, total: 0 } }) }]);
+    const c = sessionClient(f);
+    await c.me();
+    await c.listAudit({ action: "user" });
+    for (const call of f.mock.calls) expect(headersOf(call)[CSRF_HEADER]).toBeUndefined();
+  });
+
+  it("never sends the CSRF token with an API key, even if one is available", async () => {
+    const f = mockFetch([{ method: "POST", path: "/admin/users", ...ok }, { method: "DELETE", path: "/admin/keys/k1", ...ok }]);
+    const c = new ApiClient({ getKey: () => KEY, getCsrfToken: () => CSRF, fetchImpl: f });
+    await c.createUser({ username: "bob", role: "readonly" });
+    await c.revokeKey("k1");
+    for (const call of f.mock.calls) {
+      expect(headersOf(call)[CSRF_HEADER]).toBeUndefined();
+      expect(headersOf(call).Authorization).toBe(`Bearer ${KEY}`);
+    }
+  });
+
+  it("login sends credentials only in the JSON body and no auth headers", async () => {
+    const f = mockFetch([{ method: "POST", path: "/auth/login", body: envelope({ csrf_token: "new", user: {} }) }]);
+    const s = await sessionClient(f).login("alice", "correct horse battery");
+    expect(s.csrf_token).toBe("new");
+    const [url, init] = f.mock.calls[0]!;
+    expect(String(url)).toBe("/api/v1/auth/login");
+    expect((init as RequestInit).body).toBe(JSON.stringify({ username: "alice", password: "correct horse battery" }));
+    expect(headersOf(f.mock.calls[0]!)[CSRF_HEADER]).toBeUndefined();
+    expect(headersOf(f.mock.calls[0]!).Authorization).toBeUndefined();
+  });
+
+  it("encodes audit filters as query parameters", async () => {
+    const f = mockFetch([{ path: "/audit", body: envelope([], { pagination: { limit: 50, offset: 50, total: 120 } }) }]);
+    const page = await sessionClient(f).listAudit({ limit: 50, offset: 50, action: "auth", actor: "a".repeat(32), since: "2026-11-01T00:00:00.000Z" });
+    expect(page.total).toBe(120);
+    expect(String(f.mock.calls[0]![0])).toBe(
+      `/api/v1/audit?limit=50&offset=50&action=auth&actor=${"a".repeat(32)}&since=2026-11-01T00%3A00%3A00.000Z`,
+    );
+  });
+
+  it("resets a password with an empty body to get a generated one", async () => {
+    const f = mockFetch([{ method: "POST", path: "/admin/users/u%201/password", body: envelope({ id: "u 1", sessions_revoked: 2, password: "x" }) }]);
+    await sessionClient(f).resetUserPassword("u 1").catch(() => undefined);
+    expect(String(f.mock.calls[0]![0])).toBe("/api/v1/admin/users/u%201/password");
+    expect((f.mock.calls[0]![1] as RequestInit).body).toBe("{}");
+  });
+  it("lists held-out evaluations with the family and version path-encoded", async () => {
+    const f = mockFetch([{ path: "/models/fam%2Fx/versions/0.1.0%2Brc%201/evaluations", body: envelope([]) }]);
+    const items = await client(f).modelEvaluations("fam/x", "0.1.0+rc 1");
+    expect(items).toEqual([]);
+    expect(String(f.mock.calls[0]![0])).toBe("/api/v1/models/fam%2Fx/versions/0.1.0%2Brc%201/evaluations");
+    expect(headersOf(f.mock.calls[0]!).Authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  it("compares versions with a and b as encoded query parameters (never in the path)", async () => {
+    const data = { family: "fam", a: "0.1.0+a&b=x", b: "0.2.0 b", comparisons: [], only_a: [], only_b: [], methodology: "m" };
+    const f = mockFetch([{ path: "/models/fam%20x/compare", body: envelope(data) }]);
+    const out = await client(f).compareVersions("fam x", "0.1.0+a&b=x", "0.2.0 b");
+    expect(out.methodology).toBe("m");
+    const url = String(f.mock.calls[0]![0]);
+    expect(url).toBe("/api/v1/models/fam%20x/compare?a=0.1.0%2Ba%26b%3Dx&b=0.2.0+b");
+    const q = new URL(url, "http://studio.test").searchParams;
+    expect(q.get("a")).toBe("0.1.0+a&b=x");
+    expect(q.get("b")).toBe("0.2.0 b");
+  });
+
+  it("surfaces the 422 for identical versions as an ApiError", async () => {
+    const f = mockFetch([{ path: "/models/fam/compare", status: 422, body: errorEnvelope("validation_failed", "choose two different versions") }]);
+    const e = (await client(f).compareVersions("fam", "v", "v").catch((x: unknown) => x)) as ApiError;
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e.status).toBe(422);
+    expect(e.code).toBe("validation_failed");
   });
 });

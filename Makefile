@@ -6,7 +6,7 @@ PYTHON_BOOT ?= python3.13
 .PHONY: install fonts format lint typecheck test test-unit test-model test-integration test-security \
         dataset-validate synthetic-smoke synthetic-pages-smoke model-smoke train-recognition-smoke \
         train-recognition-multiscript train-detection-smoke evaluate evaluate-recognition api-test \
-        studio-install studio-test studio-build docker-build docs-check all-checks clean-smoke
+        studio-install studio-test studio-build studio-e2e docker-build docs-check all-checks clean-smoke
 
 install:
 	test -d .venv || $(PYTHON_BOOT) -m venv .venv
@@ -79,6 +79,11 @@ studio-test:
 studio-build:
 	cd studio && npm run build
 
+# Real-browser journeys (headless Chromium) against the real API + active models, copied to a temp dir.
+# One-time: cd studio && npx playwright install chromium
+studio-e2e:
+	cd studio && npm run e2e
+
 docker-build:
 	$(PY) scripts/docker_build.py
 
@@ -103,6 +108,9 @@ benchmark:
 
 onnx-export:
 	$(PY) scripts/onnx_export_active.py
+
+release-rc:
+	$(CLI) release build-rc --plan configs/release/rc1.yaml
 
 release-check:
 	$(CLI) release check --output benchmarks/reports/release-gates.json

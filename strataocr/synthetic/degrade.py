@@ -40,7 +40,7 @@ def rotate(img: np.ndarray, rng: np.random.Generator, max_deg: float = 3.0) -> t
 def perspective(img: np.ndarray, rng: np.random.Generator, strength: float = 0.04) -> tuple[np.ndarray, np.ndarray]:
     h, w = img.shape
     d = strength * min(h, w) if min(h, w) > 200 else strength * h
-    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    src = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
     dst = src + rng.uniform(-d, d, size=(4, 2)).astype(np.float32)
     dst -= dst.min(axis=0)
     nw, nh = int(np.ceil(dst[:, 0].max())) + 1, int(np.ceil(dst[:, 1].max())) + 1
@@ -91,7 +91,10 @@ def jpeg(img, rng):
     ok, buf = cv2.imencode(".jpg", np.clip(img * 255, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, q])
     if not ok:  # pragma: no cover
         return img
-    return cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE).astype(np.float32) / 255.0
+    dec = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+    if dec is None:  # pragma: no cover - a just-encoded JPEG always decodes
+        return img
+    return dec.astype(np.float32) / 255.0
 
 
 def low_contrast(img, rng):

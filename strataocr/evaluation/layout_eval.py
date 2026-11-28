@@ -26,10 +26,11 @@ def evaluate_layout(artifact_dir: str | Path, manifest: str | Path, split: str =
         if ds.id == m.dataset.id and split in ds.splits_used:
             raise ValidationFailed(f"split {split!r} of {ds.id} was used for training/validation of this model")
     root, recs = load_page_records(manifest, split)
-    res = evaluate_layout_records(lm.model, lm.cfg, root, recs, lm.device)
+    rows: list[dict] = []
+    res = evaluate_layout_records(lm.model, lm.cfg, root, recs, lm.device, rows=rows)
     p = lm.provenance
     out = {
-        "report_version": 1,
+        "report_version": 2,
         "task": "layout",
         "created_at": datetime.now(UTC).isoformat(),
         "model": {
@@ -59,5 +60,9 @@ def evaluate_layout(artifact_dir: str | Path, manifest: str | Path, split: str =
         "evaluator_git_commit": git_commit(),
         "limitations": ["Synthetic template layouts only; no real annotated documents."],
     }
-    atomic_write_json(Path(artifact_dir) / "evaluations" / f"{m.dataset.id}-{m.dataset.version}-{split}.json", out)
+    from strataocr.evaluation.samples import write_samples
+
+    name = f"{m.dataset.id}-{m.dataset.version}-{split}.json"
+    out["per_sample"] = write_samples(artifact_dir, name, "layout", rows)
+    atomic_write_json(Path(artifact_dir) / "evaluations" / name, out)
     return out

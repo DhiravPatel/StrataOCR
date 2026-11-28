@@ -39,3 +39,25 @@ def test_interrupt_then_resume_completes(tmp_path, tiny_lines_dataset, monkeypat
     events = [json.loads(line)["event"] for line in (first.run_dir / "events.jsonl").read_text().splitlines()]
     assert "resumed" in events
     assert (resumed.artifact_dir / "provenance.json").is_file()
+
+
+def test_best_checkpoint_ties_prefer_later_step(tmp_path, monkeypatch):
+    """With a saturated validation metric, the later checkpoint must be kept (RC1 classifier regression)."""
+    from strataocr.training.detection import DetectionTrainer
+
+    t = DetectionTrainer.__new__(DetectionTrainer)
+    t.run_dir = tmp_path
+    t.best_metric, t.best_validation, t.last_eval_step = None, None, -1
+    t.model = type("M", (), {"state_dict": lambda self: {}})()
+    saved = []
+    monkeypatch.setattr("strataocr.training.detection.save_weights", lambda path, sd: saved.append(t.step))
+
+    class _Tracker:
+        def log(self, *a, **k):
+            pass
+
+    for step, f in ((250, 1.0), (500, 1.0), (744, 1.0)):
+        t.step = step
+        t.validate = lambda f=f: {"precision": f, "recall": f, "f_score": f, "small_text_recall": None}
+        t._eval(_Tracker())
+    assert t.best_validation["step"] == 744 and saved == [250, 500, 744]

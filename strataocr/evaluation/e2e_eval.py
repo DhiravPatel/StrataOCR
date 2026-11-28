@@ -21,7 +21,7 @@ from strataocr.preprocessing.input import read_gray
 from strataocr.training.detection import load_page_records
 
 
-def gt_word_rank(g, block_order: dict[str, int]) -> tuple | None:
+def gt_word_rank(g, block_order: dict[str, int | None]) -> tuple | None:
     """Ground-truth reading rank of a word: (block order, line or table row, table column, x)."""
     from strataocr.synthetic.pages import _block_key
 

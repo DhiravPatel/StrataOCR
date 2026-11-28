@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-11-25 (session 1). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-11-27 (session 11). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** early research build. The first vertical slice (scratch recognizer) and the full detection →
 recognition → reading order pipeline exist, are tested and were trained for real. Everything was trained
@@ -42,17 +42,210 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Exports json/txt/md/csv + **searchable PDF** (image + invisible Unicode text layer); visualization | done | `pipeline/export.py`, `pipeline/searchable_pdf.py`, `pipeline/visualize.py` | `test_searchable_pdf_text_layer_round_trip` (Latin, ₹, Devanagari, Tamil, Gujarati, Gurmukhi, Malayalam extract back exactly), API PDF export test | text inserted unshaped (selection highlight approximate inside words); CSV = lines, not tables |
 | Evaluation reports (recognition, detection, E2E) | done | `strataocr/evaluation/` | integration | – |
 | Registry lifecycle (experimental/candidate/stable, audit, rollback, model cards) | done | `strataocr/registry/` | integration | rollback path untested |
-| REST API (auth, roles, workspaces, jobs, rate limits, envelope) | done (delegated, verified by test run) | `strataocr/api/`, `docs/api/README.md` | 50 API/SDK/security tests | worker threads, not processes; cancel is cooperative; in-memory rate limits |
+| REST API (API keys + user sessions with CSRF, roles, workspaces, jobs, rate limits, envelope, filtered audit) | done | `strataocr/api/`, `docs/api/README.md`, ADR-0021 | API/SDK/security tests incl. `tests/security/test_sessions_csrf.py` | in-memory rate limits; no MFA/SSO (T-049) |
 | Python SDK | done | `strataocr/sdk/` | `tests/integration/test_sdk.py` | – |
 | CLI | done | `strataocr/cli/main.py` | integration | – |
 | Backup/restore | done | `strataocr/ops/backup.py` | `test_backup_restore.py` | – |
 | Docker/compose | written, **unverified** | `deployment/` | – | Docker daemon not running on dev machine; build not executed |
-| Studio (React/TS/Vite/Tailwind) | done (delegated; verified: typecheck, 26 vitest tests, build, live API smoke 39 checks) | `studio/` | `studio/src/test/*` | signed-in screens not clicked through in a real browser; annotation/evaluation-comparison marked unavailable (no API) |
+| Studio (React/TS/Vite/Tailwind) | done (password or API-key sign-in, Users and Audit pages) | `studio/` | `studio/src/test/*` (58), `studio/e2e/` (7 Playwright journeys) | annotation/evaluation-comparison marked unavailable (no API, T-035); Chromium only in e2e |
 | Layout model (StrataLayoutNet), layout-aware reading order | done (synthetic evidence) | `strataocr/layout/`, `pipeline/reading_order.py` | `tests/unit/test_layout.py`, property tests | no footer class; synthetic only |
-| Table structure (deterministic baseline), HTML/CSV export | done (baseline) | `strataocr/tables/` | `tests/unit/test_tables.py`, export tests | synthetic tables have no spans; learned model pending |
+| Table structure: rule-based + learned StrataTableNet (hybrid reader), HTML/CSV export | done (synthetic evidence) | `strataocr/tables/` | `tests/unit/test_tables.py`, `tests/model/test_table_net.py`, routing + export tests | synthetic tables only; unruled tables not improved by the learned model (T-047) |
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 13 (2026-11-28): T-052 resolved
+
+The work is uncommitted.
+
+| Item | Result | Evidence |
+|---|---|---|
+| 50/50 mix (resumed and completed) | Test: page_number 0.889, overall F 0.930. Significantly worse than RC1 (p = 0.031) and the active model (p = 0.0005) → rejected | `strataocr models compare` |
+| Method | Per-class validation F is read from provenance (the evaluator refuses training/validation splits by design). From now on the mix is chosen on validation, with one test check. Training logs per-class validation F (`f_<class>`) | ADR-0015, `test_validation_logs_per_class_f_as_scalars` |
+| **0.2 mix** (`data.class_mean_mix`) | Val: F 0.939, pn 0.889. **Test: page_number 0.963 (RC1 0.000), overall F 0.946, not worse in the paired test vs RC1 (p = 0.83) or vs the active model (p = 0.16), no collapse warning** → T-052 acceptance met. Now the RC2 layout recipe; not activated by hand (strict rule vs active: −0.009, within noise = the open policy question) | `configs/release/rc2.yaml`, ADR-0015 |
+| RC plan safety | The plan test applies each model's overrides like the orchestrator and validates the result (a misspelled key is rejected) | `tests/unit/test_release_candidate.py` |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **346 passed** (157.6 s).
+- `ruff` is clean.
+- `mypy` → Success.
+- `release check` → 26/35, P7 OK.
+
+## Session 12 (2026-11-27/28): T-052 root cause found; candidate fix in progress
+
+The work is uncommitted.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Diagnostic tool | `scripts/layout_overfit_trace.py`: overfits pages that contain a class and traces its probability, argmax share, logit gap and the winning class, with loss modes and `--init` | `artifacts/diagnostics/t052/*.jsonl` |
+| **Root cause** | Pixel-mean CE gives a ≈24-px class ≈0.004% of the gradient, so from-scratch training never learns page_number. From scratch, the current loss, CE without Dice, weight ×10 and 1024 px all stay at p≈0.06 with 0% of pixels won. **Class-mean CE learns it within 100 steps** (p 0.92–0.99, 93–100% won). Fine-tuning the working pre-git model with the current loss keeps it, so the targets are correct | ADR-0015 updates |
+| Full run `class_mean` | page_number **0.00 → 0.78** on the r2 test split, but overall F **0.948 → 0.823** (paired CI [−0.154, −0.094]). **Rejected**; it stays experimental | `strataocr models compare` |
+| Full run `pixel_plus_class_mean` | Val F 0.859 at step 1000 (default loss 0.872, class_mean 0.477). **Paused at step 1685/2805** by host overload (≈3 steps/h), stopped with SIGINT, resume state saved, no artifact, **no result claimed** | `artifacts/logs/layout-pixclass-r2.log` |
+| Code | `data.loss_reduction: pixel_mean (default) \| class_mean \| pixel_plus_class_mean`; existing configs are unchanged | `tests/unit/test_layout_class_weights.py` (5) |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **344 passed** (79.1 s), after fixing 1 failure and 2 mypy errors from this session's change.
+- `ruff` is clean.
+- `mypy` → Success.
+- `release check` → 26/35, P7 OK.
+
+## Session 11 (2026-11-27): table-structure editing (T-050), TOTP core (T-049), T-052 hypothesis refuted
+
+The work is uncommitted.
+
+| Item | Result | Evidence |
+|---|---|---|
+| T-052 controlled retraining | Resumed from step 550 and completed (2805 steps, val F 0.943). Held-out: page_number is **still 0/27**; overall F 0.950 vs RC1 0.948 (paired, within noise). **The class-weighting hypothesis is refuted.** Targets are aligned with the ink, and a 16-page overfit cannot learn page_number even with weight 10 → a training-pipeline issue; root cause open. The model stays experimental; the RC collapse block would refuse it | ADR-0015 update, `strataocr models compare` output |
+| T-050 (delegated, re-verified by me) | Studio table editing: rows and columns, merge/split spans, create a table from a region, delete; `validateTables` mirrors the server rules; data router + `useBlocker` unsaved-changes guard | `npm test` 120 passed; `make studio-e2e` 9 passed |
+| Flaky Studio tests (found while verifying) | Reproduced by running two suites in parallel: up to 6 failures, from 5 s test and 1 s wait budgets, plus one real test race (the list and editor pages share an h1 "Annotation"). Fixed with budgets (`testTimeout` 30 s, `asyncUtilTimeout` 10 s) and by waiting for an editor-only landmark. **6/6 runs green under parallel load** | `studio/vite.config.ts`, `src/test/setup.ts`, `Annotation.test.tsx` |
+| T-049 | RFC 6238 TOTP core with the RFC 4226/6238 test vectors, skew and replay refusal. Seed storage needs authenticated encryption at rest; adding `cryptography` **was refused by the environment's permission policy** and was not worked around. ADR-0024 is Proposed | `tests/unit/test_totp.py` (9) |
+| Docs fix | The documented resume command was wrong (`--resume` needs the run dir); corrected | ADR-0015, TASKS |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **342 passed** (83.1 s).
+- `ruff` is clean.
+- `mypy` → Success (101 files).
+- Studio: typecheck clean, 120 tests passed, build OK, e2e **9 passed (38.2 s)**.
+- `release check` → `production_ready: False (26/35)`, with P7 OK.
+
+## Session 10 (2026-11-27): layout class collapse (T-052) and a clean type check (T-028)
+
+The work is uncommitted.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Root cause of the RC1 `page_number` collapse | The model never learned the class: mean P inside the GT boxes is 0.08 (previous model 0.55), predicted on 3/27 pages. Data, config, loss code and checkpoint selection were ruled out. The class is **0.02% of foreground target pixels** with uniform CE weights, so learning it is trajectory-dependent | ADR-0015 amendment |
+| Fix (opt-in) | `data.class_weighting: inverse_sqrt_frequency` with a cap, computed deterministically from the targets and recorded in provenance. The default `none` keeps configs reproducible | `tests/unit/test_layout_class_weights.py` |
+| Controlled retraining | `configs/layout/weighted-r2.yaml` (RC1 recipe + weighting). **Paused at step 550/2805**: host memory pressure from unrelated workloads (≈30 GB swap, load 173) stalled MPS for 78 min. It was stopped with SIGINT, resume state was saved (`--resume <run dir>`), and no artifact was exported. **No result is claimed** | `artifacts/logs/layout-weighted-r2.log` |
+| RC safety | RC activation now also requires no significant breakdown collapse (`block_on_collapse`, default true; it only makes activation stricter). Decisions record `blocked_by_collapse` | `activation_decision`, `tests/unit/test_release_candidate.py`, ADR-0019 amendment |
+| T-028 | `mypy strataocr` → **no issues** (was 16). Annotation-only fixes; the hash-seed and synthetic reproducibility tests pass | – |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **333 passed** (121.7 s).
+- `ruff` is clean.
+- `mypy` → Success.
+
+## Session 9 (2026-11-26): paired statistics for model comparison (T-053)
+
+The work is uncommitted.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Report v2 | Every evaluator (recognition, detection, layout, classification, table) writes a per-sample **count-only** sidecar, with a deterministic gzip and its SHA-256 in the report. The rows come from the same counting code as the totals | `tests/unit/test_samples.py` (Hypothesis: rows sum to totals), `test_per_sample_sidecar_matches_report_totals` |
+| Paired comparison | Seeded percentile bootstrap (2,000 resamples) on aligned sample ids decides better / worse / within noise, and reports the CI and p-value. Otherwise the labelled unpaired band is used. A metric with no estimate is `untested`. A collapsed breakdown group raises a warning. The CLI, API and Studio show the paired CI | `tests/unit/test_compare.py`, `tests/unit/test_samples.py`, `test_compare_api.py`, Studio `Evaluation.test.tsx` |
+| Determinism check | Re-evaluating 10 reports reproduced **40/40** headline metrics exactly | `artifacts/logs/reeval-v2.sh`, `reeval-v2.log` |
+| **Findings** | The RC1 classifier regression **is real** (paired CI [−0.100, −0.0125], p = 0.031); the unpaired band from session 8 had called it noise. **RC1 layout lost `page_number`** (0/27 found) while its overall F was within noise → T-052. Detector, layout overall and recognizer stay within noise | `benchmarks/reports/compare/README.md` |
+| RC builds | The compare stage records the paired evidence and collapse warnings next to each decision (`state.json`, `report.md`). The replacement rule is unchanged | `strataocr/release/candidate.py` |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **329 passed** (151.5 s).
+- `ruff` is clean.
+- `mypy` reports 16 errors, all pre-existing.
+- Studio: typecheck clean, 78 tests passed, build OK, e2e **9 passed (26.4 s)**.
+- `release check` → `production_ready: False (26/35)`, with P7 docs OK.
+
+## Session 8 (2026-11-26): evaluation comparison (T-021) and the noise finding
+
+The work is uncommitted.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Comparison engine | Pairs reports only on byte-identical split annotations. A pair is **not comparable** (no verdict) when the methodology or sample counts differ. Per-task metric specs with direction; primary verdict = the RC replacement rule; breakdowns by language, layout or class; an approximate unpaired 95% noise band → `within_noise`. Reports only: nothing is recomputed, and unreadable reports are skipped | `strataocr/evaluation/compare.py`, `tests/unit/test_compare.py` |
+| Interfaces | `GET /models/{f}/versions/{v}/evaluations` (summaries, never error samples), `GET /models/{f}/compare?a=&b=`, `strataocr models compare A B [--json]`, Studio Evaluation page (all roles with `models:read`) | `tests/integration/test_compare_api.py` (two really trained versions, real reports) |
+| **Finding** | Every RC1 replacement decision was within sampling noise, including the classifier "regression" (−0.050, band ±0.058, 80 pages). The strict rule decides on noise near equality. Policy not changed (human decision) | `benchmarks/reports/compare/README.md` |
+| Real-browser check (by me) | The built Studio, the real API, the real registry and a readonly key showed the detector comparison exactly as the CLI reports it, with the synthetic warning | session log |
+| Studio (delegated, re-verified by me) | Selectors, comparison tables with noise badges, non-comparable reasons, breakdown, one-sided splits, honest empty states | `npm test` 77 passed; `make studio-e2e` 9 passed |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **321 passed** (87.2 s).
+- `ruff` is clean.
+- `mypy` reports 16 errors, all pre-existing.
+- Studio: typecheck clean, 77 tests passed, build OK, e2e **9 passed (20.6 s)**.
+
+## Session 7 (2026-11-26): annotation API, review workflow and fail-closed dataset export (T-035)
+
+The work is uncommitted, so RC2 is still waiting for a commit.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Annotation content (untrusted input) | Strict `PageAnnotation` v1 (word, line and block regions, tables), with bounded counts, an 8 MB streamed body cap, finite in-page polygons with non-zero area, and allow-listed ids, languages and categories. Cells must tile the table grid exactly. Text is NFC, with whitespace canonicalized and checked by the **same `validate_label` rules as datasets**; scripts must be supported and must match the language. Anything that can be saved can be exported | `tests/unit/test_annotation_schema.py` (30) |
+| History and concurrency | Append-only revisions stored on disk under generated ids, with SHA-256 verified on every read (tampering → `integrity_check_failed`). Each revision records change counts but never text. Optimistic concurrency (`base_revision`, otherwise 409); identical saves create no revision; revert writes a new revision | `tests/integration/test_annotations.py` |
+| Review | draft → submitted → approved / rejected (a rejection needs a comment). Any edit resets the review. **Four-eyes rule:** nobody approves their own revision. Roles: write = reviewer, operator, admin; review = reviewer, admin; export = admin | same |
+| Export | Admin-only background build of **approved** pages through the isolated render pool, at most 2,000 pages per export, into a `strata-pages-jsonl` archive. Contents: table cells as `t<k>-r..-c..-rs..-cs..` groups, `PROVENANCE.json` with every revision, author and approver, a deterministic `tar.gz` with SHA-256, and no original filenames. The manifest is `user_provided` with license **UNVERIFIED** and consent unknown, so `dataset validate` fails closed until a human records evidence. The build itself runs the validator: structure OK, license blocked | same, plus `docs/data-governance/import-workflow.md` |
+| Deletion | Deleting a document deletes its annotations and every export that contains it, archives included; an export still being built is discarded | same |
+| **Bug found by the Studio e2e and fixed** | Exports of pages prefilled from OCR results failed with `label_script_not_allowed`: the manifest declared only annotated languages, and save-time text rules were weaker than the dataset label rules. Fix: one shared rule set at save time, and the manifest now declares the scripts present (candidate languages are listed and labelled as such) | `test_prefilled_multiscript_export_passes_the_dataset_validator` |
+| Studio (delegated, re-verified by me) | Annotation list and editor: overlay, region editing, drawing, vertex drag, read-only table grid, history and revert, workflow bar with four-eyes hint, admin exports panel with the "License UNVERIFIED" notice, authenticated download | `npm test` 68 passed; `make studio-e2e` 8 passed |
+| **Bug fixed:** `polygon_iou` asymmetric on near-degenerate polygons (found by Hypothesis at session start) | Replaced `cv2.intersectConvexConvex` with exact float64 convex clipping. Compared with the old version on 20,000 realistic word-quad pairs: max difference 3.5e-6, 0 changed decisions at IoU 0.5 | `tests/property/test_properties.py` (pinned example) |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **315 passed** (109.8 s).
+- `ruff` is clean.
+- `mypy` reports 16 errors, all pre-existing.
+- Studio: typecheck clean, `npm test` 68 passed, build OK, `make studio-e2e` → **8 passed (19.5 s)**.
+- `release check` → `production_ready: False (26/35)`, with P7 docs OK.
+
+## Session 6 (2026-11-26): users, sessions, CSRF and audit review (T-025, phase P16)
+
+The work is uncommitted, so RC2 is still waiting for a commit.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Users | Workspace-scoped users with the four spec roles. Passwords are stored as scrypt hashes (N=2^14, r=8, p=1, random salt) under a length policy of 12–256 characters (NFKC). After 5 consecutive failures an account is locked for 15 min (both configurable). Unknown, disabled and locked accounts all get the same 401 and the same hashing cost | `strataocr/api/accounts.py`, `storage.py` migration 2, ADR-0021 |
+| Browser sessions | 256-bit token in an `HttpOnly`, `SameSite=Strict`, `Secure` cookie with `Path=/api/v1`; only its hash is stored. Sessions expire after 30 min idle or 12 h. They are revoked on sign-out, password change or reset, role change, disable and re-login. The maintenance thread purges dead sessions, and **backups never contain sessions** (the snapshot is now self-contained, with no WAL) | `test_idle_and_absolute_expiry`, `test_backup_never_contains_browser_sessions` |
+| CSRF | Synchronizer token (`X-CSRF-Token`) on every cookie-authenticated write, plus `Sec-Fetch-Site` and `Origin` checks, including on login. API-key header auth is exempt and takes precedence over the cookie | `test_session_identity_and_csrf_enforced_on_state_changes`, e2e journey 7 (in-page POST without token → 403) |
+| User administration | `/admin/users` (create with a one-time password, role change, disable, reset) and CLI `admin create-user / list-users / reset-password / set-user`. The CLI never takes a password in argv. Admins can't change their own role, and no change may remove the last active admin (users and admin keys count). Everything is audited | `test_user_admin_roles_isolation_and_guards`, `test_cli_user_administration` |
+| Audit review | Audit events now record the user actor. `/audit` has filters (action or prefix, actor, since/until; LIKE wildcards escaped) and a total count. Studio has an Audit page | `test_audit_records_user_actors_and_filters` |
+| Studio (delegated, re-verified by me) | Password sign-in is the default, with API key as an alternative. The CSRF token is kept in memory only. Users and "Your account" pages; Audit page | `npm test` 58 passed; `make studio-e2e` 7 passed |
+| Docs | ADR-0021, API reference (auth and endpoints), threat model (stale rows corrected), operations guide (first admin, proxy origins, incident playbook, backup sensitivity) | – |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **283 passed** (87.4 s).
+- `ruff` is clean.
+- `mypy` reports 16 errors, all pre-existing.
+- Studio: `npm run typecheck` is clean; `npm test` → 58 passed; `npm run build` OK; `make studio-e2e` → **7 passed (10.0 s)**.
+- `release check` → `production_ready: False (26/35)`, with P7 docs OK.
+
+## Session 5 (2026-11-26): learned table structure (T-038) and checkpoint tie fix
+
+The work is uncommitted, so RC2 is still waiting for a commit.
+
+**Verdict (`release check`, main checkout, without `--run-tests`):** `production_ready: False (26/35 required gates)`. The new active table model passes its required safety gates M1–M3. Its quality gates are advisory, like the layout and classifier models.
+
+| Item | Result | Evidence |
+|---|---|---|
+| StrataTableNet `strataocr-table-split@0.1.0+table-split-smoke-20261126-112006` | 3.35 M params, random init. 2,720 steps (40 epochs, 545 tables) on MPS in 26.9 min. Best validation cell F1 0.9646 at the last step, using v0.1 postprocessing. Status **candidate** and **active** | `artifacts/models/strataocr-table-split/…/provenance.json`, model card |
+| Head to head, tables-v2-r2 **test** (101 tables), same evaluator | tables exact: **hybrid 0.980** / baseline 0.950 / learned 0.921. Cell F1 0.997 / 0.992 / 0.991. Span recall 1.0 / 0.909 / 0.836. Hybrid ≥ baseline on every subset; unruled is a tie (0.96) | `benchmarks/reports/tables-learned/report.md`, `test-split-head-to-head.json` |
+| Postprocessing v0.2 (validation-only diagnosis) | v0.1 over-counted rows by exactly 1 (a frame response). Fix: drop a narrow, word-free edge band, and set `present_thr` 0.5. Validation row accuracy 0.595 → 1.0. **Disclosure:** the first test run (v0.1: learned 0.505 exact) was seen before the fix | report §disclosure, ADR-0020 |
+| Pipeline integration | `PipelineConfig.table_reader` (`rules` / `learned` / `hybrid`, default hybrid **only when a table model is active**). The model ref is in `models.table`; `structure_version` names the reader. Verified end to end with `strataocr ocr image` on a test page | `tests/integration/test_pipeline.py::test_table_reader_routing` |
+| Evaluation, release and ONNX | `strataocr evaluate` handles table artifacts and writes one report with learned, hybrid and baseline results. The RC orchestrator compares table models by hybrid cell F1, and `rc2.yaml` builds one. Release gates treat the family as optional. ONNX parity passes (≤ 1.8e-4) | `strataocr/evaluation/table_eval.py`, `onnx_parity.json` |
+| Fix: best-checkpoint ties | RC1's classifier exported step 250 of 744, because validation saturated at 1.0 and the strict `>` kept the earliest step. Ties now go to the later step (detection-family and recognition trainers) | `tests/integration/test_resume.py::test_best_checkpoint_ties_prefer_later_step` |
+| RC plan validation | Every committed `configs/release/*.yaml` must load: configs, families, metrics and datasets are checked | `tests/unit/test_release_candidate.py` |
+
+| Ops: `strataocr models deactivate <family>` | An audited off switch for an optional model; the version stays registered. Before this, `rollback` was the only option, and it needs an archived stable version | `test_deactivate_switches_a_family_off_audited` |
+
+Tests: `pytest -q -p no:cacheprovider` → **265 passed, 9 warnings** (79.4 s). `ruff` is clean. `mypy` reports 16 errors (was 20), all pre-existing (T-028) and none in the new modules. `release check` → P7 docs-check OK; `production_ready: False (26/35)`.
+
+## Session 4 (2026-11-26): reproducible release-candidate build (RC1)
+
+**Verdict (`release check --run-tests` inside RC1):** not production ready, **24/32 required gates** (was 22). The
+active recognizer now passes M6 (not smoke) and M8 (clean commit). Remaining blockers:
+- real-data evaluation (M5, P8)
+- stable promotion (M7, a human decision)
+- the old active detector (M6/M8)
+- Docker build evidence (P6)
+
+| Item | Result | Evidence |
+|---|---|---|
+| RC orchestrator `strataocr release build-rc` | Trains, evaluates and exports in a clean `git worktree` of HEAD. Resumable, with an evidence-based replacement rule. A dry run with a tiny plan passed every step; all RC models record the clean commit `8df84b2` although the main checkout was dirty | ADR-0019, `tests/unit/test_release_candidate.py` |
+| RC1 build (3 h 12 min, M4/MPS) | 5 datasets regenerated with generator r2 (`*-r2` v0.2.0); 4 models trained; all ONNX parity checks passed; all promoted to **candidate** | `benchmarks/reports/rc1/report.md`, `state.json` |
+| Replacement decisions (same r2 held-out split) | recognizer CER 0.0471 vs 0.0501 → **activated**; detector F 0.9740 vs 0.9759, layout F 0.948 vs 0.955, classifier 0.9375 vs 0.9875 → kept the previous active models | `benchmarks/reports/rc1/state.json` (`compare`) |
+| RC1 pipeline (RC detector + recognizer + layout, r2 test splits) | words 0.830 on 10-language pages (11.8k words), 0.890 on English pages; reading order 0.972; tables 42/42 found, shape 0.929, cell text 0.801; fields F 0.630; 1.23 pages/s at load 4.4 | `benchmarks/reports/rc1/*.json` |
+| T-034 Studio real-browser journeys (delegated, re-run by me) | **6 passed (18.2 s)** against the real API and models | `studio/e2e/`, `make studio-e2e` |
+| T-042 recognizer v0.2 stem | −47% FLOPs (17.2 vs 32.2 GFLOPs, batch 8×512), same parameters and time axis. Accuracy A/B is planned in `configs/release/rc2.yaml` (not built) | `tests/model/test_recognizer_model.py` |
+| T-046 persistent data-loader workers | One loader per run, with the epoch carried in sample keys. Found because RC1 layout stalled ~15 min at an epoch boundary while macOS `syspolicyd` assessed newly spawned workers | `tests/unit/test_persistent_loader.py` (2 real workers) |
+| RC reuse of datasets | regeneration is skipped only when both the config hash and the generator-code id match. The crops generator id now includes the pages generator revision | `strataocr/release/candidate.py` |
+
+Tests: `pytest -q` → **248 passed** (85.7 s). `ruff` clean. Studio: 35 unit tests and 6 e2e journeys passed.
 
 ## Session 3 (2026-11-26): Phase 18 — performance and release hardening
 

@@ -1,0 +1,1946 @@
+{
+  "detection-seg": {
+    "a": "0.1.0+det-smoke-20261125-121651",
+    "b": "0.1.0+rc1-detector-20261126-063438",
+    "comparisons": [
+      {
+        "task": "detection",
+        "dataset": {
+          "id": "strata-synth-pages-r2",
+          "version": "0.2.0",
+          "origin": "synthetic",
+          "split": "test",
+          "split_annotations_sha256": "8eb46a7350e38cb613c5a01b2ed95252f355bd4778a6c284340ef99ea9f43e60",
+          "samples": 60
+        },
+        "evaluated_at": {
+          "a": "2026-11-26T16:21:02.559240+00:00",
+          "b": "2026-11-26T16:22:05.553312+00:00"
+        },
+        "comparable": true,
+        "reasons": [],
+        "warnings": [
+          "synthetic data: says nothing about accuracy on real documents"
+        ],
+        "metrics": [
+          {
+            "metric": "f_score",
+            "a": 0.975864,
+            "b": 0.973983,
+            "delta": -0.001881,
+            "higher_is_better": true,
+            "n_a": 11499,
+            "n_b": 11499,
+            "noise_95": 0.004042,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.001881,
+              "ci95": [
+                -0.00692,
+                0.002643
+              ],
+              "p_value": 0.411,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 60
+            }
+          },
+          {
+            "metric": "precision",
+            "a": 0.974257,
+            "b": 0.971288,
+            "delta": -0.002969,
+            "higher_is_better": true,
+            "n_a": 11537,
+            "n_b": 11563,
+            "noise_95": 0.004197,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.002969,
+              "ci95": [
+                -0.007987,
+                0.001475
+              ],
+              "p_value": 0.2,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 60
+            }
+          },
+          {
+            "metric": "recall",
+            "a": 0.977476,
+            "b": 0.976694,
+            "delta": -0.000782,
+            "higher_is_better": true,
+            "n_a": 11499,
+            "n_b": 11499,
+            "noise_95": 0.003868,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.000783,
+              "ci95": [
+                -0.006564,
+                0.004561
+              ],
+              "p_value": 0.767,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 60
+            }
+          },
+          {
+            "metric": "small_text_recall",
+            "a": 0.968575,
+            "b": 0.967598,
+            "delta": -0.000977,
+            "higher_is_better": true,
+            "n_a": 7160,
+            "n_b": 7160,
+            "noise_95": 0.005758,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.000978,
+              "ci95": [
+                -0.010286,
+                0.007582
+              ],
+              "p_value": 0.835,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 60
+            }
+          }
+        ],
+        "primary": {
+          "metric": "f_score",
+          "a": 0.975864,
+          "b": 0.973983,
+          "delta": -0.001881,
+          "higher_is_better": true,
+          "n_a": 11499,
+          "n_b": 11499,
+          "noise_95": 0.004042,
+          "change": "within_noise",
+          "test": "paired_bootstrap",
+          "paired": {
+            "delta": -0.001881,
+            "ci95": [
+              -0.00692,
+              0.002643
+            ],
+            "p_value": 0.411,
+            "resamples": 2000,
+            "seed": 20261126,
+            "n": 60
+          },
+          "b_at_least_as_good": false,
+          "rule": "same rule as release-candidate replacement: at least as good, no tolerance"
+        },
+        "breakdown": {
+          "by": "by_layout",
+          "metric": "f_score",
+          "rows": [
+            {
+              "group": "book",
+              "metric": "f_score",
+              "a": 0.980368,
+              "b": 0.980857,
+              "delta": 0.000489,
+              "higher_is_better": true,
+              "n_a": 3281,
+              "n_b": 3281,
+              "noise_95": 0.006672,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.000489,
+                "ci95": [
+                  -0.002808,
+                  0.003712
+                ],
+                "p_value": 0.7354,
+                "resamples": 1999,
+                "seed": 20261126,
+                "n": 60
+              }
+            },
+            {
+              "group": "form",
+              "metric": "f_score",
+              "a": 0.994962,
+              "b": 0.984848,
+              "delta": -0.010114,
+              "higher_is_better": true,
+              "n_a": 397,
+              "n_b": 397,
+              "noise_95": 0.013889,
+              "change": "worse",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.010114,
+                "ci95": [
+                  -0.018195,
+                  -0.00158
+                ],
+                "p_value": 0.042,
+                "resamples": 1999,
+                "seed": 20261126,
+                "n": 60
+              }
+            },
+            {
+              "group": "invoice",
+              "metric": "f_score",
+              "a": 0.985366,
+              "b": 0.980507,
+              "delta": -0.004859,
+              "higher_is_better": true,
+              "n_a": 511,
+              "n_b": 511,
+              "noise_95": 0.015877,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.004859,
+                "ci95": [
+                  -0.016601,
+                  0.005333
+                ],
+                "p_value": 0.412,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 60
+              }
+            },
+            {
+              "group": "letter",
+              "metric": "f_score",
+              "a": 0.964517,
+              "b": 0.973472,
+              "delta": 0.008955,
+              "higher_is_better": true,
+              "n_a": 3777,
+              "n_b": 3777,
+              "noise_95": 0.007815,
+              "change": "better",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.008956,
+                "ci95": [
+                  0.001663,
+                  0.015803
+                ],
+                "p_value": 0.016,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 60
+              }
+            },
+            {
+              "group": "paragraphs",
+              "metric": "f_score",
+              "a": 0.976962,
+              "b": 0.962108,
+              "delta": -0.014854,
+              "higher_is_better": true,
+              "n_a": 1390,
+              "n_b": 1390,
+              "noise_95": 0.012766,
+              "change": "worse",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.014854,
+                "ci95": [
+                  -0.02384,
+                  -0.006203
+                ],
+                "p_value": 0.0005,
+                "resamples": 1906,
+                "seed": 20261126,
+                "n": 60
+              }
+            },
+            {
+              "group": "receipt",
+              "metric": "f_score",
+              "a": 0.986262,
+              "b": 0.969828,
+              "delta": -0.016434,
+              "higher_is_better": true,
+              "n_a": 1382,
+              "n_b": 1382,
+              "noise_95": 0.010909,
+              "change": "worse",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.016434,
+                "ci95": [
+                  -0.028495,
+                  -0.005743
+                ],
+                "p_value": 0.002,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 60
+              }
+            },
+            {
+              "group": "table",
+              "metric": "f_score",
+              "a": 0.975674,
+              "b": 0.966013,
+              "delta": -0.009661,
+              "higher_is_better": true,
+              "n_a": 761,
+              "n_b": 761,
+              "noise_95": 0.016898,
+              "change": "worse",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.009661,
+                "ci95": [
+                  -0.019113,
+                  -0.002325
+                ],
+                "p_value": 0.029,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 60
+              }
+            }
+          ]
+        },
+        "statistics": "paired bootstrap over per-sample results (same sample ids)"
+      }
+    ],
+    "only_a": [
+      {
+        "task": "detection",
+        "dataset": {
+          "id": "strata-synth-pages-smoke",
+          "version": "0.1.0",
+          "origin": "synthetic",
+          "license": "LicenseRef-StrataOCR-Synthetic",
+          "split_annotations_sha256": "5a12bd332a833eb4585db8c7ef4c432269b92d3438ef83df85ef98adece389f6"
+        },
+        "split": "test",
+        "samples": 60,
+        "created_at": "2026-11-25T12:44:46.242806+00:00",
+        "evaluator_git_commit": "unknown",
+        "metrics": {
+          "f_score": 0.975805,
+          "precision": 0.974829,
+          "recall": 0.976783,
+          "small_text_recall": 0.969285
+        },
+        "primary_metric": "f_score"
+      }
+    ],
+    "only_b": [],
+    "methodology": "Reports are paired by identical split annotations (SHA-256). When both reports have per-sample results for the same samples (report_version 2), better/worse is decided by a paired percentile bootstrap (95% CI of the difference excludes 0; fixed seed). Otherwise noise_95 is an approximate, unpaired 95% band from the reported counts."
+  },
+  "layout-seg": {
+    "a": "0.1.0+layout-smoke-20261125-145502",
+    "b": "0.1.0+rc1-layout-20261126-074132",
+    "comparisons": [
+      {
+        "task": "layout",
+        "dataset": {
+          "id": "strata-synth-layout-r2",
+          "version": "0.2.0",
+          "origin": "synthetic",
+          "split": "test",
+          "split_annotations_sha256": "8f9136433e349917af203271bf60a5257f8e0d46354cf15e8ded0504475e6d7b",
+          "samples": 80
+        },
+        "evaluated_at": {
+          "a": "2026-11-26T16:22:23.929818+00:00",
+          "b": "2026-11-26T16:22:47.089123+00:00"
+        },
+        "comparable": true,
+        "reasons": [],
+        "warnings": [
+          "synthetic data: says nothing about accuracy on real documents",
+          "per_class page_number: f_score 0.9630 -> 0.0000 (significantly worse, n=27); the aggregate metric can hide this"
+        ],
+        "metrics": [
+          {
+            "metric": "f_score",
+            "a": 0.955148,
+            "b": 0.948025,
+            "delta": -0.007123,
+            "higher_is_better": true,
+            "n_a": 978,
+            "n_b": 978,
+            "noise_95": 0.019022,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.007123,
+              "ci95": [
+                -0.019512,
+                0.00502
+              ],
+              "p_value": 0.251,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 80
+            }
+          },
+          {
+            "metric": "precision",
+            "a": 0.952236,
+            "b": 0.964059,
+            "delta": 0.011823,
+            "higher_is_better": true,
+            "n_a": 984,
+            "n_b": 946,
+            "noise_95": 0.01784,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": 0.011823,
+              "ci95": [
+                -0.005443,
+                0.029641
+              ],
+              "p_value": 0.191,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 80
+            }
+          },
+          {
+            "metric": "recall",
+            "a": 0.958078,
+            "b": 0.932515,
+            "delta": -0.025563,
+            "higher_is_better": true,
+            "n_a": 978,
+            "n_b": 978,
+            "noise_95": 0.020124,
+            "change": "worse",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.025562,
+              "ci95": [
+                -0.03686,
+                -0.014763
+              ],
+              "p_value": 0.0005,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 80
+            }
+          },
+          {
+            "metric": "macro_f_score",
+            "a": 0.962703,
+            "b": 0.878291,
+            "delta": -0.084412,
+            "higher_is_better": true,
+            "n_a": null,
+            "n_b": null,
+            "noise_95": null,
+            "change": "untested",
+            "test": null
+          },
+          {
+            "metric": "class_agnostic_f_score",
+            "a": 0.955148,
+            "b": 0.948025,
+            "delta": -0.007123,
+            "higher_is_better": true,
+            "n_a": null,
+            "n_b": null,
+            "noise_95": null,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.007123,
+              "ci95": [
+                -0.019512,
+                0.00502
+              ],
+              "p_value": 0.251,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 80
+            }
+          }
+        ],
+        "primary": {
+          "metric": "f_score",
+          "a": 0.955148,
+          "b": 0.948025,
+          "delta": -0.007123,
+          "higher_is_better": true,
+          "n_a": 978,
+          "n_b": 978,
+          "noise_95": 0.019022,
+          "change": "within_noise",
+          "test": "paired_bootstrap",
+          "paired": {
+            "delta": -0.007123,
+            "ci95": [
+              -0.019512,
+              0.00502
+            ],
+            "p_value": 0.251,
+            "resamples": 2000,
+            "seed": 20261126,
+            "n": 80
+          },
+          "b_at_least_as_good": false,
+          "rule": "same rule as release-candidate replacement: at least as good, no tolerance"
+        },
+        "breakdown": {
+          "by": "per_class",
+          "metric": "f_score",
+          "rows": [
+            {
+              "group": "caption",
+              "metric": "f_score",
+              "a": 0.987952,
+              "b": 0.993939,
+              "delta": 0.005987,
+              "higher_is_better": true,
+              "n_a": 82,
+              "n_b": 82,
+              "noise_95": 0.02898,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.005988,
+                "ci95": [
+                  0.0,
+                  0.01862
+                ],
+                "p_value": 0.712,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "figure",
+              "metric": "f_score",
+              "a": 0.937143,
+              "b": 0.964706,
+              "delta": 0.027563,
+              "higher_is_better": true,
+              "n_a": 82,
+              "n_b": 82,
+              "noise_95": 0.065991,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.027563,
+                "ci95": [
+                  -0.015077,
+                  0.079335
+                ],
+                "p_value": 0.321,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "form_field",
+              "metric": "f_score",
+              "a": 0.96136,
+              "b": 0.970359,
+              "delta": 0.008999,
+              "higher_is_better": true,
+              "n_a": 321,
+              "n_b": 321,
+              "noise_95": 0.028085,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.008999,
+                "ci95": [
+                  -0.011682,
+                  0.032087
+                ],
+                "p_value": 0.421,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "header",
+              "metric": "f_score",
+              "a": 1.0,
+              "b": 1.0,
+              "delta": 0.0,
+              "higher_is_better": true,
+              "n_a": 24,
+              "n_b": 24,
+              "noise_95": 0.0,
+              "change": "equal",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "heading",
+              "metric": "f_score",
+              "a": 1.0,
+              "b": 0.986111,
+              "delta": -0.013889,
+              "higher_is_better": true,
+              "n_a": 71,
+              "n_b": 71,
+              "noise_95": 0.027222,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.013889,
+                "ci95": [
+                  -0.037037,
+                  0.0
+                ],
+                "p_value": 0.258,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "list",
+              "metric": "f_score",
+              "a": 0.947368,
+              "b": 1.0,
+              "delta": 0.052632,
+              "higher_is_better": true,
+              "n_a": 9,
+              "n_b": 9,
+              "noise_95": 0.145888,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.052632,
+                "ci95": [
+                  0.0,
+                  0.2
+                ],
+                "p_value": 0.674,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "page_number",
+              "metric": "f_score",
+              "a": 0.962963,
+              "b": 0.0,
+              "delta": -0.962963,
+              "higher_is_better": true,
+              "n_a": 27,
+              "n_b": 27,
+              "noise_95": 0.071236,
+              "change": "worse",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.962963,
+                "ci95": [
+                  -1.0,
+                  -0.875
+                ],
+                "p_value": 0.0005,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "paragraph",
+              "metric": "f_score",
+              "a": 0.917197,
+              "b": 0.915612,
+              "delta": -0.001585,
+              "higher_is_better": true,
+              "n_a": 246,
+              "n_b": 246,
+              "noise_95": 0.048914,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.001586,
+                "ci95": [
+                  -0.019542,
+                  0.019266
+                ],
+                "p_value": 0.871,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "table",
+              "metric": "f_score",
+              "a": 0.913043,
+              "b": 0.965517,
+              "delta": 0.052474,
+              "higher_is_better": true,
+              "n_a": 42,
+              "n_b": 42,
+              "noise_95": 0.101525,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.052474,
+                "ci95": [
+                  -0.010067,
+                  0.120925
+                ],
+                "p_value": 0.131,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "title",
+              "metric": "f_score",
+              "a": 1.0,
+              "b": 0.986667,
+              "delta": -0.013333,
+              "higher_is_better": true,
+              "n_a": 74,
+              "n_b": 74,
+              "noise_95": 0.026133,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.013333,
+                "ci95": [
+                  -0.039474,
+                  0.0
+                ],
+                "p_value": 0.75,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            }
+          ]
+        },
+        "statistics": "paired bootstrap over per-sample results (same sample ids)"
+      }
+    ],
+    "only_a": [
+      {
+        "task": "layout",
+        "dataset": {
+          "id": "strata-synth-layout-smoke",
+          "version": "0.1.0",
+          "origin": "synthetic",
+          "license": "LicenseRef-StrataOCR-Synthetic",
+          "split_annotations_sha256": "12818bf2a2930af8ad16e93d119837712aed84d5d0ae5a0e4a45243ac84eb912"
+        },
+        "split": "test",
+        "samples": 80,
+        "created_at": "2026-11-25T17:03:18.394933+00:00",
+        "evaluator_git_commit": "unknown",
+        "metrics": {
+          "f_score": 0.955148,
+          "precision": 0.952236,
+          "recall": 0.958078,
+          "macro_f_score": 0.962794,
+          "class_agnostic_f_score": 0.955148
+        },
+        "primary_metric": "f_score"
+      }
+    ],
+    "only_b": [],
+    "methodology": "Reports are paired by identical split annotations (SHA-256). When both reports have per-sample results for the same samples (report_version 2), better/worse is decided by a paired percentile bootstrap (95% CI of the difference excludes 0; fixed seed). Otherwise noise_95 is an approximate, unpaired 95% band from the reported counts."
+  },
+  "recognition-ctc": {
+    "a": "0.1.0+rec-v3-crops-20261126-032117",
+    "b": "0.1.0+rc1-recognizer-20261126-065322",
+    "comparisons": [
+      {
+        "task": "recognition",
+        "dataset": {
+          "id": "strata-synth-crops-v2-r2",
+          "version": "0.2.0",
+          "origin": "synthetic",
+          "split": "test",
+          "split_annotations_sha256": "2094aa34883daaffb2d5f81e7455563a40ffbf4c1234a3bfea235431fbf2d1af",
+          "samples": 2400
+        },
+        "evaluated_at": {
+          "a": "2026-11-26T16:24:18.486125+00:00",
+          "b": "2026-11-26T16:25:44.070641+00:00"
+        },
+        "comparable": true,
+        "reasons": [],
+        "warnings": [
+          "synthetic data: says nothing about accuracy on real documents"
+        ],
+        "metrics": [
+          {
+            "metric": "cer",
+            "a": 0.050055,
+            "b": 0.04714,
+            "delta": -0.002915,
+            "higher_is_better": false,
+            "n_a": 13725,
+            "n_b": 13725,
+            "noise_95": 0.005087,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.002914,
+              "ci95": [
+                -0.005996,
+                7.3e-05
+              ],
+              "p_value": 0.061,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 2400
+            }
+          },
+          {
+            "metric": "ger",
+            "a": 0.05743,
+            "b": 0.051839,
+            "delta": -0.005591,
+            "higher_is_better": false,
+            "n_a": 10552,
+            "n_b": 10552,
+            "noise_95": 0.006132,
+            "change": "better",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.005591,
+              "ci95": [
+                -0.009664,
+                -0.001862
+              ],
+              "p_value": 0.004,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 2400
+            }
+          },
+          {
+            "metric": "wer",
+            "a": 0.143819,
+            "b": 0.131933,
+            "delta": -0.011886,
+            "higher_is_better": false,
+            "n_a": 2524,
+            "n_b": 2524,
+            "noise_95": 0.019019,
+            "change": "better",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.011886,
+              "ci95": [
+                -0.021757,
+                -0.001596
+              ],
+              "p_value": 0.019,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 2400
+            }
+          },
+          {
+            "metric": "exact_line_accuracy",
+            "a": 0.851667,
+            "b": 0.862083,
+            "delta": 0.010416,
+            "higher_is_better": true,
+            "n_a": 2400,
+            "n_b": 2400,
+            "noise_95": 0.019812,
+            "change": "better",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": 0.010417,
+              "ci95": [
+                0.000406,
+                0.020417
+              ],
+              "p_value": 0.05,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 2400
+            }
+          },
+          {
+            "metric": "normalized_cer",
+            "a": 0.050055,
+            "b": 0.047067,
+            "delta": -0.002988,
+            "higher_is_better": false,
+            "n_a": 13725,
+            "n_b": 13725,
+            "noise_95": 0.005086,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.002987,
+              "ci95": [
+                -0.006061,
+                0.0
+              ],
+              "p_value": 0.057,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 2400
+            }
+          }
+        ],
+        "primary": {
+          "metric": "cer",
+          "a": 0.050055,
+          "b": 0.04714,
+          "delta": -0.002915,
+          "higher_is_better": false,
+          "n_a": 13725,
+          "n_b": 13725,
+          "noise_95": 0.005087,
+          "change": "within_noise",
+          "test": "paired_bootstrap",
+          "paired": {
+            "delta": -0.002914,
+            "ci95": [
+              -0.005996,
+              7.3e-05
+            ],
+            "p_value": 0.061,
+            "resamples": 2000,
+            "seed": 20261126,
+            "n": 2400
+          },
+          "b_at_least_as_good": true,
+          "rule": "same rule as release-candidate replacement: at least as good, no tolerance"
+        },
+        "breakdown": {
+          "by": "by_language",
+          "metric": "cer",
+          "rows": [
+            {
+              "group": "bn",
+              "metric": "cer",
+              "a": 0.040386,
+              "b": 0.041591,
+              "delta": 0.001205,
+              "higher_is_better": false,
+              "n_a": 1659,
+              "n_b": 1659,
+              "noise_95": 0.013492,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.001206,
+                "ci95": [
+                  -0.006754,
+                  0.009573
+                ],
+                "p_value": 0.82,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "en",
+              "metric": "cer",
+              "a": 0.01905,
+              "b": 0.015839,
+              "delta": -0.003211,
+              "higher_is_better": false,
+              "n_a": 4672,
+              "n_b": 4672,
+              "noise_95": 0.005309,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.003211,
+                "ci95": [
+                  -0.006846,
+                  0.000641
+                ],
+                "p_value": 0.101,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "gu",
+              "metric": "cer",
+              "a": 0.071487,
+              "b": 0.076417,
+              "delta": 0.00493,
+              "higher_is_better": false,
+              "n_a": 1217,
+              "n_b": 1217,
+              "noise_95": 0.020792,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.00493,
+                "ci95": [
+                  -0.007184,
+                  0.01746
+                ],
+                "p_value": 0.49,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "hi",
+              "metric": "cer",
+              "a": 0.153477,
+              "b": 0.153477,
+              "delta": 0.0,
+              "higher_is_better": false,
+              "n_a": 834,
+              "n_b": 834,
+              "noise_95": 0.034596,
+              "change": "equal",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.0,
+                "ci95": [
+                  -0.018143,
+                  0.019349
+                ],
+                "p_value": 1.0,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "kn",
+              "metric": "cer",
+              "a": 0.067773,
+              "b": 0.058091,
+              "delta": -0.009682,
+              "higher_is_better": false,
+              "n_a": 723,
+              "n_b": 723,
+              "noise_95": 0.025029,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.009682,
+                "ci95": [
+                  -0.02614,
+                  0.005377
+                ],
+                "p_value": 0.244,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "ml",
+              "metric": "cer",
+              "a": 0.05226,
+              "b": 0.042373,
+              "delta": -0.009887,
+              "higher_is_better": false,
+              "n_a": 708,
+              "n_b": 708,
+              "noise_95": 0.022111,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.009887,
+                "ci95": [
+                  -0.022093,
+                  0.001551
+                ],
+                "p_value": 0.118,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "mr",
+              "metric": "cer",
+              "a": 0.060668,
+              "b": 0.053985,
+              "delta": -0.006683,
+              "higher_is_better": false,
+              "n_a": 1945,
+              "n_b": 1945,
+              "noise_95": 0.014609,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.006684,
+                "ci95": [
+                  -0.017554,
+                  0.003607
+                ],
+                "p_value": 0.215,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "pa",
+              "metric": "cer",
+              "a": 0.024648,
+              "b": 0.028169,
+              "delta": 0.003521,
+              "higher_is_better": false,
+              "n_a": 284,
+              "n_b": 284,
+              "noise_95": 0.026372,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.003521,
+                "ci95": [
+                  -0.007723,
+                  0.015812
+                ],
+                "p_value": 0.756,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "ta",
+              "metric": "cer",
+              "a": 0.043199,
+              "b": 0.039522,
+              "delta": -0.003677,
+              "higher_is_better": false,
+              "n_a": 1088,
+              "n_b": 1088,
+              "noise_95": 0.016732,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.003676,
+                "ci95": [
+                  -0.015798,
+                  0.008265
+                ],
+                "p_value": 0.611,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            },
+            {
+              "group": "te",
+              "metric": "cer",
+              "a": 0.097479,
+              "b": 0.092437,
+              "delta": -0.005042,
+              "higher_is_better": false,
+              "n_a": 595,
+              "n_b": 595,
+              "noise_95": 0.033312,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.005042,
+                "ci95": [
+                  -0.024753,
+                  0.013248
+                ],
+                "p_value": 0.675,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 2400
+              }
+            }
+          ]
+        },
+        "statistics": "paired bootstrap over per-sample results (same sample ids)"
+      },
+      {
+        "task": "recognition",
+        "dataset": {
+          "id": "strata-synth-lines-multiscript-smoke",
+          "version": "0.1.0",
+          "origin": "synthetic",
+          "split": "test",
+          "split_annotations_sha256": "780ba468d663861664c406acf0a3c829f2628f136d69d29d815aee92dc25dc89",
+          "samples": 1500
+        },
+        "evaluated_at": {
+          "a": "2026-11-26T16:24:56.592558+00:00",
+          "b": "2026-11-26T16:26:21.321285+00:00"
+        },
+        "comparable": true,
+        "reasons": [],
+        "warnings": [
+          "synthetic data: says nothing about accuracy on real documents"
+        ],
+        "metrics": [
+          {
+            "metric": "cer",
+            "a": 0.042993,
+            "b": 0.041964,
+            "delta": -0.001029,
+            "higher_is_better": false,
+            "n_a": 24283,
+            "n_b": 24283,
+            "noise_95": 0.003587,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.00103,
+              "ci95": [
+                -0.003423,
+                0.001427
+              ],
+              "p_value": 0.406,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 1500
+            }
+          },
+          {
+            "metric": "ger",
+            "a": 0.054196,
+            "b": 0.053051,
+            "delta": -0.001145,
+            "higher_is_better": false,
+            "n_a": 18341,
+            "n_b": 18341,
+            "noise_95": 0.004611,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.001145,
+              "ci95": [
+                -0.004403,
+                0.002194
+              ],
+              "p_value": 0.516,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 1500
+            }
+          },
+          {
+            "metric": "wer",
+            "a": 0.160266,
+            "b": 0.160758,
+            "delta": 0.000492,
+            "higher_is_better": false,
+            "n_a": 4062,
+            "n_b": 4062,
+            "noise_95": 0.015965,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": 0.000492,
+              "ci95": [
+                -0.009615,
+                0.010109
+              ],
+              "p_value": 0.904,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 1500
+            }
+          },
+          {
+            "metric": "exact_line_accuracy",
+            "a": 0.667333,
+            "b": 0.666,
+            "delta": -0.001333,
+            "higher_is_better": true,
+            "n_a": 1500,
+            "n_b": 1500,
+            "noise_95": 0.033738,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.001333,
+              "ci95": [
+                -0.01935,
+                0.018
+              ],
+              "p_value": 0.922,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 1500
+            }
+          },
+          {
+            "metric": "normalized_cer",
+            "a": 0.04324,
+            "b": 0.042046,
+            "delta": -0.001194,
+            "higher_is_better": false,
+            "n_a": 24283,
+            "n_b": 24283,
+            "noise_95": 0.003594,
+            "change": "within_noise",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.001194,
+              "ci95": [
+                -0.003577,
+                0.001238
+              ],
+              "p_value": 0.334,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 1500
+            }
+          }
+        ],
+        "primary": {
+          "metric": "cer",
+          "a": 0.042993,
+          "b": 0.041964,
+          "delta": -0.001029,
+          "higher_is_better": false,
+          "n_a": 24283,
+          "n_b": 24283,
+          "noise_95": 0.003587,
+          "change": "within_noise",
+          "test": "paired_bootstrap",
+          "paired": {
+            "delta": -0.00103,
+            "ci95": [
+              -0.003423,
+              0.001427
+            ],
+            "p_value": 0.406,
+            "resamples": 2000,
+            "seed": 20261126,
+            "n": 1500
+          },
+          "b_at_least_as_good": true,
+          "rule": "same rule as release-candidate replacement: at least as good, no tolerance"
+        },
+        "breakdown": {
+          "by": "by_language",
+          "metric": "cer",
+          "rows": [
+            {
+              "group": "bn",
+              "metric": "cer",
+              "a": 0.033471,
+              "b": 0.032231,
+              "delta": -0.00124,
+              "higher_is_better": false,
+              "n_a": 2420,
+              "n_b": 2420,
+              "noise_95": 0.010043,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.00124,
+                "ci95": [
+                  -0.008091,
+                  0.005249
+                ],
+                "p_value": 0.747,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "en",
+              "metric": "cer",
+              "a": 0.01215,
+              "b": 0.011414,
+              "delta": -0.000736,
+              "higher_is_better": false,
+              "n_a": 2716,
+              "n_b": 2716,
+              "noise_95": 0.005739,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.000736,
+                "ci95": [
+                  -0.004581,
+                  0.003005
+                ],
+                "p_value": 0.763,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "gu",
+              "metric": "cer",
+              "a": 0.052194,
+              "b": 0.044342,
+              "delta": -0.007852,
+              "higher_is_better": false,
+              "n_a": 2165,
+              "n_b": 2165,
+              "noise_95": 0.012766,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.007852,
+                "ci95": [
+                  -0.015908,
+                  0.0
+                ],
+                "p_value": 0.056,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "hi",
+              "metric": "cer",
+              "a": 0.040099,
+              "b": 0.045887,
+              "delta": 0.005788,
+              "higher_is_better": false,
+              "n_a": 2419,
+              "n_b": 2419,
+              "noise_95": 0.011431,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.005788,
+                "ci95": [
+                  -0.001427,
+                  0.013243
+                ],
+                "p_value": 0.113,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "kn",
+              "metric": "cer",
+              "a": 0.058582,
+              "b": 0.059096,
+              "delta": 0.000514,
+              "higher_is_better": false,
+              "n_a": 1946,
+              "n_b": 1946,
+              "noise_95": 0.014786,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.000514,
+                "ci95": [
+                  -0.010659,
+                  0.011137
+                ],
+                "p_value": 0.975,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "ml",
+              "metric": "cer",
+              "a": 0.052928,
+              "b": 0.048799,
+              "delta": -0.004129,
+              "higher_is_better": false,
+              "n_a": 2664,
+              "n_b": 2664,
+              "noise_95": 0.011799,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.004129,
+                "ci95": [
+                  -0.012014,
+                  0.003749
+                ],
+                "p_value": 0.342,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "mr",
+              "metric": "cer",
+              "a": 0.043331,
+              "b": 0.042481,
+              "delta": -0.00085,
+              "higher_is_better": false,
+              "n_a": 2354,
+              "n_b": 2354,
+              "noise_95": 0.011577,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.00085,
+                "ci95": [
+                  -0.01041,
+                  0.008359
+                ],
+                "p_value": 0.892,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "pa",
+              "metric": "cer",
+              "a": 0.042835,
+              "b": 0.042325,
+              "delta": -0.00051,
+              "higher_is_better": false,
+              "n_a": 1961,
+              "n_b": 1961,
+              "noise_95": 0.012638,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.00051,
+                "ci95": [
+                  -0.008531,
+                  0.008164
+                ],
+                "p_value": 0.926,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "ta",
+              "metric": "cer",
+              "a": 0.03159,
+              "b": 0.025136,
+              "delta": -0.006454,
+              "higher_is_better": false,
+              "n_a": 2944,
+              "n_b": 2944,
+              "noise_95": 0.008479,
+              "change": "better",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.006454,
+                "ci95": [
+                  -0.011851,
+                  -0.000994
+                ],
+                "p_value": 0.02,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            },
+            {
+              "group": "te",
+              "metric": "cer",
+              "a": 0.069042,
+              "b": 0.07461,
+              "delta": 0.005568,
+              "higher_is_better": false,
+              "n_a": 2694,
+              "n_b": 2694,
+              "noise_95": 0.013788,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.005568,
+                "ci95": [
+                  -0.002569,
+                  0.01387
+                ],
+                "p_value": 0.195,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 1500
+              }
+            }
+          ]
+        },
+        "statistics": "paired bootstrap over per-sample results (same sample ids)"
+      }
+    ],
+    "only_a": [
+      {
+        "task": "recognition",
+        "dataset": {
+          "id": "strata-synth-crops-multiscript-smoke",
+          "version": "0.1.0",
+          "origin": "synthetic",
+          "license": "LicenseRef-StrataOCR-Synthetic",
+          "split_annotations_sha256": "b1668216618b9175f7dd72a6b167952b65d30889ae215e1933774ac2345cc08b"
+        },
+        "split": "test",
+        "samples": 2396,
+        "created_at": "2026-11-26T05:10:08.367478+00:00",
+        "evaluator_git_commit": "72bbf2be3b67193fb90b55e485fcfb156c4f20ca-dirty",
+        "metrics": {
+          "cer": 0.044758,
+          "ger": 0.047259,
+          "wer": 0.131705,
+          "exact_line_accuracy": 0.86394,
+          "normalized_cer": 0.044685
+        },
+        "primary_metric": "cer"
+      },
+      {
+        "task": "recognition",
+        "dataset": {
+          "id": "strata-synth-crops-v2",
+          "version": "0.1.0",
+          "origin": "synthetic",
+          "license": "LicenseRef-StrataOCR-Synthetic",
+          "split_annotations_sha256": "da57c4f074d6404a15cfa32dc6564fdb87a511ee3219fe92304501582b411cb4"
+        },
+        "split": "test",
+        "samples": 2400,
+        "created_at": "2026-11-26T05:11:45.517423+00:00",
+        "evaluator_git_commit": "72bbf2be3b67193fb90b55e485fcfb156c4f20ca-dirty",
+        "metrics": {
+          "cer": 0.050377,
+          "ger": 0.057296,
+          "wer": 0.143705,
+          "exact_line_accuracy": 0.851667,
+          "normalized_cer": 0.050377
+        },
+        "primary_metric": "cer"
+      }
+    ],
+    "only_b": [
+      {
+        "task": "recognition",
+        "dataset": {
+          "id": "strata-synth-crops-v1-r2",
+          "version": "0.2.0",
+          "origin": "synthetic",
+          "license": "LicenseRef-StrataOCR-Synthetic",
+          "split_annotations_sha256": "34ce23686117b7975668c2d59ace1295e5ace9997d46875c6133685ee4386065"
+        },
+        "split": "test",
+        "samples": 2396,
+        "created_at": "2026-11-26T07:41:05.806359+00:00",
+        "evaluator_git_commit": "8df84b2d41a9001ae1b797beaec5eec338bcf965",
+        "metrics": {
+          "cer": 0.045835,
+          "ger": 0.049504,
+          "wer": 0.134508,
+          "exact_line_accuracy": 0.861436,
+          "normalized_cer": 0.045763
+        },
+        "primary_metric": "cer"
+      }
+    ],
+    "methodology": "Reports are paired by identical split annotations (SHA-256). When both reports have per-sample results for the same samples (report_version 2), better/worse is decided by a paired percentile bootstrap (95% CI of the difference excludes 0; fixed seed). Otherwise noise_95 is an approximate, unpaired 95% band from the reported counts."
+  },
+  "doc-classifier": {
+    "a": "0.1.0+doccls-smoke-20261125-151101",
+    "b": "0.1.0+rc1-classifier-20261126-092639",
+    "comparisons": [
+      {
+        "task": "classification",
+        "dataset": {
+          "id": "strata-synth-layout-r2",
+          "version": "0.2.0",
+          "origin": "synthetic",
+          "split": "test",
+          "split_annotations_sha256": "8f9136433e349917af203271bf60a5257f8e0d46354cf15e8ded0504475e6d7b",
+          "samples": 80
+        },
+        "evaluated_at": {
+          "a": "2026-11-26T16:23:04.737928+00:00",
+          "b": "2026-11-26T16:23:23.369332+00:00"
+        },
+        "comparable": true,
+        "reasons": [],
+        "warnings": [
+          "synthetic data: says nothing about accuracy on real documents"
+        ],
+        "metrics": [
+          {
+            "metric": "accuracy",
+            "a": 0.9875,
+            "b": 0.9375,
+            "delta": -0.05,
+            "higher_is_better": true,
+            "n_a": 80,
+            "n_b": 80,
+            "noise_95": 0.058365,
+            "change": "worse",
+            "test": "paired_bootstrap",
+            "paired": {
+              "delta": -0.05,
+              "ci95": [
+                -0.1,
+                -0.0125
+              ],
+              "p_value": 0.031,
+              "resamples": 2000,
+              "seed": 20261126,
+              "n": 80
+            }
+          }
+        ],
+        "primary": {
+          "metric": "accuracy",
+          "a": 0.9875,
+          "b": 0.9375,
+          "delta": -0.05,
+          "higher_is_better": true,
+          "n_a": 80,
+          "n_b": 80,
+          "noise_95": 0.058365,
+          "change": "worse",
+          "test": "paired_bootstrap",
+          "paired": {
+            "delta": -0.05,
+            "ci95": [
+              -0.1,
+              -0.0125
+            ],
+            "p_value": 0.031,
+            "resamples": 2000,
+            "seed": 20261126,
+            "n": 80
+          },
+          "b_at_least_as_good": false,
+          "rule": "same rule as release-candidate replacement: at least as good, no tolerance"
+        },
+        "breakdown": {
+          "by": "per_class",
+          "metric": "recall",
+          "rows": [
+            {
+              "group": "article",
+              "metric": "recall",
+              "a": 0.9655,
+              "b": 0.931,
+              "delta": -0.0345,
+              "higher_is_better": true,
+              "n_a": 29,
+              "n_b": 29,
+              "noise_95": 0.113676,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.034483,
+                "ci95": [
+                  -0.115385,
+                  0.0
+                ],
+                "p_value": 0.718,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "book",
+              "metric": "recall",
+              "a": 1.0,
+              "b": 1.0,
+              "delta": 0.0,
+              "higher_is_better": true,
+              "n_a": 6,
+              "n_b": 6,
+              "noise_95": 0.0,
+              "change": "equal",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "resamples": 1996,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "form",
+              "metric": "recall",
+              "a": 1.0,
+              "b": 1.0,
+              "delta": 0.0,
+              "higher_is_better": true,
+              "n_a": 9,
+              "n_b": 9,
+              "noise_95": 0.0,
+              "change": "equal",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "invoice",
+              "metric": "recall",
+              "a": 1.0,
+              "b": 1.0,
+              "delta": 0.0,
+              "higher_is_better": true,
+              "n_a": 10,
+              "n_b": 10,
+              "noise_95": 0.0,
+              "change": "equal",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "letter",
+              "metric": "recall",
+              "a": 1.0,
+              "b": 0.8,
+              "delta": -0.2,
+              "higher_is_better": true,
+              "n_a": 5,
+              "n_b": 5,
+              "noise_95": 0.350615,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.2,
+                "ci95": [
+                  -0.666667,
+                  0.0
+                ],
+                "p_value": 0.7442,
+                "resamples": 1986,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "receipt",
+              "metric": "recall",
+              "a": 1.0,
+              "b": 1.0,
+              "delta": 0.0,
+              "higher_is_better": true,
+              "n_a": 9,
+              "n_b": 9,
+              "noise_95": 0.0,
+              "change": "equal",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": 0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            },
+            {
+              "group": "table_document",
+              "metric": "recall",
+              "a": 1.0,
+              "b": 0.8333,
+              "delta": -0.1667,
+              "higher_is_better": true,
+              "n_a": 12,
+              "n_b": 12,
+              "noise_95": 0.210879,
+              "change": "within_noise",
+              "test": "paired_bootstrap",
+              "paired": {
+                "delta": -0.166667,
+                "ci95": [
+                  -0.4,
+                  0.0
+                ],
+                "p_value": 0.256,
+                "resamples": 2000,
+                "seed": 20261126,
+                "n": 80
+              }
+            }
+          ]
+        },
+        "statistics": "paired bootstrap over per-sample results (same sample ids)"
+      }
+    ],
+    "only_a": [
+      {
+        "task": "classification",
+        "dataset": {
+          "id": "strata-synth-layout-smoke",
+          "version": "0.1.0",
+          "origin": "synthetic",
+          "license": "LicenseRef-StrataOCR-Synthetic",
+          "split_annotations_sha256": "12818bf2a2930af8ad16e93d119837712aed84d5d0ae5a0e4a45243ac84eb912"
+        },
+        "split": "test",
+        "samples": 80,
+        "created_at": "2026-11-25T15:25:08.000776+00:00",
+        "evaluator_git_commit": "unknown",
+        "metrics": {
+          "accuracy": 0.9875
+        },
+        "primary_metric": "accuracy"
+      }
+    ],
+    "only_b": [],
+    "methodology": "Reports are paired by identical split annotations (SHA-256). When both reports have per-sample results for the same samples (report_version 2), better/worse is decided by a paired percentile bootstrap (95% CI of the difference excludes 0; fixed seed). Otherwise noise_95 is an approximate, unpaired 95% band from the reported counts."
+  }
+}

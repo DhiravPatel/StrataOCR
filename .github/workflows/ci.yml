@@ -1,6 +1,14 @@
 # Free GitHub-hosted CI. Written in session 3; not yet executed on GitHub (see IMPLEMENTATION_STATUS.md).
 name: ci
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      studio_e2e:
+        description: "Run the Studio real-browser e2e journeys (trains tiny smoke models on CPU first)"
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -44,3 +52,42 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  studio-e2e:
+    # Optional and non-blocking: manual runs only (Actions -> ci -> Run workflow). Trains tiny smoke models on
+    # CPU (artifacts/ is not in git), then runs studio/e2e/harness.py (real API + vite preview + headless Chromium).
+    if: github.event_name == 'workflow_dispatch' && inputs.studio_e2e
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libraqm0
+      - name: Python environment in .venv (CPU torch wheels)
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.*"
+          .venv/bin/pip install -e ".[dev]"
+          .venv/bin/python scripts/fetch_fonts.py
+      - name: Tiny smoke models (synthetic data, random init) registered and activated
+        run: |
+          make synthetic-smoke synthetic-pages-smoke train-recognition-smoke train-detection-smoke
+          .venv/bin/strataocr --json models list > /tmp/models.json
+          for v in $(.venv/bin/python -c "import json; rows=json.load(open('/tmp/models.json')); latest={}; [latest.__setitem__(r['family'], r) for r in sorted(rows, key=lambda r: r['registered_at'])]; print(' '.join(r['version'] for r in latest.values()))"); do
+            .venv/bin/strataocr models activate "$v"
+          done
+      - name: Studio dependencies and Chromium
+        working-directory: studio
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Studio e2e journeys
+        run: make studio-e2e

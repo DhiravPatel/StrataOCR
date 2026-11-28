@@ -83,3 +83,16 @@ def test_ocr_line_cli(tiny_models, tiny_lines_dataset, capsys):
     assert main(["--artifacts", str(tiny_models["artifacts"]), "ocr", "line", str(img), "--device", "cpu"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["smoke_test"] is True and len(out["results"]) == 1
+
+
+def test_deactivate_switches_a_family_off_audited(tiny_models, tmp_path, capsys):
+    art = tmp_path / "artifacts"
+    reg = ModelRegistry(art)
+    entry = reg.register(tiny_models["det"].artifact_dir)
+    fam, ver = entry["family"], entry["version"]
+    reg.activate(fam, ver)
+    assert main(["--artifacts", str(art), "models", "deactivate", fam, "--yes"]) == 0
+    assert reg.active(fam) is None and reg.get(fam, ver)["version"] == ver  # still registered
+    assert [a["action"] for a in reg.audit_log(fam)][0] == "deactivate"
+    with pytest.raises(ValidationFailed):
+        reg.deactivate(fam)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -16,8 +17,10 @@ import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import anyio
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
@@ -29,9 +32,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 from strataocr import __version__
+from strataocr.api import accounts
 from strataocr.api.jobs import JobManager, safe_message
 from strataocr.api.metrics import Metrics
-from strataocr.api.security import Conflict, MethodNotAllowed, Principal, ResultNotReady, TokenBucket
+from strataocr.api.security import (
+    Conflict,
+    CsrfFailed,
+    MethodNotAllowed,
+    Principal,
+    ResultNotReady,
+    TokenBucket,
+)
 from strataocr.api.settings import Settings
 from strataocr.api.storage import JOB_STATUSES, ROLES, Store
 from strataocr.core.errors import (
@@ -178,6 +189,45 @@ class KeyCreate(BaseModel):
     role: str
 
 
+class Login(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=1, max_length=1024)
+
+
+class UserCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=1, max_length=64)
+    display_name: str | None = Field(None, max_length=100)
+    role: str
+    # Omit to have the server generate a strong one-time password (returned once).
+    password: str | None = Field(None, max_length=1024)
+
+
+class UserUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str | None = None
+    disabled: bool | None = None
+    display_name: str | None = Field(None, max_length=100)
+
+
+class PasswordReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str | None = Field(None, max_length=1024)
+
+
+def user_out(u: dict) -> dict:
+    out = {k: u.get(k) for k in ("id", "username", "display_name", "role", "created_at", "password_changed_at",
+                                 "disabled_at", "last_login_at", "locked_until")}
+    return out | {"active": u.get("disabled_at") is None}
+
+
 # ============================================================================ serializers
 def doc_out(d: dict) -> dict:
     return {"id": d["id"], "filename": d["original_filename"], "mime": d["mime"], "bytes": d["bytes"],
@@ -202,6 +252,69 @@ def job_out(j: dict, cancel_requested: bool = False) -> dict:
 def key_out(k: dict) -> dict:
     return {"id": k["id"], "name": k["name"], "role": k["role"], "prefix": k["key_prefix"],
             "created_at": k["created_at"], "revoked_at": k["revoked_at"], "last_used_at": k["last_used_at"]}
+
+
+# ============================================================================ capped JSON bodies
+async def read_json_body(request: Request, max_bytes: int) -> Any:
+    """Parse a JSON body, refusing more than ``max_bytes`` while it streams in (annotation payloads)."""
+    if not request.headers.get("content-type", "").lower().startswith("application/json"):
+        raise InputRejected("expected application/json")
+    cl = request.headers.get("content-length")
+    if cl is not None:
+        try:
+            if int(cl) > max_bytes:
+                raise LimitExceeded(f"request body exceeds {max_bytes} bytes")
+        except ValueError:
+            raise InputRejected("invalid Content-Length") from None
+    chunks, total = [], 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > max_bytes:
+            raise LimitExceeded(f"request body exceeds {max_bytes} bytes")
+        chunks.append(chunk)
+    try:
+        return json.loads(b"".join(chunks))
+    except (ValueError, UnicodeDecodeError):
+        raise ValidationFailed("request body is not valid JSON") from None
+
+
+class AnnotationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: str = Field(min_length=32, max_length=32)
+    page_index: int = Field(ge=0, le=100_000)
+    prefill: str = Field("result", pattern=r"^(result|empty)$")
+
+
+class AnnotationTransition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=1)
+    comment: str | None = Field(None, max_length=2000)
+
+
+class AnnotationRevert(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_revision: int = Field(ge=1)
+    restore_revision: int = Field(ge=1)
+
+
+class ExportCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{2,79}$")
+    version: str = Field("0.1.0", pattern=r"^\d+\.\d+\.\d+$")
+    split: str = Field("test", pattern=r"^(train|validation|test)$")
+    description: str = Field("Human-corrected OCR annotations exported from StrataOCR.", min_length=3, max_length=500)
+
+
+def annotation_out(a: dict) -> dict:
+    return {k: a.get(k) for k in ("id", "document_id", "page_index", "status", "current_revision", "source_job_id",
+                                  "created_at", "updated_at", "reviewed_by", "reviewed_at", "review_comment",
+                                  "author_id", "author_kind", "filename")}
+
+
+def export_out(e: dict) -> dict:
+    out = {k: e.get(k) for k in ("id", "status", "dataset_id", "dataset_version", "split", "created_by", "created_at",
+                                 "finished_at", "error", "pages", "archive_sha256", "archive_bytes", "validation")}
+    return out | {"annotations": len(e.get("annotation_ids") or []), "documents": len(e.get("documents") or [])}
 
 
 # ============================================================================ upload reading
@@ -280,9 +393,14 @@ def create_app(settings: Settings) -> FastAPI:
                 pass
         return n
 
+    from concurrent.futures import ThreadPoolExecutor
+
+    export_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="strataocr-export")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         manager.start()
+        store.interrupt_stale_exports()
         purged = purge_expired()
         stop_maintenance = threading.Event()
 
@@ -293,7 +411,9 @@ def create_app(settings: Settings) -> FastAPI:
                     n = purge_expired()
                     evicted = store.enforce_page_cache_limit(settings.page_cache_max_bytes) \
                         if settings.page_cache_max_bytes > 0 else 0
-                    _log(logging.INFO, event="maintenance", purged_documents=n, evicted_cache_files=evicted)
+                    sessions = store.purge_sessions(timedelta(minutes=settings.session_idle_minutes))
+                    _log(logging.INFO, event="maintenance", purged_documents=n, evicted_cache_files=evicted,
+                         purged_sessions=sessions)
                 except Exception as exc:  # noqa: BLE001
                     _log(logging.ERROR, event="maintenance_failed", error=type(exc).__name__)
 
@@ -306,6 +426,7 @@ def create_app(settings: Settings) -> FastAPI:
         finally:
             stop_maintenance.set()
             maint.join(timeout=5)
+            export_pool.shutdown(wait=False, cancel_futures=True)
             await anyio.to_thread.run_sync(manager.shutdown)
             _log(logging.INFO, event="shutdown")
 
@@ -345,7 +466,37 @@ def create_app(settings: Settings) -> FastAPI:
         return error_response(request, code, msg, exc.status_code)
 
     # ------------------------------------------------------------------ auth
-    def authorize(request: Request, permission: str) -> Principal:
+    SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+    idle = timedelta(minutes=settings.session_idle_minutes)
+    max_age = timedelta(hours=settings.session_max_hours)
+
+    def client_ip(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def check_same_origin(request: Request) -> None:
+        """Cookie-authenticated state changes (and login) must come from Studio's own origin: defence in depth on top
+        of the synchronizer token and SameSite=Strict."""
+        site = request.headers.get("sec-fetch-site")
+        if site is not None and site not in ("same-origin", "none"):
+            raise CsrfFailed("cross-site request refused")
+        origin = request.headers.get("origin")
+        if origin is None:
+            return  # non-browser clients omit it; the CSRF token is still required for cookie auth
+        netloc = urlsplit(origin).netloc
+        allowed = {urlsplit(o).netloc for o in (*settings.cors_origins, *settings.trusted_origins)}
+        if not netloc or (netloc != request.headers.get("host") and netloc not in allowed):
+            raise CsrfFailed("request origin is not allowed")
+
+    def auth_failure(request: Request, exc: StrataError) -> StrataError:
+        _log(logging.WARNING, event="auth_failed", request_id=getattr(request.state, "request_id", None))
+        wait = auth_fail_bucket.take(f"ip:{client_ip(request)}")
+        if wait > 0:
+            rl = RateLimited("too many failed authentication attempts")
+            rl.headers = {"Retry-After": str(max(1, int(wait + 0.999)))}  # type: ignore[attr-defined]
+            return rl
+        return exc
+
+    def key_principal(request: Request) -> Principal:
         raw = None
         auth = request.headers.get("authorization")
         if auth:
@@ -354,32 +505,53 @@ def create_app(settings: Settings) -> FastAPI:
                 raw = token.strip()
         if not raw:
             raw = request.headers.get("x-api-key", "").strip() or None
-        client = request.client.host if request.client else "unknown"
         if not raw:
-            exc = Unauthorized("missing API key; send 'Authorization: Bearer <key>' or 'X-API-Key: <key>'")
+            exc = Unauthorized("missing API key; send 'Authorization: Bearer <key>' or 'X-API-Key: <key>', or sign in")
             exc.headers = {"WWW-Authenticate": "Bearer"}  # type: ignore[attr-defined]
             raise exc
         row = store.authenticate(raw)
         if row is None:
-            _log(logging.WARNING, event="auth_failed", request_id=getattr(request.state, "request_id", None))
-            wait = auth_fail_bucket.take(f"ip:{client}")
-            if wait > 0:
-                rl = RateLimited("too many failed authentication attempts")
-                rl.headers = {"Retry-After": str(max(1, int(wait + 0.999)))}  # type: ignore[attr-defined]
-                raise rl
             exc = Unauthorized("invalid or revoked API key")
             exc.headers = {"WWW-Authenticate": "Bearer"}  # type: ignore[attr-defined]
-            raise exc
-        principal = Principal(key_id=row["id"], workspace_id=row["workspace_id"], role=row["role"], name=row["name"])
+            raise auth_failure(request, exc)
+        return Principal(key_id=row["id"], workspace_id=row["workspace_id"], role=row["role"], name=row["name"])
+
+    def session_principal(request: Request, token: str) -> tuple[Principal, dict]:
+        row = store.session_for_token(accounts.token_hash(token), idle)
+        if row is None:
+            raise auth_failure(request, Unauthorized("session expired or signed out; sign in again"))
+        if request.method not in SAFE_METHODS:
+            check_same_origin(request)
+            sent = request.headers.get(accounts.CSRF_HEADER, "")
+            if not sent or not hmac.compare_digest(sent.encode(), row["csrf_token"].encode()):
+                raise CsrfFailed("missing or invalid CSRF token (send the X-CSRF-Token header)")
+        return Principal(key_id=None, workspace_id=row["workspace_id"], role=row["role"], name=row["display_name"],
+                         user_id=row["user_id"], session_id=row["session_id"]), row
+
+    def authenticate_request(request: Request) -> tuple[Principal, dict | None]:
+        # Header credentials win: browsers never attach them automatically, so API clients are not exposed to CSRF.
+        has_header = bool(request.headers.get("authorization") or request.headers.get("x-api-key"))
+        token = request.cookies.get(accounts.SESSION_COOKIE)
+        if not has_header and token:
+            return session_principal(request, token)
+        return key_principal(request), None
+
+    def authorize(request: Request, permission: str | None) -> Principal:
+        principal, session = authenticate_request(request)
         request.state.key_id = principal.key_id
-        wait = bucket.take(principal.key_id)
+        request.state.user_id = principal.user_id
+        request.state.session = session
+        wait = bucket.take(principal.actor_id)
         if wait > 0:
             rl = RateLimited(f"rate limit of {settings.rate_limit_per_minute} requests/minute exceeded")
             rl.headers = {"Retry-After": str(max(1, int(wait + 0.999)))}  # type: ignore[attr-defined]
             raise rl
-        if not principal.can(permission):
+        if permission is not None and not principal.can(permission):
             raise Forbidden(f"role '{principal.role}' is not allowed to perform this action")
         return principal
+
+    def audit(p: Principal, action: str, target: str | None, request: Request, detail: dict | None = None) -> None:
+        store.audit(p.workspace_id, p.key_id, action, target, rid(request), detail, user_id=p.user_id)
 
     def require(permission: str):
         def dep(request: Request) -> Principal:
@@ -429,8 +601,147 @@ def create_app(settings: Settings) -> FastAPI:
         """Identity of the calling key (no secrets): lets clients such as Studio show the role."""
         from strataocr.api.security import PERMISSIONS
 
-        return ok(request, {"key_id": p.key_id, "name": p.name, "role": p.role,
-                            "permissions": sorted(PERMISSIONS.get(p.role, frozenset()))})
+        return ok(request, {"key_id": p.key_id, "user_id": p.user_id, "name": p.name, "role": p.role,
+                            "auth": p.auth, "permissions": sorted(PERMISSIONS.get(p.role, frozenset()))})
+
+    # ------------------------------------------------------------------ browser sessions (T-025, ADR-0021)
+    def set_session_cookie(resp: Response, token: str) -> None:
+        resp.set_cookie(accounts.SESSION_COOKIE, token, max_age=int(max_age.total_seconds()), path=PREFIX,
+                        httponly=True, secure=settings.cookie_secure, samesite="strict")
+
+    def clear_session_cookie(resp: Response) -> None:
+        resp.delete_cookie(accounts.SESSION_COOKIE, path=PREFIX, httponly=True, secure=settings.cookie_secure,
+                           samesite="strict")
+
+    def start_session(request: Request, user: dict, status: int = 200) -> JSONResponse:
+        token, csrf = accounts.new_token(), accounts.new_token()
+        sess = store.create_session(user, accounts.token_hash(token), csrf, max_age)
+        resp = ok(request, {"user": user_out(user), "csrf_token": csrf, "expires_at": sess["expires_at"],
+                            "idle_timeout_s": int(idle.total_seconds())}, status)
+        set_session_cookie(resp, token)
+        return resp
+
+    @router.post("/auth/login")
+    def login(body: Login, request: Request):
+        """Password sign-in for Studio. Sets an HttpOnly session cookie and returns the CSRF token for the page.
+        Unknown user, wrong password, disabled and locked accounts all get the same answer (no enumeration)."""
+        check_same_origin(request)  # login CSRF: an attacker must not sign the victim into the attacker's account
+        try:
+            username = accounts.normalize_username(body.username)
+        except ValidationFailed:
+            username = None
+        user = store.user_for_login(username) if username else None
+        fail = Unauthorized("invalid username or password")
+        if user is None:
+            accounts.verify_password(body.password, accounts.DUMMY_HASH)  # same cost as a real check
+            _log(logging.WARNING, event="login_failed", reason="unknown_user", request_id=rid(request))
+            raise auth_failure(request, fail)
+        from datetime import UTC, datetime
+
+        locked = user["locked_until"] and datetime.fromisoformat(user["locked_until"]) > datetime.now(UTC)
+        good = accounts.verify_password(body.password, user["password_hash"])
+        if locked or user["disabled_at"] or not good:
+            reason = "locked" if locked else "disabled" if user["disabled_at"] else "bad_password"
+            now_locked = False
+            if not good and not locked and not user["disabled_at"]:
+                now_locked = store.record_login_failure(user["id"], settings.login_max_failures,
+                                                        timedelta(minutes=settings.login_lockout_minutes))
+            store.audit(user["workspace_id"], None, "auth.login_failed", user["id"], rid(request),
+                        {"reason": reason, **({"locked": True} if now_locked else {})}, user_id=user["id"])
+            raise auth_failure(request, fail)
+        store.record_login_success(user["id"])
+        previous = request.cookies.get(accounts.SESSION_COOKIE)
+        if previous:  # signing in again in this browser ends the session it presented
+            store.revoke_session_by_token(accounts.token_hash(previous))
+        store.audit(user["workspace_id"], None, "auth.login", user["id"], rid(request), {}, user_id=user["id"])
+        return start_session(request, user)
+
+    @router.post("/auth/logout")
+    def logout(request: Request):
+        resp = ok(request, {"signed_out": True})
+        token = request.cookies.get(accounts.SESSION_COOKIE)
+        if token and not (request.headers.get("authorization") or request.headers.get("x-api-key")):
+            p = authorize(request, None)  # requires a valid session and CSRF token
+            if p.session_id:
+                store.revoke_session(p.session_id)
+                audit(p, "auth.logout", p.user_id, request)
+        clear_session_cookie(resp)
+        return resp
+
+    @router.get("/auth/session")
+    def current_session(request: Request):
+        """The signed-in user and the page's CSRF token (same-origin readable only; useless without the cookie)."""
+        p = authorize(request, None)
+        sess = getattr(request.state, "session", None)
+        if not p.session_id or sess is None:
+            raise ValidationFailed("this request is authenticated with an API key, not a browser session")
+        user = store.get_user(p.workspace_id, p.user_id or "")
+        return ok(request, {"user": user_out(user), "csrf_token": sess["csrf_token"],
+                            "expires_at": sess["expires_at"], "idle_timeout_s": int(idle.total_seconds())})
+
+    @router.post("/auth/password")
+    def change_password(body: PasswordChange, request: Request):
+        """Change your own password. Signs out every session of this user and starts a fresh one here."""
+        p = authorize(request, None)
+        if not p.user_id:
+            raise ValidationFailed("API keys have no password; sign in as a user")
+        if not accounts.verify_password(body.current_password, store.password_hash(p.workspace_id, p.user_id)):
+            # Counts toward the account lockout: a stolen session must not become a password-guessing oracle.
+            locked = store.record_login_failure(p.user_id, settings.login_max_failures,
+                                                timedelta(minutes=settings.login_lockout_minutes))
+            audit(p, "auth.password_change_failed", p.user_id, request, {"locked": True} if locked else {})
+            raise auth_failure(request, Forbidden("current password is incorrect"))
+        user = store.get_user(p.workspace_id, p.user_id)
+        new = accounts.check_password_policy(body.new_password, user["username"])
+        revoked = store.set_password(p.workspace_id, p.user_id, accounts.hash_password(new))
+        audit(p, "auth.password_change", p.user_id, request, {"sessions_revoked": revoked})
+        return start_session(request, store.get_user(p.workspace_id, p.user_id))
+
+    # ------------------------------------------------------------------ admin: users (T-025)
+    @router.get("/admin/users")
+    def list_users(request: Request, p: Principal = require("users:manage")):
+        return ok(request, [user_out(u) for u in store.list_users(p.workspace_id)])
+
+    @router.post("/admin/users")
+    def create_user(body: UserCreate, request: Request, p: Principal = require("users:manage")):
+        if body.role not in ROLES:
+            raise ValidationFailed(f"role must be one of {', '.join(ROLES)}")
+        username = accounts.normalize_username(body.username)
+        generated = body.password is None
+        raw = accounts.new_token()[:24] if generated else (body.password or "")
+        pw = accounts.check_password_policy(raw, username)
+        user = store.create_user(p.workspace_id, username, body.display_name or username, body.role,
+                                 accounts.hash_password(pw))
+        audit(p, "user.create", user["id"], request, {"username": username, "role": body.role,
+                                                       "generated_password": generated})
+        out = user_out(user)
+        if generated:
+            out |= {"password": pw, "warning": "share this one-time password securely; it is shown only once"}
+        return ok(request, out, 201)
+
+    @router.patch("/admin/users/{user_id}")
+    def update_user(user_id: str, body: UserUpdate, request: Request, p: Principal = require("users:manage")):
+        if p.user_id == user_id and (body.role is not None or body.disabled):
+            raise Forbidden("you cannot change your own role or disable yourself")
+        user, changes = store.update_user(p.workspace_id, user_id, role=body.role, disabled=body.disabled,
+                                          display_name=body.display_name)
+        if changes:
+            audit(p, "user.update", user_id, request, changes)
+        return ok(request, user_out(user))
+
+    @router.post("/admin/users/{user_id}/password")
+    def reset_password(user_id: str, body: PasswordReset, request: Request, p: Principal = require("users:manage")):
+        user = store.get_user(p.workspace_id, user_id)
+        generated = body.password is None
+        pw = accounts.check_password_policy(accounts.new_token()[:24] if generated else (body.password or ""),
+                                            user["username"])
+        revoked = store.set_password(p.workspace_id, user_id, accounts.hash_password(pw))
+        audit(p, "user.password_reset", user_id, request, {"sessions_revoked": revoked,
+                                                            "generated_password": generated})
+        out = user_out(store.get_user(p.workspace_id, user_id)) | {"sessions_revoked": revoked}
+        if generated:
+            out |= {"password": pw, "warning": "share this one-time password securely; it is shown only once"}
+        return ok(request, out)
 
     # ------------------------------------------------------------------ capabilities / system
     def backend() -> dict:
@@ -532,6 +843,33 @@ def create_app(settings: Settings) -> FastAPI:
         e.pop("artifact_dir", None)
         return ok(request, redact_paths(e))
 
+    # ------------------------------------------------------------------ held-out evaluation & comparison (T-021)
+    def artifact_of(family: str, version: str) -> Path:
+        if not (settings.artifacts / "registry.sqlite").is_file():
+            raise NotFound("model version not found")
+        from strataocr.registry.registry import ModelRegistry
+
+        e = ModelRegistry(settings.artifacts).get(family, version)  # NotFound for unknown family/version
+        return Path(e["artifact_dir"])
+
+    @router.get("/models/{family}/versions/{version}/evaluations")
+    def model_evaluations(family: str, version: str, request: Request, p: Principal = require("models:read")):
+        """Held-out evaluation reports of one version (summaries only: no samples or error examples)."""
+        from strataocr.evaluation.compare import load_reports, report_summary
+
+        return ok(request, [report_summary(r) for r in load_reports(artifact_of(family, version))])
+
+    @router.get("/models/{family}/compare")
+    def compare_versions(family: str, request: Request, a: str = Query(..., min_length=1, max_length=200),
+                         b: str = Query(..., min_length=1, max_length=200), p: Principal = require("models:read")):
+        """Compare version ``b`` against ``a`` on every held-out split both were evaluated on (same annotations)."""
+        from strataocr.evaluation.compare import compare_artifacts
+
+        if a == b:
+            raise ValidationFailed("choose two different versions")
+        out = compare_artifacts(artifact_of(family, a), artifact_of(family, b))
+        return ok(request, {"family": family, "a": a, "b": b, **out})
+
     # ------------------------------------------------------------------ documents
     @router.post("/documents")
     async def upload_document(request: Request, p: Principal = require("documents:write")):
@@ -541,7 +879,7 @@ def create_app(settings: Settings) -> FastAPI:
         doc = await anyio.to_thread.run_sync(lambda: store.create_document(p.workspace_id, filename, mime, data, pages))
         await anyio.to_thread.run_sync(lambda: store.audit(
             p.workspace_id, p.key_id, "document.upload", doc["id"], rid(request),
-            {"mime": mime, "bytes": len(data), "sha256": doc["sha256"]}))
+            {"mime": mime, "bytes": len(data), "sha256": doc["sha256"]}, user_id=p.user_id))
         return ok(request, doc_out(doc), 201)
 
     @router.get("/documents")
@@ -560,7 +898,7 @@ def create_app(settings: Settings) -> FastAPI:
     def delete_document(document_id: str, request: Request, p: Principal = require("documents:delete")):
         job_ids = store.delete_document(p.workspace_id, document_id)
         manager.signal_document_deleted(job_ids)
-        store.audit(p.workspace_id, p.key_id, "document.delete", document_id, rid(request), {"jobs": len(job_ids)})
+        audit(p, "document.delete", document_id, request, {"jobs": len(job_ids)})
         return ok(request, {"id": document_id, "deleted": True})
 
     # Untrusted uploads are decoded (and searchable PDFs built) only in render worker children (T-041).
@@ -598,11 +936,268 @@ def create_app(settings: Settings) -> FastAPI:
         png = render_page_png(p.workspace_id, document_id, page_index)
         return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
+    # ------------------------------------------------------------------ annotations (T-035, ADR-0022)
+    from strataocr.api import annotations as ann_mod
+
+    def page_dims(workspace_id: str, document_id: str, page_index: int) -> tuple[int, int]:
+        png = render_page_png(workspace_id, document_id, page_index)
+        if len(png) < 24 or png[:8] != b"\x89PNG\r\n\x1a\n":
+            raise ValidationFailed("could not read page dimensions")
+        return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+
+    def load_content(workspace_id: str, annotation_id: str, revision: int | None = None):
+        return ann_mod.parse_annotation(json.loads(store.read_annotation(workspace_id, annotation_id, revision)))
+
+    def annotation_view(workspace_id: str, a: dict, revision: int | None = None) -> dict:
+        content = load_content(workspace_id, a["id"], revision)
+        return annotation_out(a) | {"revision": revision or a["current_revision"],
+                                    "content": content.model_dump(mode="json")}
+
+    @router.get("/annotations")
+    def list_annotations(request: Request, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                         status: str | None = Query(None, pattern=r"^(draft|submitted|approved|rejected)$"),
+                         document_id: str | None = Query(None, pattern=r"^[0-9a-f]{32}$"),
+                         p: Principal = require("annotations:read")):
+        rows, total = store.list_annotations(p.workspace_id, limit, offset, status, document_id)
+        return ok(request, [annotation_out(r) for r in rows], pagination={"limit": limit, "offset": offset,
+                                                                          "total": total})
+
+    @router.post("/annotations")
+    def create_annotation(body: AnnotationCreate, request: Request, p: Principal = require("annotations:write")):
+        """Start correcting one page: seeded from the latest succeeded OCR result (``prefill=result``) or empty."""
+        doc = store.get_document(p.workspace_id, body.document_id)
+        job = store.latest_succeeded_job(p.workspace_id, doc["id"])
+        source_job = None
+        if body.prefill == "result":
+            if job is None:
+                raise ResultNotReady("document has no succeeded OCR job to start from; use prefill=empty")
+            pages = store.read_result(p.workspace_id, job).get("pages") or []
+            if body.page_index >= len(pages):
+                raise NotFound("page not found")
+            content = ann_mod.prefill_from_result(pages[body.page_index])
+            source_job = job["id"]
+        else:
+            w, h = page_dims(p.workspace_id, doc["id"], body.page_index)
+            content = ann_mod.PageAnnotation(width=w, height=h, regions=[])
+        a = store.create_annotation(p.workspace_id, doc["id"], body.page_index, ann_mod.canonical_json(content),
+                                    p.actor_id, p.auth, source_job, ann_mod.diff_stats(None, content))
+        audit(p, "annotation.create", a["id"], request, {"document_id": doc["id"], "page_index": body.page_index,
+                                                          "prefill": body.prefill})
+        return ok(request, annotation_view(p.workspace_id, a), 201)
+
+    @router.get("/annotations/exports")
+    def list_exports(request: Request, p: Principal = require("annotations:export")):
+        return ok(request, [export_out(e) for e in store.list_exports(p.workspace_id)])
+
+    def build_export(workspace_id: str, export_id: str, description: str) -> None:
+        """Background: approved annotations + page images -> validated strata-pages-jsonl dataset archive."""
+        import shutil
+        import tarfile
+
+        from strataocr.core.hashing import sha256_file
+        from strataocr.data.manifest import DatasetManifest, dump_manifest
+        from strataocr.data.validate import validate_dataset
+
+        if not store.mark_export_running(workspace_id, export_id):
+            return
+        exp = store.get_export(workspace_id, export_id)
+        build = store.data_dir / "exports" / workspace_id / f"{export_id}.build"
+        try:
+            shutil.rmtree(build, ignore_errors=True)
+            split = exp["split"]
+            (build / "images" / split).mkdir(parents=True)
+            records, contents, prov = [], [], []
+            for n, (aid, rev) in enumerate(exp["annotation_ids"]):
+                a = store.get_annotation(workspace_id, aid)
+                if a["status"] != "approved" or a["current_revision"] != rev:
+                    raise ValidationFailed("an annotation changed after the export was requested; export again")
+                content = load_content(workspace_id, aid, rev)
+                png = render_page_png(workspace_id, a["document_id"], a["page_index"])
+                if (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")) != (content.width,
+                                                                                               content.height):
+                    raise ValidationFailed("page image size differs from the annotation")
+                name = f"images/{split}/{n:05d}.png"
+                atomic_write_bytes(build / name, png)
+                contents.append(content)
+                meta = {"annotation_id": aid, "revision": rev, "document_id": a["document_id"],
+                        "page_index": a["page_index"], "approved_by": a["reviewed_by"],
+                        "approved_at": a["reviewed_at"], "source_job_id": a["source_job_id"]}
+                records.append(ann_mod.page_record(content, f"{export_id[:8]}-{n:05d}", name,
+                                                   hashlib.sha256(png).hexdigest(), meta))
+                prov.append(meta | {"content_sha256": a["sha256"],
+                                    "revisions": store.list_revisions(workspace_id, aid)})
+            jsonl = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in records)
+            atomic_write_bytes(build / f"{split}.jsonl", jsonl.encode("utf-8"))
+            manifest = ann_mod.export_manifest(exp["dataset_id"], exp["dataset_version"], description, split,
+                                               len(records), f"{split}.jsonl", sha256_file(build / f"{split}.jsonl"),
+                                               contents, "StrataOCR server export")
+            m = DatasetManifest.model_validate(manifest)
+            atomic_write_bytes(build / "manifest.yaml", dump_manifest(m).encode("utf-8"))
+            atomic_write_bytes(build / "PROVENANCE.json", json.dumps({
+                "export_id": export_id, "created_by": exp["created_by"], "created_at": exp["created_at"],
+                "server_version": __version__, "workspace_id": workspace_id, "annotations": prov,
+                "policy": "Human corrections; never used for training automatically. License UNVERIFIED until a "
+                          "human records evidence in manifest.yaml (ADR-0007, ADR-0022)."},
+                indent=2, sort_keys=True).encode("utf-8"))
+            rep = validate_dataset(build / "manifest.yaml", purpose="evaluation", verify_images=True)
+            structural = [i for i in rep.errors if i.code != "license_rejected"]
+            validation = {"structure_ok": not structural, "license_blocked": any(
+                i.code == "license_rejected" for i in rep.errors),
+                "errors": [{"code": i.code, "message": i.message} for i in structural[:20]],
+                "stats": rep.stats}
+            if structural:
+                raise ValidationFailed(f"exported dataset failed validation: {structural[0].code}")
+            out = store.export_path(workspace_id, export_id)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".tmp")
+            with tarfile.open(tmp, "w:gz") as tar:  # deterministic member order and metadata
+                for f in sorted(x for x in build.rglob("*") if x.is_file()):
+                    info = tar.gettarinfo(str(f), arcname=f"{exp['dataset_id']}/{f.relative_to(build).as_posix()}")
+                    info.mtime, info.uid, info.gid, info.uname, info.gname, info.mode = 0, 0, 0, "", "", 0o644
+                    with f.open("rb") as fh:
+                        tar.addfile(info, fh)
+            tmp.replace(out)
+            if not store.finish_export(workspace_id, export_id, status="succeeded", pages=len(records),
+                                       sha256=sha256_file(out), size=out.stat().st_size, validation=validation):
+                out.unlink(missing_ok=True)  # deleted meanwhile (one of its documents was deleted)
+        except Exception as exc:  # noqa: BLE001 - recorded on the export; never crashes the server
+            msg = exc.message if isinstance(exc, StrataError) else f"export failed ({type(exc).__name__})"
+            store.finish_export(workspace_id, export_id, status="failed", error=safe_message(msg))
+            _log(logging.ERROR, event="export_failed", export_id=export_id, error=type(exc).__name__)
+        finally:
+            shutil.rmtree(build, ignore_errors=True)
+
+    @router.post("/annotations/exports")
+    def create_export(body: ExportCreate, request: Request, p: Principal = require("annotations:export")):
+        """Explicit export of APPROVED annotations as a dataset archive. Never feeds training by itself: the
+        manifest's license is UNVERIFIED, so `strataocr dataset validate` blocks it until a human records rights."""
+        rows, total = store.list_annotations(p.workspace_id, ann_mod.MAX_EXPORT_PAGES + 1, 0, "approved")
+        if not rows:
+            raise ValidationFailed("no approved annotations to export")
+        if total > ann_mod.MAX_EXPORT_PAGES:
+            raise LimitExceeded(f"more than {ann_mod.MAX_EXPORT_PAGES} approved pages; export in batches")
+        rows.sort(key=lambda r: (r["document_id"], r["page_index"]))
+        exp = store.create_export(p.workspace_id, body.dataset_id, body.version, body.split, p.actor_id,
+                                  [[r["id"], r["current_revision"]] for r in rows], [r["document_id"] for r in rows])
+        audit(p, "annotation.export", exp["id"], request, {"dataset_id": body.dataset_id, "version": body.version,
+                                                           "split": body.split, "pages": len(rows)})
+        export_pool.submit(build_export, p.workspace_id, exp["id"], body.description)
+        return ok(request, export_out(exp), 202)
+
+    @router.get("/annotations/exports/{export_id}")
+    def get_export(export_id: str, request: Request, p: Principal = require("annotations:export")):
+        return ok(request, export_out(store.get_export(p.workspace_id, export_id)))
+
+    @router.get("/annotations/exports/{export_id}/download")
+    def download_export(export_id: str, request: Request, p: Principal = require("annotations:export")):
+        e = store.get_export(p.workspace_id, export_id)
+        if e["status"] != "succeeded":
+            raise ResultNotReady(f"export is {e['status']}")
+        from starlette.responses import FileResponse
+
+        from strataocr.core.errors import IntegrityError
+        from strataocr.core.hashing import sha256_file
+
+        path = store.export_path(p.workspace_id, export_id)
+        if sha256_file(path) != e["archive_sha256"]:  # streamed: archives can be large
+            raise IntegrityError("export archive does not match its recorded checksum")
+        audit(p, "annotation.export_download", export_id, request, {"bytes": e["archive_bytes"]})
+        name = f"{e['dataset_id']}-{e['dataset_version']}.tar.gz"
+        return FileResponse(path, media_type="application/gzip", filename=name,
+                            headers={"X-Content-SHA256": e["archive_sha256"]})
+
+    @router.delete("/annotations/exports/{export_id}")
+    def delete_export(export_id: str, request: Request, p: Principal = require("annotations:export")):
+        store.delete_export(p.workspace_id, export_id)
+        audit(p, "annotation.export_delete", export_id, request)
+        return ok(request, export_out(store.get_export(p.workspace_id, export_id)))
+
+    @router.get("/annotations/{annotation_id}")
+    def get_annotation(annotation_id: str, request: Request, revision: int | None = Query(None, ge=1),
+                       p: Principal = require("annotations:read")):
+        return ok(request, annotation_view(p.workspace_id, store.get_annotation(p.workspace_id, annotation_id),
+                                           revision))
+
+    @router.get("/annotations/{annotation_id}/revisions")
+    def annotation_revisions(annotation_id: str, request: Request, p: Principal = require("annotations:read")):
+        return ok(request, store.list_revisions(p.workspace_id, annotation_id))
+
+    @router.put("/annotations/{annotation_id}")
+    async def update_annotation(annotation_id: str, request: Request, p: Principal = require("annotations:write")):
+        """Save a new revision. Body: ``{"base_revision": n, "content": {...}, "comment": "..."}``."""
+        body = await read_json_body(request, ann_mod.MAX_BODY_BYTES)
+        if not isinstance(body, dict) or set(body) - {"base_revision", "content", "comment"}:
+            raise ValidationFailed("body must be {base_revision, content, comment?}")
+        base, comment = body.get("base_revision"), body.get("comment")
+        if not isinstance(base, int) or isinstance(base, bool) or base < 1:
+            raise ValidationFailed("base_revision must be a positive integer")
+        if comment is not None and (not isinstance(comment, str) or len(comment) > 2000):
+            raise ValidationFailed("comment must be a string of at most 2000 characters")
+
+        def save() -> dict:
+            a = store.get_annotation(p.workspace_id, annotation_id)
+            new = ann_mod.parse_annotation(body.get("content"))
+            old = load_content(p.workspace_id, annotation_id)
+            if (new.width, new.height) != (old.width, old.height):
+                raise ValidationFailed("width/height must match the page")
+            payload = ann_mod.canonical_json(new)
+            if a["current_revision"] == base and ann_mod.sha256_bytes(payload) == a["sha256"]:
+                return a  # no-op save: no new revision
+            return store.add_revision(p.workspace_id, annotation_id, base, payload, p.actor_id, p.auth, comment,
+                                      ann_mod.diff_stats(old, new))
+
+        a = await anyio.to_thread.run_sync(save)
+        if a["current_revision"] != base:
+            audit(p, "annotation.update", annotation_id, request, {"revision": a["current_revision"]})
+        return ok(request, annotation_view(p.workspace_id, a))
+
+    @router.post("/annotations/{annotation_id}/revert")
+    def revert_annotation(annotation_id: str, body: AnnotationRevert, request: Request,
+                          p: Principal = require("annotations:write")):
+        """Restore an earlier revision as a NEW revision (history is append-only)."""
+        old = load_content(p.workspace_id, annotation_id, body.restore_revision)
+        cur = load_content(p.workspace_id, annotation_id)
+        a = store.add_revision(p.workspace_id, annotation_id, body.base_revision, ann_mod.canonical_json(old),
+                               p.actor_id, p.auth, f"revert to revision {body.restore_revision}",
+                               ann_mod.diff_stats(cur, old))
+        audit(p, "annotation.revert", annotation_id, request, {"restored": body.restore_revision,
+                                                                "revision": a["current_revision"]})
+        return ok(request, annotation_view(p.workspace_id, a))
+
+    @router.post("/annotations/{annotation_id}/submit")
+    def submit_annotation(annotation_id: str, body: AnnotationTransition, request: Request,
+                          p: Principal = require("annotations:write")):
+        a = store.set_annotation_status(p.workspace_id, annotation_id, expect=("draft", "rejected"),
+                                        status="submitted", revision=body.revision)
+        audit(p, "annotation.submit", annotation_id, request, {"revision": body.revision})
+        return ok(request, annotation_out(a))
+
+    @router.post("/annotations/{annotation_id}/approve")
+    def approve_annotation(annotation_id: str, body: AnnotationTransition, request: Request,
+                           p: Principal = require("annotations:review")):
+        a = store.get_annotation(p.workspace_id, annotation_id)
+        if a["author_id"] == p.actor_id:
+            raise Forbidden("you cannot approve your own revision (four-eyes rule)")
+        a = store.set_annotation_status(p.workspace_id, annotation_id, expect=("submitted",), status="approved",
+                                        revision=body.revision, reviewer=p.actor_id, comment=body.comment)
+        audit(p, "annotation.approve", annotation_id, request, {"revision": body.revision})
+        return ok(request, annotation_out(a))
+
+    @router.post("/annotations/{annotation_id}/reject")
+    def reject_annotation(annotation_id: str, body: AnnotationTransition, request: Request,
+                          p: Principal = require("annotations:review")):
+        if not (body.comment or "").strip():
+            raise ValidationFailed("a rejection needs a comment explaining what to fix")
+        a = store.set_annotation_status(p.workspace_id, annotation_id, expect=("submitted",), status="rejected",
+                                        revision=body.revision, reviewer=p.actor_id, comment=body.comment)
+        audit(p, "annotation.reject", annotation_id, request, {"revision": body.revision})
+        return ok(request, annotation_out(a))
+
     @router.get("/metrics")
     def metrics_endpoint(request: Request, p: Principal = require("system:read")):
         """Prometheus text format (admin only). Contains no document content or per-workspace data."""
         wp = manager.worker_processes()
-        gauges = {
+        gauges: dict[str, list[tuple[dict, float]]] = {
             "strataocr_queue_depth": [({}, manager.queue.qsize())],
             "strataocr_queue_capacity": [({}, settings.max_queue)],
             "strataocr_jobs": [({"status": s}, n) for s, n in sorted(store.job_status_counts().items())],
@@ -631,7 +1226,7 @@ def create_app(settings: Settings) -> FastAPI:
             media = "application/pdf"
         else:
             content, media = export_result(result, format, table_index=table)
-        store.audit(p.workspace_id, p.key_id, "document.export", document_id, rid(request),
+        audit(p, "document.export", document_id, request,
                     {"format": format, "job_id": job["id"]})
         ext = {"table_csv": f"table{table}.csv"}.get(format, format)
         return Response(content, media_type=media, headers={
@@ -656,7 +1251,7 @@ def create_app(settings: Settings) -> FastAPI:
         except QueueFull:
             store.discard_job(p.workspace_id, job["id"])
             raise
-        store.audit(p.workspace_id, p.key_id, "job.create", job["id"], rid(request),
+        audit(p, "job.create", job["id"], request,
                     {"document_id": body.document_id})
         return ok(request, job_out(store.get_job(p.workspace_id, job["id"])), 202)
 
@@ -681,7 +1276,7 @@ def create_app(settings: Settings) -> FastAPI:
             raise Conflict(f"job already finished with status {job['status']}")
         if job["status"] != "cancelled":
             job = manager.cancel(p.workspace_id, job_id)
-            store.audit(p.workspace_id, p.key_id, "job.cancel", job_id, rid(request), {"status": job["status"]})
+            audit(p, "job.cancel", job_id, request, {"status": job["status"]})
         return ok(request, job_out(job, True))
 
     @router.get("/ocr/jobs/{job_id}/result")
@@ -774,7 +1369,7 @@ def create_app(settings: Settings) -> FastAPI:
         if body.role not in ROLES:
             raise ValidationFailed(f"role must be one of {', '.join(ROLES)}")
         raw, meta = store.create_key(p.workspace_id, body.name, body.role)
-        store.audit(p.workspace_id, p.key_id, "key.create", meta["id"], rid(request), {"role": body.role})
+        audit(p, "key.create", meta["id"], request, {"role": body.role})
         return ok(request, {**key_out(meta), "key": raw,
                             "warning": "store this key now; it is shown only once and cannot be recovered"}, 201)
 
@@ -785,20 +1380,24 @@ def create_app(settings: Settings) -> FastAPI:
     @router.delete("/admin/keys/{key_id}")
     def revoke_key(key_id: str, request: Request, p: Principal = require("keys:manage")):
         meta = store.revoke_key(p.workspace_id, key_id)
-        store.audit(p.workspace_id, p.key_id, "key.revoke", key_id, rid(request), {})
+        audit(p, "key.revoke", key_id, request, {})
         return ok(request, key_out(meta))
 
     @router.get("/audit")
-    def audit(request: Request, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
-              p: Principal = require("audit:read")):
-        return ok(request, store.list_audit(p.workspace_id, limit, offset),
-                  pagination={"limit": limit, "offset": offset})
+    def list_audit(request: Request, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                   action: str | None = Query(None, max_length=64, pattern=r"^[a-z_.]+$"),
+                   actor: str | None = Query(None, max_length=64, pattern=r"^[0-9a-f]{32}$"),
+                   since: str | None = Query(None, max_length=40), until: str | None = Query(None, max_length=40),
+                   p: Principal = require("audit:read")):
+        rows, total = store.list_audit(p.workspace_id, limit, offset, action=action, actor=actor, since=since,
+                                       until=until)
+        return ok(request, rows, pagination={"limit": limit, "offset": offset, "total": total})
 
     app.include_router(router)
     app.add_middleware(RequestContextMiddleware, metrics=metrics)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_credentials=False,
-                           allow_methods=["GET", "POST", "DELETE"],
+                           allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                            allow_headers=["Authorization", "X-API-Key", "Content-Type", "Idempotency-Key",
                                           "X-Request-ID"],
                            expose_headers=["X-Request-ID", "Retry-After"])

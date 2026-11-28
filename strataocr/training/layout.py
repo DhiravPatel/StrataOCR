@@ -39,6 +39,7 @@ from strataocr.recognition.model import count_parameters
 from strataocr.registry.checkpoint import export_artifact
 from strataocr.registry.provenance import DatasetRef
 from strataocr.training.config import ExperimentCfg, TrainingCfg
+from strataocr.training.data import split_key
 from strataocr.training.detection import DetectionTrainer, load_page_records
 from strataocr.training.recognition import _lr_lambda, seed_everything
 
@@ -72,6 +73,20 @@ class LayoutDataCfg(_Cfg):
     max_samples: int | None = None
     max_validation_pages: int | None = 60
     background_weight: float = 0.4
+    # T-052: tiny rare classes (page_number = 0.02% of foreground target pixels) get almost no cross-entropy gradient
+    # with uniform weights, so whether they are learned at all depends on the training trajectory. With
+    # "inverse_sqrt_frequency", class c gets weight sqrt(median_freq / freq_c), clipped to [1, class_weight_cap],
+    # computed deterministically from the training targets of the first class_weight_pages pages (epoch 0).
+    class_weighting: Literal["none", "inverse_sqrt_frequency"] = "none"
+    class_weight_cap: float = Field(10.0, ge=1.0, le=100.0)
+    class_weight_pages: int = Field(300, ge=1)
+    # T-052: "class_mean" averages the cross-entropy within each class present in the batch, then over those classes, so
+    # a 24-pixel page number weighs as much as a page of paragraph (with "pixel_mean" it is ~0.004% of the gradient).
+    # "pixel_plus_class_mean" = average of both: big classes keep their gradient and every class gets a floor (a full
+    # run with pure class_mean restored page_number but cost 0.12 overall F; see ADR-0015 update).
+    loss_reduction: Literal["pixel_mean", "class_mean", "pixel_plus_class_mean"] = "pixel_mean"
+    # Share of the class-mean term in "pixel_plus_class_mean" (0.5 = the plain average). Choose on VALIDATION only.
+    class_mean_mix: float = Field(0.5, gt=0.0, lt=1.0)
 
 
 class LayoutEvalCfg(_Cfg):
@@ -131,10 +146,12 @@ class LayoutPageDataset(Dataset):
     def __len__(self) -> int:
         return len(self.records)
 
-    def __getitem__(self, i: int):
+    def __getitem__(self, key):
+        i, epoch = split_key(key)
+        epoch = self.epoch if epoch is None else epoch
         r = self.records[i]
         gray = read_gray(safe_join(self.root, r.image))
-        rng = np.random.default_rng([self.seed, self.epoch, i])
+        rng = np.random.default_rng([self.seed, epoch, i])
         long_side = int(self.cfg.model.input_long_side * rng.uniform(*self.cfg.data.scale_jitter))
         long_side = max(64, long_side // 32 * 32)
         page, scale = prepare_layout_page(gray, long_side)
@@ -146,14 +163,47 @@ class LayoutPageDataset(Dataset):
         return torch.from_numpy(canvas)[None], torch.from_numpy(target.astype(np.int64)), torch.zeros(1)
 
 
+def class_weights_from_targets(ds: LayoutPageDataset, cfg: LayoutTrainConfig) -> list[float]:
+    """Per-class CE weights (index 0 = background, overwritten by background_weight in the loss)."""
+    n_cls = len(cfg.model.classes) + 1
+    counts = np.zeros(n_cls, np.float64)
+    for i in range(min(len(ds), cfg.data.class_weight_pages)):
+        _, t, _ = ds[(i, 0)]
+        counts += np.bincount(t.numpy().ravel(), minlength=n_cls)[:n_cls]
+    fg = counts[1:]
+    present = fg > 0
+    weights = np.ones(n_cls)
+    if present.any():
+        med = float(np.median(fg[present]))
+        w = np.sqrt(med / np.where(present, fg, med))
+        weights[1:] = np.clip(w, 1.0, cfg.data.class_weight_cap)
+    return [round(float(x), 4) for x in weights]
+
+
 class LayoutTrainer(DetectionTrainer):
     task_name = "layout"
     cfg: LayoutTrainConfig  # type: ignore[assignment]
 
+    class_weights: list[float] | None = None
+
     def _loss(self, logits, target, mask):  # noqa: ARG002 - mask unused (no ignore regions for layout)
-        weights = torch.ones(logits.shape[1], device=logits.device)
+        if self.class_weights is not None:
+            weights = torch.tensor(self.class_weights, device=logits.device, dtype=logits.dtype)
+        else:
+            weights = torch.ones(logits.shape[1], device=logits.device)
         weights[0] = self.cfg.data.background_weight
-        ce = F.cross_entropy(logits, target, weight=weights)
+        mode = self.cfg.data.loss_reduction
+        if mode in ("class_mean", "pixel_plus_class_mean"):
+            ce_px = F.cross_entropy(logits, target, reduction="none")
+            classes_present = [c for c in range(logits.shape[1]) if bool((target == c).any())]
+            ce_class = torch.stack([ce_px[target == c].mean() * weights[c] for c in classes_present]).mean()
+            if mode == "class_mean":
+                ce = ce_class
+            else:
+                mix = self.cfg.data.class_mean_mix
+                ce = mix * ce_class + (1 - mix) * F.cross_entropy(logits, target, weight=weights)
+        else:
+            ce = F.cross_entropy(logits, target, weight=weights)
         probs = torch.softmax(logits, dim=1)
         onehot = F.one_hot(target, logits.shape[1]).permute(0, 3, 1, 2).float()
         inter = (probs * onehot)[:, 1:].sum(dim=(0, 2, 3))
@@ -209,6 +259,8 @@ class LayoutTrainer(DetectionTrainer):
         self.train_ds = LayoutPageDataset(
             self._path(cfg.data.train_manifest), cfg.data.train_split, cfg, cfg.experiment.seed
         )
+        self.class_weights = (class_weights_from_targets(self.train_ds, cfg) if cfg.data.class_weighting != "none"
+                              else None)
         self.val_root, self.val_records = load_page_records(
             self._path(cfg.data.validation_manifest), cfg.data.validation_split, cfg.data.max_validation_pages
         )
@@ -231,6 +283,9 @@ class LayoutTrainer(DetectionTrainer):
             self.model, self.model_cfg, self.val_root, self.val_records, self.device, self.cfg.evaluation.iou_threshold
         )
         self.model.train()
+        # Per-class F as scalars so metrics.jsonl shows a class collapsing during training (T-052: RC1 lost
+        # page_number while the aggregate F looked fine). Classes absent from the validation pages are omitted.
+        res.update({f"f_{c}": v["f_score"] for c, v in res.get("per_class", {}).items()})
         return res
 
     def _export(self, duration: float) -> Path:
@@ -260,6 +315,8 @@ class LayoutTrainer(DetectionTrainer):
             "parameter_count": count_parameters(self.model),
             "created_at": datetime.now(UTC),
             "training_summary": {
+                "class_weights": (dict(zip(["background", *self.cfg.model.classes], self.class_weights, strict=True))
+                                  if self.class_weights is not None else None),
                 "run_id": self.run_id,
                 "steps": self.step,
                 "duration_seconds": round(duration, 1),
@@ -276,7 +333,8 @@ class LayoutTrainer(DetectionTrainer):
 
 @torch.no_grad()
 def evaluate_layout_records(
-    model: StrataLayoutNet, cfg: LayoutConfig, root: Path, records: list[PageRecord], device: str, iou: float = 0.5
+    model: StrataLayoutNet, cfg: LayoutConfig, root: Path, records: list[PageRecord], device: str, iou: float = 0.5,
+    rows: list | None = None,
 ) -> dict:
     """Class-aware region matching (IoU >= iou within the same class). Micro P/R/F over all classes + per class."""
     per_class = {c: DetectionAccumulator(iou) for c in cfg.classes}
@@ -288,11 +346,19 @@ def evaluate_layout_records(
         probs = torch.softmax(model(torch.from_numpy(page)[None, None].to(device)), dim=1)[0].float().cpu().numpy()
         preds = regions_from_probs(probs, cfg.classes, scale=scale, image_size=(r.width, r.height))
         gts = block_regions(r, cfg.classes)
+        page_counts = {}
         for c in cfg.classes:
-            per_class[c].add(
+            page_counts[c] = per_class[c].add(
                 [p for cat, p, _ in gts if cat == c], [np.array(x.polygon) for x in preds if x.category == c]
             )
-        agnostic.add([p for _, p, _ in gts], [np.array(x.polygon) for x in preds])
+        ag = agnostic.add([p for _, p, _ in gts], [np.array(x.polygon) for x in preds])
+        if rows is not None:  # per-sample counts (report_version 2)
+            rows.append({"id": r.id, "tp": sum(v["tp"] for v in page_counts.values()),
+                         "fp": sum(v["fp"] for v in page_counts.values()),
+                         "fn": sum(v["fn"] for v in page_counts.values()),
+                         "ag_tp": ag["tp"], "ag_fp": ag["fp"], "ag_fn": ag["fn"],
+                         "per_class": {c: [v["tp"], v["fp"], v["fn"]] for c, v in page_counts.items()
+                                       if v["tp"] + v["fp"] + v["fn"]}})
     tp = sum(a.tp for a in per_class.values())
     fp = sum(a.fp for a in per_class.values())
     fn = sum(a.fn for a in per_class.values())

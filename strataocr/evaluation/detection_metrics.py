@@ -27,7 +27,8 @@ class DetectionAccumulator:
     small_gt: int = 0
     ious: list[float] = field(default_factory=list)
 
-    def add(self, gts: list[np.ndarray], preds: list[np.ndarray], ignore: list[np.ndarray] | None = None) -> None:
+    def add(self, gts: list[np.ndarray], preds: list[np.ndarray], ignore: list[np.ndarray] | None = None) -> dict:
+        """Accumulate one page; returns that page's counts (for per-sample results)."""
         pairs = []
         for i, g in enumerate(gts):
             gx0, gy0 = np.min(g, axis=0)
@@ -53,14 +54,19 @@ class DetectionAccumulator:
             unmatched_preds = [
                 j for j in unmatched_preds if not any(polygon_iou(preds[j], ig) >= self.iou_threshold for ig in ignore)
             ]
-        self.tp += len(used_g)
-        self.fn += len(gts) - len(used_g)
-        self.fp += len(unmatched_preds)
+        tp, fn, fp = len(used_g), len(gts) - len(used_g), len(unmatched_preds)
+        small_gt = small_tp = 0
         for i, g in enumerate(gts):
             (_, _), (w, h), _ = rect_of(g)
             if min(w, h) < SMALL_SIDE_PX:
-                self.small_gt += 1
-                self.small_tp += int(i in used_g)
+                small_gt += 1
+                small_tp += int(i in used_g)
+        self.tp += tp
+        self.fn += fn
+        self.fp += fp
+        self.small_gt += small_gt
+        self.small_tp += small_tp
+        return {"tp": tp, "fp": fp, "fn": fn, "small_tp": small_tp, "small_gt": small_gt}
 
     def result(self) -> dict:
         p = self.tp / (self.tp + self.fp) if self.tp + self.fp else 0.0

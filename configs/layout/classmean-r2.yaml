@@ -1,0 +1,25 @@
+# T-052 controlled experiment: identical to the RC1 layout run (configs/layout/smoke.yaml on strata-synth-layout-r2,
+# seed 42, 15 epochs) except for the class-mean CE reduction (overfit diagnostics: artifacts/diagnostics/t052/).
+task: layout
+experiment: {name: layout-classmean-r2, seed: 42, output_dir: artifacts/experiments, smoke_test: false}
+model:
+  family: strataocr-layout-seg
+  version: 0.1.0
+  input_long_side: 768
+data:
+  train_manifest: datasets/synthetic/strata-synth-layout-r2/manifest.yaml
+  validation_manifest: datasets/synthetic/strata-synth-layout-r2/manifest.yaml
+  batch_size: 8
+  workers: 4
+  max_validation_pages: 60
+  loss_reduction: class_mean
+training:
+  epochs: 15
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 500
+  checkpoint_interval_steps: 250
+  device: auto

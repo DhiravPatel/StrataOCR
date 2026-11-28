@@ -245,3 +245,24 @@ def test_mps_matches_cpu():
     mps_loss = torch.nn.functional.ctc_loss(mps_lp, tgt.to("mps"), StrataRecNet.output_lengths(w), tl)
     assert torch.allclose(cpu_lp, mps_lp.cpu(), atol=1e-3)
     assert abs(cpu_loss.item() - mps_loss.item()) < 1e-2
+
+
+def test_stem_downsample_v02_same_time_axis_fewer_flops():
+    from torch.utils.flop_counter import FlopCounterMode
+
+    v1 = small_model(0)
+    v2 = small_model(0, stem_downsample=True)
+    assert v1.cfg.architecture_version == "0.1.0" and v2.cfg.architecture_version == "0.2.0"
+    x = torch.rand(2, 1, 48, 256)
+    w = torch.tensor([256, 180])
+    o1, o2 = v1.eval()(x, w), v2.eval()(x, w)
+    assert o1.shape == o2.shape  # identical CTC time axis and vocabulary
+    flops = []
+    for m in (v1, v2):
+        with FlopCounterMode(display=False) as fc:
+            m(x, w)
+        flops.append(fc.get_total_flops())
+    assert flops[1] < 0.7 * flops[0], flops
+    # round trip through config dicts (artifact loading path)
+    cfg = RecognizerConfig.from_dict(v2.cfg.to_dict())
+    assert cfg.stem_downsample is True and RecognizerConfig.from_dict(v1.cfg.to_dict()).stem_downsample is False

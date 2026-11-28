@@ -40,6 +40,7 @@ from strataocr.registry.checkpoint import export_artifact
 from strataocr.registry.provenance import DatasetRef
 from strataocr.synthetic.degrade import DegradationConfig, degrade
 from strataocr.training.config import ExperimentCfg, TrainingCfg
+from strataocr.training.data import split_key
 from strataocr.training.detection import DetectionTrainer, load_page_records
 from strataocr.training.recognition import _lr_lambda, seed_everything
 
@@ -105,11 +106,13 @@ class DocPageDataset(Dataset):
     def __len__(self) -> int:
         return len(self.records)
 
-    def __getitem__(self, i: int):
+    def __getitem__(self, key):
+        i, epoch = split_key(key)
+        epoch = self.epoch if epoch is None else epoch
         gray = read_gray(safe_join(self.root, self.records[i].image))
         x = prepare_doc_page(gray, self.cfg.model.input_side)
         if self.train and self.cfg.data.augment_probability:
-            rng = np.random.default_rng([self.seed, self.epoch, i])
+            rng = np.random.default_rng([self.seed, epoch, i])
             x, _, _ = degrade(
                 x,
                 rng,
@@ -246,13 +249,16 @@ class ClassificationTrainer(DetectionTrainer):
 
 
 @torch.no_grad()
-def evaluate_classifier(model: StrataDocNet, ds: DocPageDataset, device: str) -> dict:
+def evaluate_classifier(model: StrataDocNet, ds: DocPageDataset, device: str, rows: list | None = None) -> dict:
     classes = model.cfg.classes
     conf = np.zeros((len(classes), len(classes)), int)
     for i in range(len(ds)):
         x, y, _ = ds[i]
         pred = int(model(x[None].to(device)).argmax(dim=1).item())
         conf[int(y), pred] += 1
+        if rows is not None:  # per-sample results (report_version 2)
+            rows.append({"id": ds.records[i].id, "label": classes[int(y)], "pred": classes[pred],
+                         "correct": int(pred == int(y)), "n": 1})
     total = int(conf.sum())
     acc = float(np.trace(conf)) / total if total else 0.0
     per = {}

@@ -42,6 +42,7 @@ from strataocr.recognition.model import count_parameters
 from strataocr.registry.checkpoint import export_artifact, load_training_state, save_training_state, save_weights
 from strataocr.registry.provenance import DatasetRef
 from strataocr.training.config import ExperimentCfg, TrainingCfg
+from strataocr.training.data import EpochKeyedBatches, split_key
 from strataocr.training.recognition import _lr_lambda, _StopFlag, seed_everything
 from strataocr.training.tracker import ExperimentTracker
 
@@ -146,12 +147,14 @@ class DetPageDataset(Dataset):
     def __len__(self) -> int:
         return len(self.records)
 
-    def __getitem__(self, i: int):
+    def __getitem__(self, key):
+        i, epoch = split_key(key)
+        epoch = self.epoch if epoch is None else epoch
         r = self.records[i]
         gray = cv2.imread(str(safe_join(self.root, r.image)), cv2.IMREAD_GRAYSCALE)
         if gray is None:
             raise ValidationFailed(f"cannot decode page {r.id}")
-        rng = np.random.default_rng([self.seed, self.epoch, i])
+        rng = np.random.default_rng([self.seed, epoch, i])
         s = rng.uniform(*self.cfg.data.scale_range)
         img = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
         polys = [np.array(reg.polygon, np.float64) * s for reg in r.regions if reg.level == "word"]
@@ -351,7 +354,9 @@ class DetectionTrainer:
             f"small-R {val['small_text_recall']}",
             flush=True,
         )
-        if self.best_metric is None or val["f_score"] > self.best_metric:
+        # Ties go to the LATER checkpoint: a saturated validation metric (e.g. 1.0 accuracy on a small split) must
+        # not freeze an early, under-trained model (found in RC1: classifier exported step 250 of 744).
+        if self.best_metric is None or val["f_score"] >= self.best_metric:
             self.best_metric = val["f_score"]
             self.best_validation = {**val, "step": self.step}
             save_weights(self.run_dir / "checkpoints" / "best.safetensors", self.model.state_dict())
@@ -396,11 +401,15 @@ class DetectionTrainer:
         tc = self.cfg.training
         win_t, win_n = time.time(), 0
         self.model.train()
+        # One DataLoader for the whole run: workers persist across epochs (no per-epoch process spawns, T-046);
+        # the epoch travels inside each sample key, so augmentation seeds stay per-epoch.
+        batches = EpochKeyedBatches(self._order)
+        train_loader = DataLoader(self.train_ds, batch_sampler=batches,
+                                  persistent_workers=bool(self.cfg.data.workers), **loader_kw)
         with _StopFlag() as flag:
             while self.epoch < tc.epochs and self.step < self.total_steps:
-                self.train_ds.epoch = self.epoch
-                batches = self._order(self.epoch)[self.batch_in_epoch :]
-                for x, y, m in DataLoader(self.train_ds, batch_sampler=batches, **loader_kw):
+                batches.set_epoch(self.epoch, skip=self.batch_in_epoch)
+                for x, y, m in train_loader:
                     x, y, m = x.to(self.device), y.to(self.device), m.to(self.device)
                     loss = self._loss(self.model(x), y, m)
                     self.batch_in_epoch += 1

@@ -81,11 +81,16 @@ class Privacy(_Strict):
     notes: str | None = None
 
 
+IsolateKey = Literal["image", "text", "font", "writer", "template", "source_document"]
+
+
+def _default_isolation() -> list[IsolateKey]:
+    return ["image"]
+
+
 class SplitPolicy(_Strict):
     description: str
-    isolate_by: list[Literal["image", "text", "font", "writer", "template", "source_document"]] = Field(
-        default_factory=lambda: ["image"]
-    )
+    isolate_by: list[IsolateKey] = Field(default_factory=_default_isolation)
 
 
 class SplitEntry(_Strict):

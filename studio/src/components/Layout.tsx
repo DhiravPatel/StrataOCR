@@ -6,6 +6,8 @@ interface NavItem {
   to: string;
   label: string;
   adminOnly?: boolean;
+  /** Hidden unless the caller has this permission. */
+  permission?: string;
   note?: string;
 }
 
@@ -18,12 +20,13 @@ export const NAV: NavItem[] = [
   { to: "/datasets", label: "Datasets", adminOnly: true },
   { to: "/experiments", label: "Experiments", adminOnly: true },
   { to: "/evaluation", label: "Evaluation" },
-  { to: "/annotation", label: "Annotation", note: "unavailable" },
+  { to: "/annotation", label: "Annotation", permission: "annotations:read" },
+  { to: "/audit", label: "Audit log", permission: "audit:read" },
   { to: "/settings", label: "Settings" },
 ];
 
 export function Layout() {
-  const { identity, signOut } = useAuth();
+  const { identity, mode, signOut, can } = useAuth();
   const isAdmin = identity?.role === "admin";
   return (
     <div className="flex min-h-screen">
@@ -37,7 +40,7 @@ export function Layout() {
         </div>
         <nav aria-label="Primary" className="flex-1 px-2">
           <ul className="space-y-0.5">
-            {NAV.map((item) => (
+            {NAV.filter((item) => !item.permission || can(item.permission)).map((item) => (
               <li key={item.to}>
                 <NavLink
                   to={item.to}
@@ -62,9 +65,11 @@ export function Layout() {
               Signed in as <span className="font-semibold text-white">{identity.name}</span>
               <br />
               role: <span className="font-semibold text-white">{identity.role}</span>
+              <br />
+              via: <span className="text-white">{mode === "session" ? "password session" : "API key"}</span>
             </p>
           ) : null}
-          <Button variant="secondary" className="mt-2 w-full" onClick={signOut}>
+          <Button variant="secondary" className="mt-2 w-full" onClick={() => void signOut()}>
             Sign out
           </Button>
         </div>

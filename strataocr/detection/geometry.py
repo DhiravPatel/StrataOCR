@@ -46,22 +46,73 @@ def unshrink(ws: float, hs: float, ratio: float, max_frac: float, iters: int = 6
 
 
 def rect_of(poly: np.ndarray) -> tuple[tuple[float, float], tuple[float, float], float]:
-    return cv2.minAreaRect(np.asarray(poly, dtype=np.float32).reshape(-1, 2))
+    (cx, cy), (w, h), ang = cv2.minAreaRect(np.asarray(poly, dtype=np.float32).reshape(-1, 2))
+    return (float(cx), float(cy)), (float(w), float(h)), float(ang)
 
 
 def rect_points(rect) -> np.ndarray:
     return order_clockwise(cv2.boxPoints(rect))
 
 
+def _ccw_hull(pts: np.ndarray) -> np.ndarray:
+    """Convex hull, counter-clockwise in a y-up sense (positive signed area), float64, collinear points dropped."""
+    p = np.unique(np.asarray(pts, dtype=np.float64).reshape(-1, 2), axis=0)  # sorted by x, then y
+    if len(p) < 3:
+        return p
+
+    def cross(o, a, b) -> float:
+        return float((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))
+
+    lower: list = []
+    for q in p:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], q) <= 0:
+            lower.pop()
+        lower.append(q)
+    upper: list = []
+    for q in p[::-1]:
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], q) <= 0:
+            upper.pop()
+        upper.append(q)
+    return np.array(lower[:-1] + upper[:-1], dtype=np.float64)
+
+
+def _clip_convex(subject: np.ndarray, clip: np.ndarray) -> np.ndarray:
+    """Sutherland-Hodgman: ``subject`` clipped by the convex, positively oriented ``clip`` polygon."""
+    out = subject
+    for i in range(len(clip)):
+        if len(out) == 0:
+            break
+        a, b = clip[i], clip[(i + 1) % len(clip)]
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        side = ex * (out[:, 1] - a[1]) - ey * (out[:, 0] - a[0])  # >= 0: inside (left of a->b)
+        nxt = []
+        for j in range(len(out)):
+            p, q = out[j], out[(j + 1) % len(out)]
+            sp, sq = side[j], side[(j + 1) % len(out)]
+            if sp >= 0:
+                nxt.append(p)
+            if (sp >= 0) != (sq >= 0):
+                t = sp / (sp - sq)
+                nxt.append(p + t * (q - p))
+        out = np.array(nxt, dtype=np.float64).reshape(-1, 2)
+    return out
+
+
 def polygon_iou(a: np.ndarray, b: np.ndarray) -> float:
-    """IoU of two convex polygons (word quads are convex)."""
-    pa = np.asarray(order_clockwise(a), dtype=np.float32)
-    pb = np.asarray(order_clockwise(b), dtype=np.float32)
-    inter, _ = cv2.intersectConvexConvex(pa, pb)
-    if inter <= 0:
+    """IoU of two convex polygons (word quads are convex), computed exactly in float64.
+
+    Symmetric by construction. Replaces ``cv2.intersectConvexConvex``, which mis-reports polygons with
+    near-duplicate vertices (property test: a unit square with a 6e-8 vertex gave IoU 1/3 one way, 0 the other).
+    """
+    pa, pb = _ccw_hull(a), _ccw_hull(b)
+    if len(pa) < 3 or len(pb) < 3:
         return 0.0
+    if (pa[:, 0].max() <= pb[:, 0].min() or pb[:, 0].max() <= pa[:, 0].min()
+            or pa[:, 1].max() <= pb[:, 1].min() or pb[:, 1].max() <= pa[:, 1].min()):
+        return 0.0  # disjoint bounding boxes: the common case in metric matching
     area_a, area_b = polygon_area(pa), polygon_area(pb)
-    # OpenCV can over-report the intersection of near-degenerate polygons; it can never exceed either area.
-    inter = min(float(inter), area_a, area_b)
+    inter_poly = _clip_convex(pa, pb)
+    inter = polygon_area(inter_poly) if len(inter_poly) >= 3 else 0.0
+    inter = min(inter, area_a, area_b)
     union = area_a + area_b - inter
     return min(1.0, inter / union) if union > 0 else 0.0

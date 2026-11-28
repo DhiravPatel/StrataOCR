@@ -54,7 +54,7 @@ def test_layout_forward_and_loss():
     target = torch.zeros(2, 64, 48, dtype=torch.long)
     target[:, 10:20, 5:30] = 3
     trainer = LayoutTrainer.__new__(LayoutTrainer)
-    trainer.cfg = type("C", (), {"data": type("D", (), {"background_weight": 0.4})()})()
+    trainer.cfg = type("C", (), {"data": type("D", (), {"background_weight": 0.4, "loss_reduction": "pixel_mean"})()})()
     loss = trainer._loss(out, target, None)
     loss.backward()
     assert torch.isfinite(loss) and all(p.grad is not None for p in m.parameters())

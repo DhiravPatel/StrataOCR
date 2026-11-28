@@ -39,9 +39,11 @@ from strataocr.data.manifest import (
     dump_manifest,
 )
 from strataocr.synthetic.fonts import require_complex_shaping
+from strataocr.synthetic.pages import GENERATOR_ID as PAGES_GENERATOR_ID
 from strataocr.synthetic.pages import LAYOUTS, SPLIT_ORDER, PagesDatasetMeta, render_page
 
-GENERATOR_ID = f"strataocr.synthetic.crops {__version__}"
+# Crops are cut from pages rendered by the pages generator, so its revision is part of this generator's identity.
+GENERATOR_ID = f"strataocr.synthetic.crops {__version__} via [{PAGES_GENERATOR_ID}]"
 
 
 class CropsConfig(BaseModel):

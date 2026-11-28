@@ -64,8 +64,8 @@ def decode_image(data: bytes, limits: InputLimits) -> np.ndarray:
                 raise InputRejected(f"image too small ({w}x{h})")
             if getattr(im, "n_frames", 1) > 1:
                 im.seek(0)  # multi-frame TIFF/WebP: first frame only (documented limitation)
-            im = ImageOps.exif_transpose(im)
-            gray = im.convert("L")
+            upright = ImageOps.exif_transpose(im)
+            gray = upright.convert("L")
             gray.load()
             return np.asarray(gray, dtype=np.uint8).copy()
     except (LimitExceeded, InputRejected):

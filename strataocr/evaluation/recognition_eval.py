@@ -21,7 +21,7 @@ from strataocr.evaluation.metrics import evaluate_pairs
 from strataocr.recognition.inference import PREPROCESSING_VERSION, Recognizer
 from strataocr.training.data import load_line_records
 
-REPORT_VERSION = 1
+REPORT_VERSION = 2  # 2: per-sample counts sidecar (per_sample)
 
 
 def _percentiles(values: list[float]) -> dict:
@@ -138,6 +138,11 @@ def evaluate_recognizer(
         ],
     }
     if write_report:
+        from strataocr.evaluation.metrics import sample_row
+        from strataocr.evaluation.samples import write_samples
+
         name = f"{manifest.dataset.id}-{manifest.dataset.version}-{split}.json"
+        rows = [sample_row(r.id, r.text, o.text, r.language) for r, o in zip(records, outputs, strict=True)]
+        out["per_sample"] = write_samples(artifact_dir, name, "recognition", rows)
         atomic_write_json(Path(artifact_dir) / "evaluations" / name, out)
     return out

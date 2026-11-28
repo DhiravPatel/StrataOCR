@@ -234,6 +234,16 @@ class ModelRegistry:
             self._audit(c, family, version, "activate", actor, {"status": entry["status"]})
         return entry
 
+    def deactivate(self, family: str, *, actor: str = "cli") -> str:
+        """Stop using a family for inference (e.g. switch an optional model off). The version stays registered."""
+        with closing(self._conn()) as c, c:
+            row = c.execute("SELECT version FROM active_models WHERE family=?", (family,)).fetchone()
+            if row is None:
+                raise ValidationFailed(f"no active {family} model")
+            c.execute("DELETE FROM active_models WHERE family=?", (family,))
+            self._audit(c, family, row["version"], "deactivate", actor)
+        return row["version"]
+
     def active(self, family: str) -> dict | None:
         with closing(self._conn()) as c:
             row = c.execute("SELECT version FROM active_models WHERE family=?", (family,)).fetchone()

@@ -27,3 +27,11 @@ Per-font, per-resolution and per-document-type breakdowns, confidence calibratio
 
 ## Reporting rules
 A reported number must come from an evaluation report written by `strataocr evaluate` (see ADR-0014), which records dataset, checksums, decoder, hardware and limitations. Scores in outputs are raw model posteriors, not calibrated probabilities. Results on synthetic data do not describe real documents.
+
+## Per-sample results (report_version 2)
+Next to each report, `<report>.samples.jsonl.gz` holds one row per line, with the strict `char_err`, `chars`, `graph_err`,
+`graphs`, `word_err`, `words`, `exact`, the normalized `n_char_err`, `n_chars`, and the language. These are counts only,
+never the reference or hypothesis text. The rows sum exactly to the report totals (same counting code). They let
+`strataocr models compare` run a paired bootstrap between two versions evaluated on the same lines (ADR-0023 amendment).
+Detection (per page), layout (per page and class), classification (per page) and table (per table) reports carry
+equivalent count rows.

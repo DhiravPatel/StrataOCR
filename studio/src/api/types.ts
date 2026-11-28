@@ -31,11 +31,69 @@ export interface Envelope<T> {
   error: ErrorBody | null;
 }
 
+export type AuthMode = "session" | "api_key";
+
+/** GET /me. `key_id` is null for browser sessions; `user_id` is null for API keys. */
 export interface Identity {
-  key_id: string;
+  key_id: string | null;
+  user_id?: string | null;
   name: string;
   role: Role;
+  auth?: AuthMode;
   permissions: string[];
+}
+
+/** A Studio user account (password hashes are never returned). */
+export interface UserInfo {
+  id: string;
+  username: string;
+  display_name: string;
+  role: Role;
+  created_at: string;
+  password_changed_at: string | null;
+  disabled_at: string | null;
+  last_login_at: string | null;
+  locked_until: string | null;
+  active: boolean;
+}
+
+/** Returned when the server generated a password: shown once, never stored by Studio. */
+export interface OneTimePassword {
+  password?: string;
+  warning?: string;
+}
+
+export type CreatedUser = UserInfo & OneTimePassword;
+export type PasswordResetResult = UserInfo & OneTimePassword & { sessions_revoked: number };
+
+/** POST /auth/login, GET /auth/session, POST /auth/password. */
+export interface SessionInfo {
+  user: UserInfo;
+  csrf_token: string;
+  expires_at: string;
+  idle_timeout_s: number;
+}
+
+export interface AuditEvent {
+  id: number;
+  ts: string;
+  key_id: string | null;
+  user_id: string | null;
+  username: string | null;
+  key_name: string | null;
+  action: string;
+  target: string | null;
+  request_id: string | null;
+  detail: Record<string, unknown> | null;
+}
+
+export interface AuditQuery {
+  limit?: number;
+  offset?: number;
+  action?: string;
+  actor?: string;
+  since?: string;
+  until?: string;
 }
 
 export interface HealthLive {
@@ -152,6 +210,92 @@ export interface Provenance {
 
 export interface ModelVersionDetail extends Omit<ModelVersion, "active"> {
   provenance: Provenance;
+}
+
+// ------------------------------------------------------------ held-out evaluation & comparison (T-021)
+export type DatasetOrigin = "synthetic" | "public" | "internal" | "user_provided";
+
+/** Summary of one held-out evaluation report written by `strataocr evaluate` (no samples, no error examples). */
+export interface EvaluationSummary {
+  task: string | null;
+  dataset: {
+    id: string | null;
+    version: string | null;
+    origin: DatasetOrigin | string | null;
+    license: string | null;
+    split_annotations_sha256: string | null;
+  };
+  split: string | null;
+  samples: number | null;
+  created_at: string | null;
+  evaluator_git_commit: string | null;
+  metrics: Record<string, number>;
+  primary_metric: string | null;
+}
+
+export type MetricChange = "better" | "worse" | "equal" | "within_noise" | "untested";
+
+export interface MetricComparison {
+  metric: string;
+  a: number | null;
+  b: number | null;
+  /** b - a (null when either side is missing). */
+  delta: number | null;
+  higher_is_better: boolean;
+  n_a: number | null;
+  n_b: number | null;
+  /** Approximate unpaired 95% noise band for proportion-type metrics; null when not estimable. */
+  noise_95: number | null;
+  change: MetricChange | null;
+  /** Which test decided `change`: a paired bootstrap over per-sample results, or the unpaired band. */
+  test?: "paired_bootstrap" | "unpaired_normal_approx" | null;
+  /** Present when both reports carry per-sample results for the same samples (report_version 2). */
+  paired?: PairedBootstrap;
+}
+
+export interface PairedBootstrap {
+  delta: number;
+  ci95: [number, number];
+  p_value: number;
+  resamples: number;
+  seed: number;
+  n: number;
+}
+
+export interface PrimaryComparison extends MetricComparison {
+  b_at_least_as_good: boolean;
+  rule: string;
+}
+
+export interface SplitComparison {
+  task: string | null;
+  dataset: {
+    id: string | null;
+    version: string | null;
+    origin: DatasetOrigin | string | null;
+    split: string | null;
+    split_annotations_sha256: string | null;
+    samples: number | null;
+  };
+  evaluated_at: { a: string | null; b: string | null };
+  /** How changes were decided for this split (paired bootstrap or unpaired approximation). */
+  statistics?: string;
+  comparable: boolean;
+  reasons: string[];
+  warnings: string[];
+  metrics: MetricComparison[];
+  primary: PrimaryComparison | null;
+  breakdown: { by: string; metric: string; rows: (MetricComparison & { group: string })[] } | null;
+}
+
+export interface VersionComparison {
+  family: string;
+  a: string;
+  b: string;
+  comparisons: SplitComparison[];
+  only_a: EvaluationSummary[];
+  only_b: EvaluationSummary[];
+  methodology: string;
 }
 
 export interface DocumentInfo {
@@ -397,4 +541,120 @@ export interface DocumentClass {
 export interface DocumentAnalysis {
   classification?: DocumentClass | null;
   fields?: DocumentFields | null;
+}
+
+// ------------------------------------------------------------------ annotations (T-035)
+export type AnnotationStatus = "draft" | "submitted" | "approved" | "rejected";
+export type RegionLevel = "word" | "line" | "block";
+export type AuthorKind = "session" | "api_key";
+
+/** One annotated region; coordinates are original page pixels, top-left origin (ADR-0006). */
+export interface AnnRegion {
+  id: string;
+  level: RegionLevel;
+  polygon: Point[];
+  text: string | null;
+  language: string | null;
+  category: string | null;
+  group: string | null;
+  order: number | null;
+  ignore: boolean;
+}
+
+export interface AnnCell {
+  row: number;
+  col: number;
+  row_span: number;
+  col_span: number;
+  region_id: string;
+}
+
+export interface AnnTable {
+  id: string;
+  region_id: string | null;
+  n_rows: number;
+  n_cols: number;
+  cells: AnnCell[];
+}
+
+export interface AnnotationContent {
+  schema_version: 1;
+  width: number;
+  height: number;
+  regions: AnnRegion[];
+  tables: AnnTable[];
+}
+
+/** List row (GET /annotations). `author_id` is the author of the CURRENT revision. */
+export interface AnnotationSummary {
+  id: string;
+  document_id: string;
+  page_index: number;
+  status: AnnotationStatus;
+  current_revision: number;
+  source_job_id: string | null;
+  created_at: string;
+  updated_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_comment: string | null;
+  author_id: string;
+  author_kind: AuthorKind | string;
+  filename: string | null;
+}
+
+/** GET /annotations/{id}[?revision=n]: summary plus the content of `revision`. */
+export interface AnnotationView extends AnnotationSummary {
+  revision: number;
+  content: AnnotationContent;
+}
+
+export type RevisionChanges =
+  | { added: number; removed: number; text_changed: number; geometry_changed: number; attributes_changed: number; tables_changed: number }
+  | { regions: number; tables: number };
+
+export interface AnnotationRevision {
+  revision: number;
+  sha256: string;
+  bytes: number;
+  author_id: string;
+  author_kind: AuthorKind | string;
+  created_at: string;
+  comment: string | null;
+  changes: RevisionChanges;
+}
+
+export type ExportStatus = "queued" | "running" | "succeeded" | "failed" | "deleted";
+export type DatasetSplit = "train" | "validation" | "test";
+
+export interface ExportValidation {
+  structure_ok: boolean;
+  license_blocked: boolean;
+  errors: { code: string; message: string }[];
+  stats: Record<string, unknown>;
+}
+
+export interface AnnotationExport {
+  id: string;
+  status: ExportStatus;
+  dataset_id: string;
+  dataset_version: string;
+  split: DatasetSplit;
+  created_by: string;
+  created_at: string;
+  finished_at: string | null;
+  error: string | null;
+  pages: number | null;
+  archive_sha256: string | null;
+  archive_bytes: number | null;
+  validation: ExportValidation | null;
+  annotations: number;
+  documents: number;
+}
+
+export interface ExportCreate {
+  dataset_id: string;
+  version?: string;
+  split?: DatasetSplit;
+  description?: string;
 }

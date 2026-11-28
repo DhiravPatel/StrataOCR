@@ -36,6 +36,7 @@ class RecModelCfg(_Cfg):
     sequence_layers: int = 2
     sequence_model: Literal["bilstm", "none"] = "bilstm"
     dropout: float = Field(0.1, ge=0, lt=1)
+    stem_downsample: bool = False  # architecture v0.2 (T-042)
 
 
 class TokenizerCfg(_Cfg):
