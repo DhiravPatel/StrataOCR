@@ -413,6 +413,30 @@ def cmd_models_deactivate(args) -> int:
     return 0
 
 
+def cmd_models_latency_ab(args) -> int:
+    """Interleaved paired latency A/B of two recognizer versions (T-042). Refuses validity on an overloaded host."""
+    from strataocr.evaluation.latency_ab import recognizer_latency_ab
+    from strataocr.registry.registry import ModelRegistry
+
+    reg = ModelRegistry(args.artifacts)
+    ea, eb = reg.find_version(args.version_a), reg.find_version(args.version_b)
+    if ea["family"] != eb["family"]:
+        raise StrataError(f"versions belong to different families ({ea['family']} vs {eb['family']})")
+    rep = recognizer_latency_ab(ea["artifact_dir"], eb["artifact_dir"], args.manifest, args.split,
+                                device=args.device, batch_size=args.batch_size, rounds=args.rounds,
+                                max_batches=args.max_batches, out_file=Path(args.output) if args.output else None)
+    if args.json:
+        _print(rep, True)
+        return 0
+    print(f"{ea['version']} (A) vs {eb['version']} (B) on {rep['dataset_split']}: {rep['lines']} lines, "
+          f"batch {rep['batch_size']}, {rep['rounds']} rounds, device {rep['device']}")
+    print(f"  median batch time A {rep['median_batch_seconds']['a']} s, B {rep['median_batch_seconds']['b']} s")
+    print(f"  ratio B/A {rep['ratio_b_over_a']} (95% CI {rep['ci95'][0]}-{rep['ci95'][1]}): {rep['verdict']}")
+    if not rep["valid"]:
+        print(f"  ! {rep['invalid_reason']}")
+    return 0
+
+
 def cmd_models_compare(args) -> int:
     """Compare version B against version A on shared held-out splits (reports from `strataocr evaluate`)."""
     from strataocr.evaluation.compare import compare_artifacts
@@ -893,6 +917,17 @@ def build_parser() -> argparse.ArgumentParser:
     mc.add_argument("version_a")
     mc.add_argument("version_b")
     mc.set_defaults(fn=cmd_models_compare)
+    ml = m.add_parser("latency-ab", help="interleaved paired latency A/B of two recognizer versions")
+    ml.add_argument("version_a")
+    ml.add_argument("version_b")
+    ml.add_argument("--manifest", required=True)
+    ml.add_argument("--split", default="test")
+    ml.add_argument("--device", default="auto")
+    ml.add_argument("--batch-size", type=int, default=32)
+    ml.add_argument("--rounds", type=int, default=5)
+    ml.add_argument("--max-batches", type=int, default=20)
+    ml.add_argument("-o", "--output")
+    ml.set_defaults(fn=cmd_models_latency_ab)
     md = m.add_parser("deactivate", help="stop using a family's active model (audited; version stays registered)")
     md.add_argument("family")
     md.add_argument("--yes", action="store_true")

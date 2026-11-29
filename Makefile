@@ -104,7 +104,7 @@ sbom:
 	$(PY) -m pip_audit -r requirements.lock --require-hashes --disable-pip --format cyclonedx-json -o benchmarks/reports/security/sbom.cdx.json
 
 benchmark:
-	$(CLI) benchmark --manifest datasets/synthetic/strata-synth-layout-smoke/manifest.yaml --max-pages 40 -o benchmarks/reports/benchmark-full-pipeline.json
+	$(CLI) benchmark --manifest datasets/synthetic/strata-synth-layout-r2/manifest.yaml --max-pages 40 -o benchmarks/reports/benchmark-full-pipeline.json
 
 onnx-export:
 	$(PY) scripts/onnx_export_active.py

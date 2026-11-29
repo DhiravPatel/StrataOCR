@@ -46,3 +46,24 @@ aggregate and the same defect would have been activated.
 
 This only makes activation stricter. The plan field `block_on_collapse: false` turns it off. The open tolerance policy is
 unaffected.
+
+## Amendment (2026-11-28): interrupted training stages resume
+A rerun used to resume only after the last **completed** step, so an interrupted training stage restarted from scratch.
+That cost hours on a shared machine: RC2's detector stage was interrupted at step 143 of 1800 under host overload.
+
+Now a training stage looks for its latest run that has resume state (`checkpoints/last.pt`) and is not recorded as
+`completed` in the experiment tracker, and passes `--resume <run dir>` (`resumable_run`). The trainer refuses a resume
+whose config differs (config SHA-256), so a changed recipe can never be continued silently. The decision records
+`resumed_from`. Resuming does not change provenance: the training code is still the RC worktree's clean commit.
+
+**Completed training is reused (2026-11-28).** RC2's layout stage finished 2 hours of training, then its evaluation step
+failed: a dataset file had been removed outside StrataOCR during the build, and validation correctly failed closed. A rerun
+would have retrained. Now a stage first looks for a run the tracker records as `completed` and reuses its artifact
+(`completed_stage_artifact`) only if:
+- the artifact verifies (checksums and provenance), and
+- every key of the config the RC would train with now equals the model's recorded training config.
+
+An edited plan or recipe therefore retrains. Re-registering the identical artifact is idempotent; a different artifact
+under the same version fails loudly. The decision records `reused_training`.
+
+The order per stage is: reuse a completed run → resume an interrupted run → train fresh.

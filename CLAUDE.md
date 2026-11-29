@@ -25,7 +25,12 @@ The product contract is `docs/StrataOCR_Master_Engineering_Specification.md`. Re
 - **Ask first** before git commits/pushes, deleting user data, or adding datasets with unclear terms.
 
 ## Environment facts (verified 2026-11-25)
-- Apple M4, 10 cores, 24 GB RAM, macOS; MPS available; no CUDA. Docker CLI is present.
+- Apple M4, 10 cores, 24 GB RAM, macOS; MPS available; no CUDA.
+- Docker (rechecked 2026-11-28): **not installed**. `/usr/local/bin/docker` is a dangling symlink to a removed Docker.app,
+  so `make docker-build` and gate P6 need a container runtime to be installed first.
+- The machine is shared with heavy unrelated workloads (1-minute load averages of 50–300 have been seen). Long training must be
+  resumable (`--resume <run dir>`; RC stages resume automatically), and latency is only comparable via
+  `strataocr models latency-ab` on a quiet host.
 - Python 3.13 venv at `.venv` (system default is 3.14; torch wheels for 3.13 used). torch 2.15.0.
 - Pillow needs libraqm for Indic shaping: `brew install fribidi` was required on this machine.
 - Fonts: `make fonts` downloads the OFL Noto fonts pinned in `configs/fonts/inventory.yaml`.

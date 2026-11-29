@@ -48,6 +48,67 @@ FAMILY_TASK = {
 }
 
 
+def _is_subset(want: object, have: object) -> bool:
+    """Every key/value of ``want`` (the config the RC would train with now) is present and equal in ``have`` (the
+    config recorded in a model's provenance, which also contains defaults)."""
+    if isinstance(want, dict):
+        return isinstance(have, dict) and all(k in have and _is_subset(v, have[k]) for k, v in want.items())
+    if isinstance(want, (list, tuple)) and isinstance(have, (list, tuple)):
+        return len(want) == len(have) and all(_is_subset(a, b) for a, b in zip(want, have, strict=True))
+    return want == have
+
+
+def completed_stage_artifact(exp_dir: Path, tracking_db: Path, config: dict) -> Path | None:
+    """Artifact of a run of this RC stage whose training already COMPLETED (a later step such as evaluation failed),
+    so a rerun continues after training instead of retraining. Reused only if the artifact verifies and its recorded
+    training config matches ``config`` (an edited plan or recipe forces retraining)."""
+    import sqlite3
+    from contextlib import closing
+
+    from strataocr.registry.checkpoint import load_artifact
+
+    if not (exp_dir.is_dir() and tracking_db.is_file()):
+        return None
+    names = [d.name for d in exp_dir.iterdir() if d.is_dir()]
+    if not names:
+        return None
+    marks = ",".join("?" * len(names))
+    q = f"SELECT summary_json FROM runs WHERE status='completed' AND run_id IN ({marks}) ORDER BY updated_at DESC"  # noqa: S608
+    with closing(sqlite3.connect(f"file:{tracking_db}?mode=ro", uri=True, timeout=10)) as c:
+        rows = [r[0] for r in c.execute(q, names)]
+    for summary in rows:
+        art = (json.loads(summary or "{}") or {}).get("artifact")
+        if not art or not Path(art).is_dir():
+            continue
+        try:
+            _, _, prov = load_artifact(art)  # checksum + provenance verification
+        except Exception:  # noqa: BLE001, S112 - an unverifiable artifact is skipped, never reused
+            continue
+        if _is_subset(config, prov.training_config):
+            return Path(art)
+    return None
+
+
+def resumable_run(exp_dir: Path, tracking_db: Path) -> Path | None:
+    """Latest unfinished run of an RC training stage: it has resume state (``checkpoints/last.pt``) and the experiment
+    tracker does not record it as completed. The trainer itself refuses a resume whose config differs (config
+    SHA-256 check), so a changed recipe can never be continued silently."""
+    import sqlite3
+    from contextlib import closing
+
+    if not exp_dir.is_dir():
+        return None
+    runs = sorted((d for d in exp_dir.iterdir() if d.is_dir() and (d / "checkpoints" / "last.pt").is_file()),
+                  key=lambda d: d.stat().st_mtime, reverse=True)
+    completed: set[str] = set()
+    if runs and tracking_db.is_file():
+        with closing(sqlite3.connect(f"file:{tracking_db}?mode=ro", uri=True, timeout=10)) as c:
+            marks = ",".join("?" * len(runs))
+            q = f"SELECT run_id FROM runs WHERE status='completed' AND run_id IN ({marks})"  # noqa: S608 - placeholders
+            completed = {r[0] for r in c.execute(q, [d.name for d in runs])}
+    return next((d for d in runs if d.name not in completed), None)
+
+
 def activation_decision(better: bool, evidence: dict | None, plan: dict) -> tuple[bool, bool, list[str]]:
     """(activate, blocked_by_collapse, collapse warnings). The aggregate rule ("at least as good", ADR-0019) is
     necessary; a significant collapse of a breakdown group (paired test, ADR-0023) blocks activation unless the plan
@@ -271,7 +332,25 @@ class RCBuild:
             path = self.rc_dir / "configs" / "models" / f"{m['name']}.yaml"
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(path, yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
-            out = _last_json(self.cli("--json", "train", "--config", str(path), log_name=f"train-{m['name']}"))
+            exp_dir = self.rc_dir / "experiments" / cfg["experiment"]["name"]
+            tracking = self.artifacts / "tracking.sqlite"
+            reused = completed_stage_artifact(exp_dir, tracking, cfg)
+            resumed = None if reused is not None else resumable_run(exp_dir, tracking)
+            if reused is not None:  # training finished earlier; a later step (e.g. evaluation) failed
+                from strataocr.registry.checkpoint import read_provenance
+
+                prov = read_provenance(reused)
+                self.log(f"{m['name']}: reusing completed training {reused.name} (verified; same config)")
+                # idempotent for the identical artifact; a different artifact under the same version fails loudly
+                self.cli("models", "register", str(reused), log_name=f"register-{m['name']}")
+                out = {"status": "completed", "artifact": str(reused),
+                       "registered": f"{prov.model_family}@{prov.model_version} (reused)"}
+            else:
+                args = ["--json", "train", "--config", str(path)]
+                if resumed is not None:  # an interrupted stage continues from its checkpoint instead of restarting
+                    self.log(f"{m['name']}: resuming interrupted training from {resumed.name}")
+                    args += ["--resume", str(resumed)]
+                out = _last_json(self.cli(*args, log_name=f"train-{m['name']}"))
             if out.get("status") != "completed" or not out.get("artifact"):
                 raise ValidationFailed(f"training {m['name']} did not complete: {out}")
             version = out["registered"].split("@", 1)[1].split(" ", 1)[0]
@@ -303,6 +382,8 @@ class RCBuild:
                     "version": version,
                     "artifact": out["artifact"],
                     "onnx_parity": onnx.get("passed"),
+                    "resumed_from": resumed.name if resumed is not None else None,
+                    "reused_training": reused.name if reused is not None else None,
                     "evaluations": [
                         {"dataset": r.get("dataset", {}).get("id"), "split": r.get("split"), "file": None}
                         for r in reports

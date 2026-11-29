@@ -43,3 +43,17 @@ The specification asks to "compare two versions on the same split" (T-021) and f
   - RC1's layout model lost the `page_number` class (0 of 27 found).
   
   See `benchmarks/reports/compare/README.md`.
+
+## Amendment (2026-11-28): latency is compared with an interleaved paired benchmark, never from reports
+Evaluation reports record latency once, under whatever load the host had then. On the development machine the
+1-minute load average ranged from 2 to above 300 during this work, so latencies from two reports cannot be compared.
+`strataocr models latency-ab A B --manifest M` (`strataocr/evaluation/latency_ab.py`) works like this:
+- both versions run on the **same** line batches, alternating which goes first each round, after two excluded warm-up calls each,
+  with the accelerator synchronized around every call;
+- per batch it takes the median over rounds, then reports the median ratio B/A over batches with a seeded bootstrap 95% CI.
+  `faster`/`slower` is stated only when the CI excludes 1;
+- the result is marked `unreliable` (`valid: false`) when the 1-minute load average exceeds the CPU count at the start or the
+  end, so a measurement taken during unrelated heavy work cannot pass for a speed result.
+
+The FLOPs figures used for architecture decisions (for example recognizer `stem_downsample`, −47%) are deterministic and are
+reported separately from measured latency.

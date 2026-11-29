@@ -18,16 +18,25 @@ def test_rewrite_points_regenerated_and_shared_datasets_to_absolute_paths(tmp_pa
     (src / "configs").mkdir(parents=True)
     (src / "configs" / "base.yaml").write_text(yaml.safe_dump({"output_dir": "datasets/synthetic/old-pages"}))
     plan = tmp_path / "plan.yaml"
-    plan.write_text(yaml.safe_dump({"name": "t", "datasets_root": str(tmp_path / "ds"),
-                                    "datasets": [{"base": "configs/base.yaml", "id": "new-pages", "version": "0.2.0"}],
-                                    "models": []}))
+    plan.write_text(
+        yaml.safe_dump(
+            {
+                "name": "t",
+                "datasets_root": str(tmp_path / "ds"),
+                "datasets": [{"base": "configs/base.yaml", "id": "new-pages", "version": "0.2.0"}],
+                "models": [],
+            }
+        )
+    )
     b = RCBuild(tmp_path / "repo", plan, tmp_path / "art")
     b.rc_dir = tmp_path / "rc"
     (b.rc_dir).mkdir()
     (b.rc_dir / "src").symlink_to(src)
-    text = ("train_manifest: datasets/synthetic/old-pages/manifest.yaml\n"
-            "extra: datasets/synthetic/lines/manifest.yaml\n"
-            "absolute: /x/datasets/synthetic/keep/manifest.yaml\n")
+    text = (
+        "train_manifest: datasets/synthetic/old-pages/manifest.yaml\n"
+        "extra: datasets/synthetic/lines/manifest.yaml\n"
+        "absolute: /x/datasets/synthetic/keep/manifest.yaml\n"
+    )
     out = b._rewrite(text)
     assert f"train_manifest: {tmp_path / 'ds' / 'new-pages'}/manifest.yaml" in out
     assert f"extra: {(tmp_path / 'repo').resolve()}/datasets/synthetic/lines/manifest.yaml" in out
@@ -46,8 +55,13 @@ def test_committed_release_plans_reference_known_configs_datasets_and_tasks(plan
     from strataocr.training.layout import load_layout_config
     from strataocr.training.tables import load_table_config
 
-    loaders = {"detection": load_detection_config, "layout": load_layout_config, "table": load_table_config,
-               "classification": load_classification_config, "recognition": load_train_config}
+    loaders = {
+        "detection": load_detection_config,
+        "layout": load_layout_config,
+        "table": load_table_config,
+        "classification": load_classification_config,
+        "recognition": load_train_config,
+    }
     p = yaml.safe_load(plan.read_text(encoding="utf-8"))
     ids = {d["id"] for d in p["datasets"]}
     for d in p["datasets"]:
@@ -78,11 +92,82 @@ def test_committed_release_plans_reference_known_configs_datasets_and_tasks(plan
 def test_activation_requires_the_aggregate_rule_and_no_significant_collapse():
     from strataocr.release.candidate import activation_decision
 
-    collapse = {"warnings": ["synthetic data: ...", "per_class page_number: f_score 0.96 -> 0.00 (significantly worse, "
-                             "n=27); the aggregate metric can hide this"]}
+    collapse = {
+        "warnings": [
+            "synthetic data: ...",
+            "per_class page_number: f_score 0.96 -> 0.00 (significantly worse, "
+            "n=27); the aggregate metric can hide this",
+        ]
+    }
     assert activation_decision(True, None, {}) == (True, False, [])
     assert activation_decision(False, None, {}) == (False, False, [])
     act, blocked, why = activation_decision(True, collapse, {})
     assert (act, blocked) == (False, True) and "page_number" in why[0]
     assert activation_decision(True, collapse, {"block_on_collapse": False})[:2] == (True, False)
     assert activation_decision(True, None, {"activate_if_better": False})[0] is False
+
+
+def test_interrupted_training_stage_is_resumed_not_restarted(tmp_path):
+    """RC builds take hours: an interrupted stage continues from its checkpoint (tracker status decides)."""
+    import os
+    import sqlite3
+
+    from strataocr.release.candidate import resumable_run
+
+    exp = tmp_path / "experiments" / "rc9-detector"
+
+    def run(name, mtime, ckpt=True):
+        d = exp / name
+        (d / "checkpoints").mkdir(parents=True)
+        if ckpt:
+            (d / "checkpoints" / "last.pt").write_bytes(b"x")
+        os.utime(d, (mtime, mtime))
+        return d
+
+    db = tmp_path / "tracking.sqlite"
+    assert resumable_run(exp, db) is None  # nothing trained yet
+    old, mid = run("rc9-detector-1", 100), run("rc9-detector-2", 200)
+    run("rc9-detector-3", 300, ckpt=False)  # crashed before any checkpoint: cannot be resumed
+    assert resumable_run(exp, db) == mid  # no tracker DB: newest run with resume state
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE runs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL)")
+        c.executemany(
+            "INSERT INTO runs VALUES (?, ?)", [("rc9-detector-1", "interrupted"), ("rc9-detector-2", "completed")]
+        )
+    assert resumable_run(exp, db) == old  # a completed run is never resumed
+    with sqlite3.connect(db) as c:
+        c.execute("UPDATE runs SET status='completed' WHERE run_id='rc9-detector-1'")
+    assert resumable_run(exp, db) is None
+
+
+def test_completed_training_is_reused_only_when_verified_and_config_matches(tmp_path, tiny_models):
+    """A stage whose training completed but whose evaluation failed must not retrain (hours) - unless the recipe
+    changed or the artifact does not verify."""
+    import json
+    import shutil
+    import sqlite3
+
+    from strataocr.registry.checkpoint import read_provenance
+    from strataocr.release.candidate import _is_subset, completed_stage_artifact
+
+    art = tiny_models["det"].artifact_dir
+    cfg = read_provenance(art).training_config
+    want = {"experiment": {"name": cfg["experiment"]["name"]}, "data": {"batch_size": cfg["data"]["batch_size"]}}
+    assert _is_subset(want, cfg) and not _is_subset({"data": {"batch_size": 999}}, cfg)
+    assert _is_subset({"a": [1, {"b": 2}]}, {"a": [1, {"b": 2, "c": 3}], "x": 0})
+    exp = tmp_path / "experiments" / "rc9-detector"
+    (exp / "rc9-detector-1").mkdir(parents=True)
+    db = tmp_path / "tracking.sqlite"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE runs (run_id TEXT, status TEXT, summary_json TEXT, updated_at REAL)")
+        c.execute(
+            "INSERT INTO runs VALUES ('rc9-detector-1', 'completed', ?, 1.0)", (json.dumps({"artifact": str(art)}),)
+        )
+    assert completed_stage_artifact(exp, db, want) == art
+    assert completed_stage_artifact(exp, db, {"data": {"batch_size": 999}}) is None  # recipe changed: retrain
+    broken = tmp_path / "broken"
+    shutil.copytree(art, broken)
+    (broken / "model.safetensors").write_bytes(b"tampered")
+    with sqlite3.connect(db) as c:
+        c.execute("UPDATE runs SET summary_json=?", (json.dumps({"artifact": str(broken)}),))
+    assert completed_stage_artifact(exp, db, want) is None  # does not verify: never reused

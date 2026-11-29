@@ -1,0 +1,101 @@
+{
+  "by_layout": {
+    "form": {
+      "f_score": 1.0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "invoice": {
+      "f_score": 0.982759,
+      "precision": 1.0,
+      "recall": 0.966102
+    },
+    "receipt": {
+      "f_score": 1.0,
+      "precision": 1.0,
+      "recall": 1.0
+    }
+  },
+  "created_at": "2026-11-28T08:41:30.945242+00:00",
+  "error_samples": [
+    {
+      "gt": [
+        "੨੦/੦੩/੨੦੦੬",
+        "₹483,547"
+      ],
+      "layout": "invoice",
+      "page": "test-000021",
+      "pred_on_page": [
+        [
+          "for",
+          "੬੯੫੫"
+        ],
+        [
+          "ਕੀਮਤ",
+          "ਸ੍ਰੀ ਬੈਂਕ ਬੈਂਕ"
+        ],
+        [
+          "ਘ੍ਯੈ",
+          "ਅਤੇ payment ਗਾਹਕ"
+        ],
+        [
+          "ਪਿੰਡ",
+          "ਵਿੱਚ ਸਕੂਲ ਅੰਮ੍ਰਿਤਸਰ"
+        ],
+        [
+          "ਪੰਨਾ",
+          "ਲਈ ਥੈ ਣਿ"
+        ],
+        [
+          "ਸਤਿ",
+          "ਓਭ at ਐਬਜੇ"
+        ]
+      ],
+      "pred_same_key": []
+    },
+    {
+      "gt": [
+        "16/03/1991",
+        "22-apr-1996"
+      ],
+      "layout": "invoice",
+      "page": "test-000045",
+      "pred_on_page": [
+        [
+          "school",
+          "01-dec-1999"
+        ],
+        [
+          "section",
+          "18-jun-2025"
+        ],
+        [
+          "కొసౌఫృ",
+          "ఉంది మరియు weather"
+        ],
+        [
+          "పాఠశాల",
+          "విద్య నమస్కారం"
+        ],
+        [
+          "ఱ",
+          "నీరు నీరు అధ్యాయం"
+        ]
+      ],
+      "pred_same_key": []
+    }
+  ],
+  "f_score": 0.99635,
+  "gt_pairs": 275,
+  "methodology": "GROUND-TRUTH words/lines/blocks (no OCR, detection or layout errors) through the unchanged extractor; exact (key, value) match after casefold, as evaluate_fields",
+  "misses": {
+    "key_not_found": 2,
+    "value_mismatch": 0
+  },
+  "pages": 28,
+  "precision": 1.0,
+  "pred_pairs": 273,
+  "recall": 0.992727,
+  "split": "test",
+  "task": "key_value_extraction_oracle"
+}

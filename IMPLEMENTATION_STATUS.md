@@ -54,6 +54,32 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
 
+## Session 15 (2026-11-28): RC2 recovery, dataset incident, latency A/B tool
+
+| Item | Result | Evidence |
+|---|---|---|
+| **Dataset incident** | At 18:22:02–04 local (12:52 UTC) `train.jsonl` was removed from **both** `strata-synth-layout-r2` and `strata-synth-layout-smoke`. Images, validation and test files were untouched, and a Finder `.DS_Store` appeared 2 min later. No StrataOCR code deletes single dataset files (the generators replace whole directories), and no StrataOCR process was writing datasets then, so the removal came from outside StrataOCR; whether it was intentional is unknown. Validation then failed closed, which stopped RC2 at its layout evaluation. RC2's layout training was **not** affected: records were loaded at startup, before the removal | `stat` timestamps, integrity check of all 12 manifests (only these 2 files missing) |
+| Restore of `layout-r2/train.jsonl` | Regenerated into a scratch directory with the recorded generator config. **All three splits byte-identical** to the SHA-256 recorded in the manifest (train `776537d8…`). Only that file was copied back; `dataset validate` (with images) PASSED | – |
+| `layout-smoke/train.jsonl` | **Not restorable**: it was produced by the pre-r2 generator, whose output depended on `PYTHONHASHSEED`. The dataset now fails closed. Its test split is intact but cannot be validated on its own; RC builds do not use it. `make benchmark` was switched to `layout-r2` | Makefile |
+| RC orchestration | Completed training is **reused** (verified artifact and matching config; an edited recipe retrains), interrupted training is **resumed**, otherwise training starts fresh. RC2's layout stage reused its 2-hour training after the restore | `completed_stage_artifact`, `resumable_run`, ADR-0019 amendment, tests |
+| RC2 layout | Reproduced the validated experiment metric for metric: test F 0.9460, macro 0.9598, page_number 0.963 (RC1 0.000) | `strataocr evaluate` report |
+| Latency A/B | `strataocr models latency-ab`: interleaved paired benchmark with bootstrap CI; marked `unreliable` when the host load exceeds the CPU count | `strataocr/evaluation/latency_ab.py`, tests, ADR-0023 amendment |
+| Environment | Docker is **not installed** (`/usr/local/bin/docker` is a dangling symlink), so P6 stays blocked; CLAUDE.md corrected | CLAUDE.md |
+
+Tests: `pytest -q -p no:cacheprovider` → **355 passed** (291 s, shared with RC2). `ruff` is clean. `mypy` → Success (102 files).
+
+## Session 14 (2026-11-28): RC2 build, resumable RC stages, field-extraction ceiling (T-039)
+
+Committed by the user as `0e411aa`; RC2 is building from it.
+
+| Item | Result | Evidence |
+|---|---|---|
+| RC2 build | Started at clean commit `0e411aa`. The r2 pages/layout/tables datasets were reused; the crops were regenerated **byte-identically** (same split SHA-256 as the existing reports). The detector stage crawled at 0.1 crops/s under host load 56 (unrelated builds), so it was stopped at step 143 and **resumed** after the change below (18 crops/s) | `artifacts/logs/rc2-build.log`, `artifacts/rc/rc2-0e411aad/` |
+| Resumable RC training stages | An interrupted stage continues from `last.pt` (tracker status decides; the trainer refuses a config mismatch); `resumed_from` is recorded | `resumable_run`, `tests/unit/test_release_candidate.py`, ADR-0019 amendment |
+| T-039 field extraction | New oracle evaluation (ground-truth OCR through the unchanged extractor): **F 0.996 on test** vs **0.630 end to end**, so the rules are not the bottleneck and no rule change is warranted; the gap is recognition, detection and layout | `evaluate_fields_oracle`, `tests/unit/test_fields_oracle.py`, `benchmarks/reports/fields/` |
+
+Tests: `pytest -q -p no:cacheprovider` → **349 passed** (495.5 s, shared with the RC2 build). `ruff` is clean. `mypy` → Success.
+
 ## Session 13 (2026-11-28): T-052 resolved
 
 The work is uncommitted.

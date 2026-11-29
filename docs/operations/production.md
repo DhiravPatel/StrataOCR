@@ -13,7 +13,8 @@
    `strataocr evaluate --model <ver> --manifest <real manifest> --split test`.
 3. Compare with the current version: `strataocr models compare <current> <ver>` (ADR-0023). It only compares splits with
    identical annotations and flags differences that are within sampling noise. A "better" inside the noise band
-   is not evidence of improvement.
+   is not evidence of improvement. For speed claims use `strataocr models latency-ab <current> <ver> --manifest <m>` on a
+   quiet host. Its result says `unreliable` when the host is overloaded.
 4. `strataocr models card <ver>`, then `strataocr models promote <ver> --to candidate`.
 5. Run the full gate check: `strataocr release check --run-tests -o benchmarks/reports/release-gates.json`.
    It exits 0 only when every required gate passes.

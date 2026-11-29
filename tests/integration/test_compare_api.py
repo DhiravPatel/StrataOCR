@@ -80,3 +80,46 @@ def test_compare_api_and_cli(two_versions, tmp_path, capsys):
     assert out["comparisons"][0]["primary"] == cmp["primary"]
     assert main(["--artifacts", str(art), "models", "compare", va, vb]) == 0
     assert "primary cer: B at least as good as A" in capsys.readouterr().out
+
+
+def test_latency_ab_runs_both_trained_versions_on_the_same_batches(two_versions, tiny_lines_dataset, tmp_path, capsys):
+    """Plumbing and report structure only: real timing verdicts on a shared runner are not asserted."""
+    from strataocr.cli.main import main
+
+    art, (va, vb) = two_versions
+    out = tmp_path / "ab.json"
+    assert (
+        main(
+            [
+                "--artifacts",
+                str(art),
+                "models",
+                "latency-ab",
+                va,
+                vb,
+                "--manifest",
+                str(tiny_lines_dataset),
+                "--device",
+                "cpu",
+                "--batch-size",
+                "2",
+                "--rounds",
+                "2",
+                "--max-batches",
+                "2",
+                "-o",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    rep = json.loads(out.read_text())
+    assert rep["a"]["version"] == va and rep["b"]["version"] == vb and rep["device"] == "cpu"
+    assert rep["batches"] == 2 and rep["rounds"] == 2 and rep["lines"] == 4
+    assert rep["verdict"] in ("faster", "slower", "no_difference", "unreliable")
+    assert rep["verdict"] != "unreliable" or not rep["valid"]
+    assert rep["execution_order_sample"][:2] == ["0:0:a", "0:0:b"] and rep["execution_order_sample"][4:6] == [
+        "1:0:b",
+        "1:0:a",
+    ]
+    assert "ratio B/A" in capsys.readouterr().out
