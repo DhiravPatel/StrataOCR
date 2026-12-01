@@ -41,3 +41,25 @@ def test_root_user_and_failed_smoke_fail(tmp_path):
 
 def test_missing_evidence_fails(tmp_path):
     assert container_evidence(tmp_path)[0] == "fail"
+
+
+def test_deployment_evidence_requires_fresh_passing_smoke(tmp_path):
+    from strataocr.release.gates import DEPLOY_INPUTS, deployment_evidence
+
+    assert deployment_evidence(tmp_path)[0] == "fail"
+    shas = {}
+    for rel in DEPLOY_INPUTS:
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(rel)
+        shas[rel] = hashlib.sha256(rel.encode()).hexdigest()
+    (tmp_path / "benchmarks/reports").mkdir(parents=True)
+    ev = tmp_path / "benchmarks/reports/deploy-smoke.json"
+    ev.write_text(json.dumps({"passed": True, "created_at": "2026-12-01", "inputs_sha256": shas}))
+    assert deployment_evidence(tmp_path)[0] == "pass"
+    (tmp_path / "deployment/compose/docker-compose.yml").write_text("changed")
+    status, detail = deployment_evidence(tmp_path)
+    assert status == "fail" and "docker-compose.yml" in detail
+    ev.write_text(json.dumps({"passed": False, "inputs_sha256": shas}))
+    (tmp_path / "deployment/compose/docker-compose.yml").write_text("deployment/compose/docker-compose.yml")
+    assert deployment_evidence(tmp_path)[0] == "fail"

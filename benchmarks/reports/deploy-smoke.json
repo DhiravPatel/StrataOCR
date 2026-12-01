@@ -1,0 +1,55 @@
+{
+  "created_at": "2026-12-01T11:23:34+00:00",
+  "docker": "29.5.2 linux/arm64",
+  "offline_install": {
+    "passed": true,
+    "network": "none",
+    "seconds": 59.2,
+    "bundle": {
+      "platform": "linux-aarch64",
+      "source_commit": "c9c76ecd431aef28f1ec0f201fc3b53ddbfca1ba",
+      "source_dirty": true,
+      "lock_sha256": "992ce229c8ad6c9b9ab71c62dff12904ef11af05752950dd8e251f81a06a800a",
+      "wheels": 40,
+      "files": 118,
+      "bytes": 379572315
+    },
+    "ocr": {
+      "pages": 1,
+      "lines": 22,
+      "chars": 287
+    }
+  },
+  "compose": {
+    "passed": true,
+    "healthy_after_s": 6.1,
+    "ready": {
+      "status": 200,
+      "models": {
+        "strataocr-recognition-ctc": {
+          "version": "0.1.0+rc1-recognizer-20261126-065322",
+          "status": "candidate"
+        },
+        "strataocr-detection-seg": {
+          "version": "0.1.0+det-smoke-20261125-121651",
+          "status": "experimental"
+        }
+      }
+    },
+    "upload_status": 201,
+    "job_create_status": 202,
+    "job_status": "succeeded",
+    "result_status": 200,
+    "lines": 22,
+    "artifacts_writable": false,
+    "root_fs_writable": false,
+    "uid": 10001
+  },
+  "inputs_sha256": {
+    "deployment/compose/docker-compose.yml": "6c88a1610e0843592dfd3c471885033e2016ade858eba0ecc50340e2606ae565",
+    "deployment/docker/Dockerfile": "3d2c476ff2eb167aec39ee7a79472de7179d5b5d051c12cbd50196d872a0d846",
+    "deployment/docker/requirements-docker.lock": "992ce229c8ad6c9b9ab71c62dff12904ef11af05752950dd8e251f81a06a800a",
+    "scripts/offline_bundle.py": "dfc9e543b89032cbf9c3e68712bc41f5410cb24b53737f8cab4846c39b80acee"
+  },
+  "passed": true
+}

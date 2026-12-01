@@ -1,9 +1,9 @@
 {
-  "created_at": "2026-12-01T10:26:48.714312+00:00",
+  "created_at": "2026-12-01T11:21:51.342374+00:00",
   "image": "strataocr:local",
-  "image_id": "sha256:5b2e062aa5c64b04bf622c93c3e99176d17a18a8e63403e4f65b117f7c52321a",
+  "image_id": "sha256:c9c73ecdb14e0790e1000a74bd5e6b056e4c89ed9bd5c57123d469706ecd9143",
   "runtime_user": "strata",
-  "build_seconds": 91.4,
+  "build_seconds": 86.4,
   "command": "docker build -f deployment/docker/Dockerfile -t strataocr:local .",
   "base_image": "python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3",
   "dockerfile_sha256": "3d2c476ff2eb167aec39ee7a79472de7179d5b5d051c12cbd50196d872a0d846",

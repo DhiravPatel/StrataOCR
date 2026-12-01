@@ -87,12 +87,25 @@ studio-e2e:
 docker-build:
 	$(PY) scripts/docker_build.py
 
+# Deployment (T-026): active models only, relocatable read-only registry, verified.
+model-bundle:
+	rm -rf dist/model-bundle && $(CLI) models bundle --out dist/model-bundle && $(CLI) models verify-bundle dist/model-bundle
+
+# Offline install bundle for a Linux host (PLATFORM=linux-aarch64|linux-x86_64); needs a clean, committed tree.
+PLATFORM ?= linux-x86_64
+offline-bundle:
+	rm -rf dist/strataocr-offline-$(PLATFORM) && $(PY) scripts/offline_bundle.py --platform $(PLATFORM) --out dist/strataocr-offline-$(PLATFORM)
+
+# Gate P9: offline install in a network-less container + compose serving a real OCR job (needs a container runtime).
+deploy-smoke: model-bundle
+	$(PY) scripts/deploy_smoke.py --offline-bundle dist/strataocr-offline-$(PLATFORM) --model-bundle dist/model-bundle
+
 docs-check:
 	$(PY) scripts/docs_check.py
 
 all-checks: lint test docs-check
 
-.PHONY: lock lock-docker audit sbom benchmark onnx-export release-check
+.PHONY: lock lock-docker audit sbom benchmark onnx-export release-check model-bundle offline-bundle deploy-smoke
 
 lock:
 	$(PY) -m piptools compile --quiet --generate-hashes --strip-extras --allow-unsafe -o requirements.lock pyproject.toml

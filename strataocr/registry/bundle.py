@@ -1,0 +1,117 @@
+"""Deployment model bundles (T-026): exactly the models a server needs, verifiable and relocatable.
+
+``create_bundle`` copies the *active* model versions (each verified against its provenance checksum first) into
+``<out>/models/<family>/<version>/`` and writes a fresh ``registry.sqlite`` that holds only those versions:
+- artifact paths are relative to the bundle root, so the bundle can be moved, copied to an offline host or mounted
+  read-only into a container (``ModelRegistry`` opens it read-only when the directory is not writable);
+- the registry uses a rollback journal, not WAL, so a read-only mount needs no ``-wal``/``-shm`` files.
+
+``BUNDLE_MANIFEST.json`` lists the SHA-256 of every model file and the expected registry *content* (versions, status,
+checkpoint hashes, relative paths, active flags). The registry file itself is checked by content, not bytes: a server
+opening a writable bundle switches it to WAL, which rewrites the header without changing what it says.
+``verify_bundle`` rejects missing, changed or extra files and registry rows that differ, and re-verifies each model.
+
+Experiments, RC worktrees, logs and non-active versions are never copied.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import time
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+
+from strataocr import __version__
+from strataocr.core.errors import IntegrityError, ValidationFailed
+from strataocr.core.hashing import sha256_file
+from strataocr.registry.checkpoint import load_artifact
+from strataocr.registry.registry import SCHEMA, ModelRegistry
+
+MANIFEST = "BUNDLE_MANIFEST.json"
+FORMAT = 1
+
+
+REGISTRY_FILES = ("registry.sqlite", "registry.sqlite-wal", "registry.sqlite-shm", "registry.sqlite-journal")
+
+
+def _files(root: Path) -> dict[str, str]:
+    return {p.relative_to(root).as_posix(): sha256_file(p) for p in sorted(root.rglob("*"))
+            if p.is_file() and p.name != MANIFEST and p.relative_to(root).as_posix() not in REGISTRY_FILES}
+
+
+def _registry_rows(root: Path) -> list[dict]:
+    reg = ModelRegistry(root, read_only=True)
+    with closing(reg._conn()) as c:
+        active = {r["family"]: r["version"] for r in c.execute("SELECT family, version FROM active_models")}
+        rows = c.execute("SELECT family, version, task, status, artifact_dir, checkpoint_sha256 FROM model_versions "
+                         "ORDER BY family, version").fetchall()
+    return [dict(r) | {"active": active.get(r["family"]) == r["version"]} for r in rows]
+
+
+def create_bundle(artifacts: str | Path, out: str | Path, families: list[str] | None = None) -> dict:
+    src = ModelRegistry(artifacts)
+    out = Path(out)
+    if out.exists() and any(out.iterdir()):
+        raise ValidationFailed(f"bundle target {out} is not empty")
+    out.mkdir(parents=True, exist_ok=True)
+    active = {r["family"]: r for r in src.list() if r["active"]}
+    wanted = families or sorted(active)
+    missing = [f for f in wanted if f not in active]
+    if missing:
+        raise ValidationFailed(f"no active model for: {', '.join(missing)}")
+
+    db = out / "registry.sqlite"
+    models = []
+    with closing(sqlite3.connect(db)) as c, c:
+        c.execute("PRAGMA journal_mode=DELETE")
+        c.executescript(SCHEMA)
+        now = time.time()
+        for family in wanted:
+            entry = src.get(family, active[family]["version"])
+            art = Path(entry["artifact_dir"])
+            load_artifact(art)  # checksum + provenance verified before anything is shipped
+            rel = Path("models") / family / entry["version"]
+            shutil.copytree(art, out / rel, symlinks=False)
+            c.execute("INSERT INTO model_versions VALUES(?,?,?,?,?,?,?,?,?)",
+                      (family, entry["version"], entry["task"], entry["status"], rel.as_posix(),
+                       entry["checkpoint_sha256"], json.dumps(entry["provenance"]), entry["registered_at"], now))
+            c.execute("INSERT INTO active_models VALUES(?,?,?)", (family, entry["version"], now))
+            c.execute("INSERT INTO registry_audit VALUES(?,?,?,?,?,?)",
+                      (now, family, entry["version"], "bundle", "cli", json.dumps({"status": entry["status"]})))
+            models.append({"family": family, "version": entry["version"], "task": entry["task"],
+                           "status": entry["status"], "checkpoint_sha256": entry["checkpoint_sha256"]})
+    from strataocr.core.env import git_commit
+
+    manifest = {"format": FORMAT, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "strataocr": __version__, "source_commit": git_commit(), "models": models, "files": _files(out),
+                "registry": _registry_rows(out)}
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return manifest
+
+
+def verify_bundle(root: str | Path) -> dict:
+    root = Path(root)
+    mpath = root / MANIFEST
+    if not mpath.is_file():
+        raise IntegrityError(f"{MANIFEST} not found in {root}")
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    if manifest.get("format") != FORMAT:
+        raise IntegrityError(f"unsupported bundle format {manifest.get('format')!r}")
+    want, have = manifest["files"], _files(root)
+    problems = [f"missing: {k}" for k in sorted(set(want) - set(have))]
+    problems += [f"unexpected: {k}" for k in sorted(set(have) - set(want))]
+    problems += [f"changed: {k}" for k in sorted(set(want) & set(have)) if want[k] != have[k]]
+    if _registry_rows(root) != manifest.get("registry"):
+        problems.append("changed: registry content (model versions, status or active flags)")
+    if problems:
+        raise IntegrityError("bundle verification failed: " + "; ".join(problems[:10]))
+    reg = ModelRegistry(root, read_only=True)  # never rewrite the file being verified
+    for m in manifest["models"]:
+        entry = reg.get(m["family"], m["version"])
+        load_artifact(entry["artifact_dir"])
+        if (reg.active(m["family"]) or {}).get("version") != m["version"]:
+            raise IntegrityError(f"{m['family']}: active version does not match the manifest")
+    return {"ok": True, "models": manifest["models"], "files": len(want)}

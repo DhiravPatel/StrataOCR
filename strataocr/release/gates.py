@@ -189,6 +189,34 @@ def container_evidence(repo: Path) -> tuple[str, str]:
     return "pass", f"image {str(ev.get('image_id', ''))[:19]} built {str(ev.get('created_at', ''))[:10]}"
 
 
+DEPLOY_INPUTS = ("deployment/compose/docker-compose.yml", "deployment/docker/Dockerfile",
+                 "deployment/docker/requirements-docker.lock", "scripts/offline_bundle.py")
+
+
+def deployment_evidence(repo: Path) -> tuple[str, str]:
+    """P9: ``scripts/deploy_smoke.py`` installed an offline bundle in a network-less container and served a real OCR
+    job through compose with read-only models, from the *current* deployment files (edits make it stale)."""
+    import hashlib
+
+    ev_path = repo / "benchmarks/reports/deploy-smoke.json"
+    if not ev_path.is_file():
+        return "fail", "no evidence: run scripts/deploy_smoke.py with a container runtime"
+    try:
+        ev = json.loads(ev_path.read_text(encoding="utf-8"))
+    except ValueError:
+        return "fail", "evidence is not valid JSON"
+    recorded = ev.get("inputs_sha256") or {}
+    stale = [rel for rel in DEPLOY_INPUTS if (repo / rel).is_file()
+             and recorded.get(rel) != hashlib.sha256((repo / rel).read_bytes()).hexdigest()]
+    if stale:
+        return "fail", f"stale evidence: {', '.join(stale)} changed since the last deployment smoke test"
+    if not ev.get("passed"):
+        return "fail", "deployment smoke test did not pass"
+    dirty = ((ev.get("offline_install") or {}).get("bundle") or {}).get("source_dirty")
+    note = "; offline bundle built from an uncommitted tree (rebuild from a commit for release)" if dirty else ""
+    return "pass", f"offline install (network none) + compose OCR job, {str(ev.get('created_at', ''))[:10]}{note}"
+
+
 def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", run_tests: bool = False) -> dict:
     from strataocr.registry.registry import ModelRegistry
 
@@ -291,6 +319,9 @@ def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", r
             detail=f"languages with real evidence: {sorted(langs_with_real_eval) or 'none'}",
         )
     )
+    status, detail = deployment_evidence(repo)
+    gates.append(Gate("P9", "product", "offline install and compose deployment verified end to end", status,
+                      detail=detail))
     required = [g for g in gates if g.required]
     ready = all(g.status == "pass" for g in required)
     return {

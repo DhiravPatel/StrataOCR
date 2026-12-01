@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import builtins
 import json
+import os
 import sqlite3
 import time
 from contextlib import closing
@@ -52,18 +53,38 @@ CREATE TABLE IF NOT EXISTS registry_audit (
 
 
 class ModelRegistry:
-    def __init__(self, root: str | Path = "artifacts"):
+    def __init__(self, root: str | Path = "artifacts", read_only: bool | None = None):
         self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
+        # A deployment bundle mounted read-only (``strataocr models bundle``; compose mounts it ``:ro``): serve from it
+        # without ever writing. Mutating calls then fail with SQLite's "readonly database" error. ``read_only=None``
+        # detects it from the directory permissions; ``True`` forces it (bundle verification must not touch the file).
+        exists = (self.root / "registry.sqlite").is_file()
+        if read_only and not exists:
+            raise NotFound(f"no registry at {self.root / 'registry.sqlite'}")
+        self.read_only = bool(read_only) if read_only is not None else exists and not os.access(self.root, os.W_OK)
+        if not self.read_only:
+            self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / "registry.sqlite"
-        with closing(self._conn()) as c, c:
-            c.executescript(SCHEMA)
+        if not self.read_only:
+            with closing(self._conn()) as c, c:
+                c.executescript(SCHEMA)
 
     def _conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
+        if self.read_only:
+            # immutable=1 only on a truly read-only directory (no -shm can be created there); otherwise plain
+            # mode=ro, which still sees transactions committed to a WAL file.
+            flags = "mode=ro" if os.access(self.root, os.W_OK) else "mode=ro&immutable=1"
+            conn = sqlite3.connect(f"file:{self.db.resolve()}?{flags}", uri=True, timeout=30)
+        else:
+            conn = sqlite3.connect(self.db, timeout=30)
+            conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         return conn
+
+    def resolve_dir(self, artifact_dir: str) -> str:
+        """Registry rows may hold paths relative to the registry root (relocatable bundles) or absolute paths."""
+        p = Path(artifact_dir)
+        return str(p if p.is_absolute() else (self.root / p).resolve())
 
     def _audit(self, c: sqlite3.Connection, family: str, version: str | None, action: str, actor: str, detail=None):
         c.execute(
@@ -114,6 +135,7 @@ class ModelRegistry:
             active = {r["family"]: r["version"] for r in c.execute("SELECT family,version FROM active_models")}
         for r in rows:
             r["active"] = active.get(r["family"]) == r["version"]
+            r["artifact_dir"] = self.resolve_dir(r["artifact_dir"])
         return rows
 
     def get(self, family: str, version: str) -> dict:
@@ -123,6 +145,7 @@ class ModelRegistry:
             raise NotFound(f"model {family}@{version} not registered")
         d = dict(row)
         d["provenance"] = json.loads(d.pop("provenance_json"))
+        d["artifact_dir"] = self.resolve_dir(d["artifact_dir"])
         return d
 
     def find_version(self, version: str) -> dict:

@@ -1,5 +1,14 @@
 # Single-node self-hosted deployment. Publishes the API on localhost only; put a TLS reverse proxy in front
-# for remote access. Models are mounted read-write so the registry can record evaluations.
+# for remote access.
+#
+# Models: mount a verified model bundle READ-ONLY (only the active models + a relocatable registry):
+#   strataocr models bundle --out dist/model-bundle && strataocr models verify-bundle dist/model-bundle
+# The server never writes to /artifacts; evaluation and promotion stay on the build machine (CLI).
+#
+# Secrets: STRATAOCR_SECRET_KEY (MFA seed encryption, ADR-0024) is required and comes from the environment or a
+# secrets manager, never from the data volume, so a stolen volume or backup cannot decrypt MFA seeds.
+#   export STRATAOCR_SECRET_KEY=$(strataocr admin secret-keygen | cut -d= -f2)
+#   docker compose -f deployment/compose/docker-compose.yml up -d --wait
 services:
   strataocr:
     image: strataocr:local
@@ -7,14 +16,15 @@ services:
       context: ../..
       dockerfile: deployment/docker/Dockerfile
     ports:
-      - "127.0.0.1:8765:8765"
+      - "127.0.0.1:${STRATAOCR_PORT:-8765}:8765"
     volumes:
       - strata-data:/data
-      - ../../artifacts:/artifacts
+      - ${STRATAOCR_BUNDLE:-../../dist/model-bundle}:/artifacts:ro
     environment:
       STRATAOCR_DEVICE: cpu
       STRATAOCR_MAX_QUEUE: "16"
       STRATAOCR_WORKERS: "1"
+      STRATAOCR_SECRET_KEY: ${STRATAOCR_SECRET_KEY:?set STRATAOCR_SECRET_KEY (strataocr admin secret-keygen)}
     read_only: true
     tmpfs:
       - /tmp
@@ -24,8 +34,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "4"
-          memory: 6g
+          cpus: "${STRATAOCR_CPUS:-4}"
+          memory: ${STRATAOCR_MEMORY:-6g}
     restart: unless-stopped
 volumes:
   strata-data:

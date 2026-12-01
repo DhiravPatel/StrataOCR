@@ -1,10 +1,10 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-01 (session 17). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-01 (session 18). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. All models are trained and
 evaluated **only on synthetic data**, so **no language is "supported"** and **nothing is production-ready**:
-`strataocr release check` reports **27/35** required gates. The remaining blockers:
+`strataocr release check` reports **28/36** required gates. The remaining blockers:
 - **Real-document evaluation** (M5, P8): needs licensed data from the owner.
 - **Stable promotion** (M7): an owner decision.
 - **The active detector** (M6, M8): a pre-commit smoke model; replacing it awaits the owner (T-054).
@@ -56,6 +56,22 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 18 (2026-12-01): deployment verified end to end (T-026, gate P9)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Relocatable, read-only model registry | Registry rows may hold paths relative to the registry root. A registry in a non-writable directory opens read-only (`immutable=1` only when no `-shm` can be created). Writes then fail instead of silently converting to WAL | `strataocr/registry/registry.py` |
+| Model bundles | `strataocr models bundle`: active models only, each verified first, plus a fresh registry with relative paths and a rollback journal. `verify-bundle` checks file hashes and registry *content*, because a WAL conversion legitimately rewrites the file. The tests caught that byte-hashing the registry broke after normal use | `strataocr/registry/bundle.py`, `tests/integration/test_model_bundle.py` (3) |
+| Compose | Mounts the bundle `:ro`. Refuses to start without `STRATAOCR_SECRET_KEY`. CPU/memory limits come from the environment (defaults 4 CPUs / 6 GB), because the 4-CPU default could not start in a 3-CPU VM | `deployment/compose/docker-compose.yml` |
+| Offline bundle | `scripts/offline_bundle.py`: hash-checked wheelhouse from the container lock (40 wheels), source, fonts, model bundle, sample, `install.sh` (SHA256SUMS, `--no-index --require-hashes`, `pip check`, verify-bundle). Refuses a dirty tree unless `--allow-dirty` (recorded) | 380 MB for linux-aarch64 |
+| **Deployment smoke (P9)** | **Offline:** pinned base image, `--network none`, install 59 s, then OCR of the sample page: 22 lines. **Compose:** healthy in 6 s, `/health/ready` 200 with the bundled models, upload 201, job 202 → succeeded, result 22 lines, `/artifacts` and rootfs not writable, uid 10001. P9 fails when the compose file, Dockerfile, lock or offline script changes after the run | `benchmarks/reports/deploy-smoke.json`, `tests/unit/test_container_evidence.py` |
+| Release check | **28/36** (new gate P9 passes; P6 passes on the rebuilt image `sha256:c9c73ecd…`) | `strataocr release check` |
+| RC3 | Recognizer done (11:04 UTC). Layout training at step 1375/2805 at session end; classifier, table, comparison and pipeline evaluation still to come | `artifacts/logs/rc3-build.log` |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **389 passed** (276 s, while RC3 trained).
+- ruff clean; mypy Success (105 files); docs-check OK.
 
 ## Session 17 (2026-12-01): hash-locked container, MFA e2e, per-group uncertainty, script-consistent decoding
 

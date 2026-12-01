@@ -1,7 +1,7 @@
 # Deployment and operations
 
-> Status: the local Python install is verified on this machine. Docker files exist but the image build
-> has **not** been verified, because the Docker daemon was not running during development (see IMPLEMENTATION_STATUS.md).
+> Status (2026-12-01): the local Python install, the container image (`make docker-build`, gate P6), the compose
+> deployment and the offline install (`scripts/deploy_smoke.py`, gate P9) are verified on this machine with colima.
 
 ## Local (self-hosted, no container)
 ```bash
@@ -12,21 +12,55 @@ make install
 ```
 Binding a non-loopback address requires `--allow-public`. For remote access, put a TLS reverse proxy in front.
 
-## Docker
+## Model bundle (what a server gets)
 ```bash
-docker build -f deployment/docker/Dockerfile -t strataocr:local .
-docker compose -f deployment/compose/docker-compose.yml up -d
+make model-bundle      # = strataocr models bundle --out dist/model-bundle && strataocr models verify-bundle dist/model-bundle
 ```
-- The image is multi-stage, uses CPU PyTorch wheels, runs as non-root (uid 10001), and has a healthcheck on `/api/v1/health/live`.
-- Compose publishes the port on `127.0.0.1` only. It sets a read-only root filesystem, `no-new-privileges`, drops all
-  capabilities, applies CPU/memory limits, and does not mount the Docker socket.
-- Volumes: `/data` (API metadata DB, uploads, results) and `/artifacts` (models, registry).
+- Contains only the **active** model versions, each verified against its provenance checksum, plus a fresh
+  `registry.sqlite` that lists only them. Artifact paths are relative, so the bundle can be copied anywhere.
+- `BUNDLE_MANIFEST.json` holds the SHA-256 of every model file and the expected registry content (versions, status,
+  checksums, active flags). `strataocr models verify-bundle <dir>` rejects missing, changed or extra files and
+  registry edits, such as an unaudited promotion.
+- When the directory is not writable, the registry opens it read-only. Servers never write to it: evaluation,
+  promotion and activation happen on the build machine, and a new bundle is shipped.
 
-## Offline installation
-1. On a connected machine: `pip download -d wheelhouse -e ".[dev]"` and `python scripts/fetch_fonts.py`.
-   Copy the repository, `wheelhouse/`, `assets/fonts/` and `artifacts/models/` to the target.
-2. On the offline host: `python3.13 -m venv .venv && .venv/bin/pip install --no-index --find-links wheelhouse -e .`
-3. `strataocr doctor`. Fonts are verified against SHA-256 pins. Inference makes no network calls.
+## Docker / compose
+```bash
+make docker-build                              # hash-locked, digest-pinned image + smoke test (gate P6)
+make model-bundle
+export STRATAOCR_SECRET_KEY=$(.venv/bin/strataocr admin secret-keygen | cut -d= -f2)   # keep it in a secret store
+docker compose -f deployment/compose/docker-compose.yml up -d --wait
+docker compose -f deployment/compose/docker-compose.yml exec strataocr \
+  strataocr admin create-key --workspace main --role admin --name ops --data-dir /data
+```
+- The image is multi-stage and runs as non-root (uid 10001). It has a healthcheck on `/api/v1/health/live`. Base image
+  and Python packages are pinned (T-057).
+- Compose:
+  - publishes the port on `127.0.0.1` only;
+  - mounts the model bundle **read-only** (`STRATAOCR_BUNDLE`, default `dist/model-bundle`);
+  - sets a read-only root filesystem and `no-new-privileges`, drops all capabilities and applies CPU/memory limits;
+  - does not mount the Docker socket;
+  - refuses to start without `STRATAOCR_SECRET_KEY`, so the MFA key never lives on the data volume.
+- Volumes: `/data` (metadata DB, uploads, results; back it up) and `/artifacts` (the model bundle, read-only).
+
+## Offline installation (Linux host without network)
+On a connected machine with a **clean, committed** tree:
+```bash
+make offline-bundle PLATFORM=linux-x86_64      # or linux-aarch64 -> dist/strataocr-offline-<platform>/
+```
+The bundle holds:
+- `wheelhouse/`: every wheel of `deployment/docker/requirements-docker.lock`, downloaded with `--require-hashes`;
+- the lock itself;
+- the source tree, the SHA-pinned fonts, a model bundle and a smoke sample;
+- `install.sh`, `SHA256SUMS` and `OFFLINE_MANIFEST.json`.
+
+Copy the directory to the target (Python 3.13 with `venv` required), then:
+```bash
+sh install.sh /opt/strataocr      # verifies SHA256SUMS, installs with --no-index --require-hashes, verifies the models
+/opt/strataocr/venv/bin/strataocr --artifacts /opt/strataocr/artifacts serve --data-dir /opt/strataocr/data
+```
+No network access is used during installation or at inference time. `scripts/deploy_smoke.py` checks exactly this
+inside the pinned base image with `--network none`, then OCRs the bundled sample page (gate P9).
 
 ## Backup and restore
 ```bash

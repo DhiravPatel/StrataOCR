@@ -413,6 +413,27 @@ def cmd_models_deactivate(args) -> int:
     return 0
 
 
+def cmd_models_bundle(args) -> int:
+    from strataocr.registry.bundle import create_bundle
+
+    m = create_bundle(args.artifacts, args.out, args.family or None)
+    if args.json:
+        _print({k: m[k] for k in ("created_at", "source_commit", "models")} | {"files": len(m["files"])}, True)
+    else:
+        for x in m["models"]:
+            print(f"{x['family']}@{x['version']}  [{x['status']}]  sha256:{x['checkpoint_sha256'][:12]}")
+        print(f"bundle written to {args.out} ({len(m['files'])} files, manifest BUNDLE_MANIFEST.json)")
+    return 0
+
+
+def cmd_models_verify_bundle(args) -> int:
+    from strataocr.registry.bundle import verify_bundle
+
+    r = verify_bundle(args.path)
+    _print(r if args.json else f"bundle OK: {len(r['models'])} models, {r['files']} files verified", args.json)
+    return 0
+
+
 def cmd_models_latency_ab(args) -> int:
     """Interleaved paired latency A/B of two recognizer versions (T-042). Refuses validity on an overloaded host."""
     from strataocr.evaluation.latency_ab import recognizer_latency_ab
@@ -985,6 +1006,13 @@ def build_parser() -> argparse.ArgumentParser:
     md.add_argument("family")
     md.add_argument("--yes", action="store_true")
     md.set_defaults(fn=cmd_models_deactivate)
+    mb = m.add_parser("bundle", help="export the active models + a relocatable read-only registry for deployment")
+    mb.add_argument("--out", required=True, help="empty target directory (becomes the server's artifacts root)")
+    mb.add_argument("--family", action="append", help="limit to these families (default: every active one)")
+    mb.set_defaults(fn=cmd_models_bundle)
+    mvb = m.add_parser("verify-bundle", help="verify a model bundle's checksums and artifacts (read-only)")
+    mvb.add_argument("path")
+    mvb.set_defaults(fn=cmd_models_verify_bundle)
     mo = m.add_parser("export-onnx", help="export to ONNX and verify parity against PyTorch")
     mo.add_argument("version")
     mo.set_defaults(fn=cmd_models_export_onnx)
