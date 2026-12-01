@@ -1,0 +1,2 @@
+# The image runs inference on CPU: CPU-only torch from the official PyTorch index (no CUDA/NVIDIA wheels).
+torch==2.15.0+cpu

@@ -35,3 +35,22 @@ never the reference or hypothesis text. The rows sum exactly to the report total
 `strataocr models compare` run a paired bootstrap between two versions evaluated on the same lines (ADR-0023 amendment).
 Detection (per page), layout (per page and class), classification (per page) and table (per table) reports carry
 equivalent count rows.
+
+## Per-group uncertainty (`metrics.uncertainty`, 2026-12-01)
+Per-language and per-script rates come with a **page-clustered** percentile bootstrap 95% interval (2000 resamples,
+seeded), for strict CER and GER. Crops cut from one page share its font, layout and degradations, so they are not
+independent samples. The bootstrap therefore resamples whole pages (`meta.page`), or single samples when a dataset has
+no page ids.
+
+Each group records `clusters` (independent pages) and `comparable`, which is false below 10 pages. Groups that are not
+comparable are listed in the report's `limitations`. Do not rank languages, or open work on one, from a rate that is
+not comparable.
+
+Example that motivated this (RC1 recognizer, crops-v2-r2 test split):
+
+| Language | CER | Pages | 95% CI | Note |
+|---|---|---|---|---|
+| Hindi | 0.153 | 5 | [0.042, 0.302] | 84% of its errors on 2 pages |
+| Marathi | 0.054 | 10 | [0.041, 0.067] | |
+
+On validation the order flipped: Hindi 0.061, Marathi 0.102. The gap was a sampling artifact, not a Hindi weakness.

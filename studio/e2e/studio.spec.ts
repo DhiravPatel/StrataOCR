@@ -1,5 +1,6 @@
 // Real-browser journeys against the REAL StrataOCR API with REAL (tiny, experimental) models.
 // Nothing is mocked: start through `npm run e2e` (e2e/harness.py), which provides STRATAOCR_E2E_STATE.
+import { createHmac } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { dirname, resolve } from "node:path";
@@ -663,4 +664,136 @@ test("9. evaluation: a readonly key sees the held-out reports of the active vers
   await expect(page.getByText(/Validation metrics \(stored in model provenance\) requires the/)).toBeVisible();
   expect(compareCalls, "no comparison request with a single version").toEqual([]);
   await assertA11ySmoke(page, { nav: true });
+});
+
+// ------------------------------------------------------------------ MFA (T-049 / T-056)
+/** RFC 4648 base32 (no padding) -> bytes. */
+function base32Decode(text: string): Buffer {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of text.replace(/[\s=]/g, "").toUpperCase()) {
+    const v = alphabet.indexOf(ch);
+    if (v < 0) throw new Error(`not base32: ${ch}`);
+    bits += v.toString(2).padStart(5, "0");
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(bytes);
+}
+
+/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) at `offsetSteps` from now: an independent implementation of the server's. */
+function totp(secretB32: string, offsetSteps = 0): string {
+  const counter = Math.floor(Date.now() / 1000 / 30) + offsetSteps;
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const mac = createHmac("sha1", base32Decode(secretB32)).update(msg).digest();
+  const off = mac[mac.length - 1] & 0x0f;
+  const code = (mac.readUInt32BE(off) & 0x7fffffff) % 1_000_000;
+  return code.toString().padStart(6, "0");
+}
+
+test("10. MFA: policy forces enrollment at sign-in, TOTP and recovery-code sign-in, admin reset, audit trail", async ({ page, browser }) => {
+  const admin = { Authorization: `Bearer ${state.adminKey}` };
+  const username = `e2e-mfa-${Date.now()}`;
+  const created = await page.request.post(`${state.apiURL}/api/v1/admin/users`, { headers: admin, data: { username, role: "operator" } });
+  expect(created.status()).toBe(201);
+  const password = ((await created.json()) as { data: { password: string; id: string } }).data.password;
+
+  // --- the admin requires MFA for everyone (Users card policy form)
+  await signInWithPassword(page, state.adminUser, state.adminPassword, "admin");
+  await goNav(page, "Settings", "Settings");
+  const policy = page.getByRole("form", { name: "Two-factor policy" });
+  await policy.getByRole("combobox").selectOption("all");
+  await policy.getByRole("button", { name: "Save policy" }).click();
+  await expect(page.getByText("Two-factor authentication is now required for: Everyone.")).toBeVisible();
+
+  const p2 = await newIsolatedPage(browser);
+  try {
+    // --- the user signs in with the password and is sent to enrollment (no session yet)
+    await p2.goto("/");
+    await p2.getByLabel("Username", { exact: true }).fill(username);
+    await p2.getByLabel("Password", { exact: true }).fill(password);
+    await p2.getByRole("button", { name: "Sign in" }).click();
+    await p2.getByRole("button", { name: "Begin setup" }).click();
+    const confirm = p2.getByRole("form", { name: "Confirm authenticator" });
+    await expect(confirm).toBeVisible();
+    expect((await p2.context().cookies()).find((c) => c.name === "strataocr_session"), "no session before MFA").toBeUndefined();
+    const secret = (await confirm.locator("code").first().innerText()).replace(/\s+/g, "");
+    expect(secret).toMatch(/^[A-Z2-7]{32}$/);
+    await confirm.getByLabel("6-digit code from the app").fill(totp(secret));
+    await confirm.getByRole("button", { name: "Verify and turn on" }).click();
+
+    // --- recovery codes are shown once and gate entry into Studio
+    const codes = p2.getByRole("list", { name: "Recovery codes" });
+    await expect(codes.getByRole("listitem")).toHaveCount(10);
+    const recovery = (await codes.getByRole("listitem").allInnerTexts()).map((t) => t.trim());
+    const enter = p2.getByRole("button", { name: "Continue to Studio" });
+    await expect(enter).toBeDisabled();
+    await p2.getByLabel("I have saved these codes").check();
+    await enter.click();
+    await expect(p2.getByText("role: operator")).toBeVisible();
+    await expect(p2.getByText("via: password session")).toBeVisible();
+    await signOut(p2);
+
+    // --- next sign-in: password, then a fresh authenticator code (the enrollment step's code is a replay)
+    allowConsole(p2, /status of 401 \(Unauthorized\) @ \S+\/api\/v1\/auth\/mfa\/verify$/);
+    await p2.getByLabel("Username", { exact: true }).fill(username);
+    await p2.getByLabel("Password", { exact: true }).fill(password);
+    await p2.getByRole("button", { name: "Sign in" }).click();
+    await expect(p2.getByText("Your password was accepted. Enter a code to finish signing in.")).toBeVisible();
+    await p2.getByLabel("Authentication code").fill(totp(secret));
+    await p2.getByRole("button", { name: "Verify" }).click();
+    await expect(p2.getByText("invalid authentication code")).toBeVisible();
+    await p2.getByLabel("Authentication code").fill(totp(secret, 1));
+    await p2.getByRole("button", { name: "Verify" }).click();
+    await expect(p2.getByText("role: operator")).toBeVisible();
+    await signOut(p2);
+
+    // --- a recovery code works once
+    await p2.getByLabel("Username", { exact: true }).fill(username);
+    await p2.getByLabel("Password", { exact: true }).fill(password);
+    await p2.getByRole("button", { name: "Sign in" }).click();
+    await p2.getByRole("button", { name: "Use a recovery code" }).click();
+    await p2.getByLabel("Recovery code").fill(recovery[0]);
+    await p2.getByRole("button", { name: "Verify" }).click();
+    await expect(p2.getByText("role: operator")).toBeVisible();
+    assertNoConsoleErrors(p2);
+  } finally {
+    await p2.context().close();
+  }
+
+  // --- the admin resets the user's MFA from the Users card
+  await page.reload();
+  await expect(page.getByText("via: password session")).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: username });
+  await expect(row.getByText("enabled", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: `Reset MFA for ${username}` }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Reset two-factor authentication?" });
+  await dialog.getByRole("button", { name: "Reset MFA" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByText("not enabled")).toBeAttached();
+
+  // The server agrees: under the "all" policy the user must enroll again at the next sign-in.
+  const relogin = await page.request.post(`${state.apiURL}/api/v1/auth/login`, { data: { username, password } });
+  expect(((await relogin.json()) as { data: { next: string } }).data.next).toBe("mfa_enroll");
+
+  // --- audit trail
+  await goNav(page, "Audit log", "Audit log");
+  const table = page.getByRole("table", { name: "Audit events" });
+  await page.getByLabel("Action").selectOption("auth");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  for (const action of ["auth.mfa_enroll", "auth.mfa_recovery_used", "auth.mfa_verify_failed"]) {
+    await expect(table.getByRole("row").filter({ hasText: action }).first()).toBeVisible();
+  }
+  await page.getByLabel("Action").selectOption("user");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(table.getByRole("row").filter({ hasText: "user.mfa_reset" }).first()).toBeVisible();
+
+  // --- restore the workspace default so later runs and journeys sign in with a password only (API keys are not
+  // subject to MFA)
+  const restore = await page.request.put(`${state.apiURL}/api/v1/admin/security/mfa-policy`, {
+    headers: admin,
+    data: { require_mfa_for: "none" },
+  });
+  expect(restore.status()).toBe(200);
 });

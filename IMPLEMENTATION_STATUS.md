@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-11-30 (session 16). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-01 (session 17). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. All models are trained and
 evaluated **only on synthetic data**, so **no language is "supported"** and **nothing is production-ready**:
@@ -56,6 +56,22 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 17 (2026-12-01): hash-locked container, MFA e2e, per-group uncertainty, script-consistent decoding
+
+| Item | Result | Evidence |
+|---|---|---|
+| **RC3 build** | Started from the user's commit `f0eb82b` on a quiet host. Regenerated r2 datasets are byte-identical: test annotation SHA-256 equals the earlier reports for pages-r2 and tables-v2-r2. Detector trained fresh in 814 s (not reused); recognizer stage running at session end | `artifacts/rc/rc3-f0eb82ba/`, `artifacts/logs/rc3-build.log` |
+| **Container supply chain (T-057)** | Base image pinned by digest; `requirements-docker.lock` (uv, CPU torch, 40 pins incl. build backend, identical for x86_64/aarch64); installs with `--require-hashes`, project `--no-deps --no-build-isolation`, `pip check`.<br>First build caught that torch needs setuptools at runtime (kept; `wheel` removed).<br>Smoke test passed: non-root, read-only rootfs, `/health/live`, torch `2.15.0+cpu`, no CUDA, no build tools. P6 now checks the Dockerfile/lock SHA-256 (stale evidence fails) | `benchmarks/reports/docker-build.json`, `tests/unit/test_container_evidence.py` (4), `pip-audit-docker.json` (40 deps, 0 vulnerable; torch+cpu not auditable) |
+| **MFA journey (T-056)** | Playwright journey 10 against the live API: policy-forced enrollment, Node TOTP, replay refused, recovery code, admin reset, audit, policy restored. The Playwright Chromium build had to be reinstalled (`npx playwright install chromium`) | `make studio-e2e` → **10 passed** |
+| **T-036 resolved as a sampling artifact** | hi test CER 0.153 rested on 5 pages: page-clustered CI95 [0.042, 0.302], 84% of errors on 2 pages. mr [0.041, 0.067]. On validation hi 0.061 < mr 0.102. Reports now include `metrics.uncertainty` (page-clustered CER/GER CI95, `comparable` below 10 pages, listed in limitations) | `tests/unit/test_clustered_breakdown.py`, `docs/evaluation/recognition-metrics.md` |
+| **Script-consistent decoding** (default) | Validation: 62 better / 8 worse among changed outputs, sign test p = 1.8e-11; mixed-script words 123 → 0 (ground truth has none).<br>One held-out confirmation: CER 0.0466 → 0.0451 (CI95 of change [−0.0022, −0.0008]) and 0.0461 → 0.0448 ([−0.0024, −0.0006]). RC3 itself still evaluates with plain greedy (built at `f0eb82b`) | ADR-0005 amendment, `tests/unit/test_script_consistent_decode.py` (4), `benchmarks/reports/recognition/script-consistent-decoding-confirmation.json` |
+| T-047 follow-up | Word-evidence rule for unruled column merges: validation tables exact unchanged; 2/29 genuine spans lost. **Rejected**, code reverted | ADR-0020 amendment, `benchmarks/reports/tables-learned/t047-colmerge-word-rule-validation.json` |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **385 passed** (156 s, while RC3 trained).
+- `ruff check strataocr tests scripts studio/e2e` → clean. `mypy strataocr` → Success (104 files). `docs_check` → OK.
+- `make studio-e2e` → 10 passed. `strataocr release check` → 27/35, P6 PASS on the new evidence.
 
 ## Session 16 (2026-11-30): MFA, replacement rule, latency A/B, unruled tables, container build
 

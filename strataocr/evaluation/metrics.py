@@ -119,6 +119,45 @@ class RecognitionMetrics:
         }
 
 
+MIN_CLUSTERS = 10  # fewer independent pages than this: a group's rate is not comparable across groups
+CLUSTER_RESAMPLES = 2000
+CLUSTER_SEED = 20261201
+
+
+def clustered_breakdown(rows: Sequence[dict], min_clusters: int = MIN_CLUSTERS, resamples: int = CLUSTER_RESAMPLES,
+                        seed: int = CLUSTER_SEED) -> dict:
+    """Per-group CER/GER with a cluster (page) bootstrap 95% interval.
+
+    rows: dicts with ``group``, ``cluster``, ``char_err``, ``chars``, ``graph_err``, ``graphs``. Crops cut from the same
+    page share its font, layout and degradations, so they are not independent: resampling whole pages gives honest
+    intervals. A group with fewer than ``min_clusters`` pages is marked ``comparable: false``. Its rate mostly reflects
+    which pages landed in the split (T-036: Hindi test CER 0.153 rested on 5 pages, CI [0.04, 0.30])."""
+    import numpy as np
+
+    by: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0, 0.0]))
+    for r in rows:
+        acc = by[r["group"]][r["cluster"]]
+        acc[0] += r["char_err"]
+        acc[1] += r["chars"]
+        acc[2] += r["graph_err"]
+        acc[3] += r["graphs"]
+    out: dict[str, dict] = {}
+    for gi, group in enumerate(sorted(by)):
+        a = np.array(list(by[group].values()), dtype=float)
+        n = len(a)
+        rng = np.random.default_rng(seed + gi)
+        idx = rng.integers(0, n, size=(resamples, n))
+        res: dict = {"clusters": n, "comparable": n >= min_clusters}
+        for name, e, c in (("cer", 0, 1), ("ger", 2, 3)):
+            total = a[:, c].sum()
+            res[name] = round(float(a[:, e].sum() / total), 6) if total else None
+            denom = a[:, c][idx].sum(axis=1)
+            boots = np.divide(a[:, e][idx].sum(axis=1), denom, out=np.zeros(resamples), where=denom > 0)
+            res[f"{name}_ci95"] = [round(float(x), 6) for x in np.percentile(boots, [2.5, 97.5])] if total else None
+        out[group] = res
+    return out
+
+
 def evaluate_pairs(pairs: Sequence[tuple[str, str, str | None]]) -> dict:
     """pairs: (reference, hypothesis, language). Returns strict and normalized results."""
     strict, normed = RecognitionMetrics("strict"), RecognitionMetrics("normalized")

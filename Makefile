@@ -92,13 +92,21 @@ docs-check:
 
 all-checks: lint test docs-check
 
-.PHONY: lock audit sbom benchmark onnx-export release-check
+.PHONY: lock lock-docker audit sbom benchmark onnx-export release-check
 
 lock:
 	$(PY) -m piptools compile --quiet --generate-hashes --strip-extras --allow-unsafe -o requirements.lock pyproject.toml
 
+# Container lock (T-057): Linux, CPU-only torch, hash-pinned for x86_64 and aarch64 (identical resolution, verified).
+lock-docker:
+	uv pip compile pyproject.toml deployment/docker/build-requirements.in --python-version 3.13 \
+	  --python-platform x86_64-unknown-linux-gnu --generate-hashes --index-url https://pypi.org/simple \
+	  --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+	  -c deployment/docker/constraints.txt --no-header --quiet -o deployment/docker/requirements-docker.lock
+
 audit:
 	$(PY) -m pip_audit -r requirements.lock --require-hashes --disable-pip --format json -o benchmarks/reports/security/pip-audit.json
+	$(PY) -m pip_audit -r deployment/docker/requirements-docker.lock --require-hashes --disable-pip --format json -o benchmarks/reports/security/pip-audit-docker.json
 
 sbom:
 	$(PY) -m pip_audit -r requirements.lock --require-hashes --disable-pip --format cyclonedx-json -o benchmarks/reports/security/sbom.cdx.json

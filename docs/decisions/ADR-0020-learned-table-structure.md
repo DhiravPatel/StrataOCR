@@ -99,3 +99,23 @@ The v3b unruled subsets on the held-out test are:
 - On validation, the remaining unruled errors were spurious column merges (a weak separator in one row). Possible fixes are a postprocessing rule for unruled tables (e.g. require evidence of a span before merging) or more training. Either must be **chosen on validation** and confirmed on a **newly seeded** held-out split, because `tables-v3-heldout` has now been used for two model evaluations.
 - Unruled tables with column-spanning headers are not generated, so a learned unruled span stays unmeasured.
 - All evidence is synthetic. This makes no real-document claim (M5/P8 unaffected).
+
+## Amendment (2026-12-01): word-evidence rule for unruled column merges — rejected
+**Hypothesis.** v3b's remaining unruled errors are spurious column merges, which show up as low span precision. In an unruled
+table, a real column-spanning cell is visible only through its text, which crosses the missing separator. So on the
+hybrid reader's unruled route, merge two horizontally adjacent cells only when a word straddles the separator.
+
+**Validation only** (`benchmarks/reports/tables-learned/t047-colmerge-word-rule-validation.json`):
+
+| model | split | tables exact (off → on) | unruled exact | span precision / recall |
+|---|---|---|---|---|
+| v3b | tables-v3 (93) | 0.968 → 0.968 | 0.938 → 0.958 | 0.853 → 0.900 / 1.000 → **0.931** |
+| v3b | tables-v3b (126) | 0.968 → 0.968 | 0.942 → 0.942 | 0.957 → 0.967 / 1.000 → 1.000 |
+| v3b | tables-v2-r2 (74) | 0.986 → 0.986 | unchanged | unchanged |
+| active RC2 | tables-v3b (126) | 0.595 → 0.643 | – | – |
+
+**Decision: rejected; the code was not kept.** For v3b the primary metric does not move on any split. On tables-v3 the
+rule fixes one unruled table but breaks one with a genuine merged cell whose text does not cross the separator (2 of 29
+real spans lost). Tuning it further on 93 validation tables would be overfitting. The held-out sets were not used.
+The next step for unruled tables is model-side: more unruled training variety, or span evidence learned from the text
+layer, not a geometric rule.

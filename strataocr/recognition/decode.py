@@ -44,6 +44,80 @@ def greedy_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: Codepoint
     return out
 
 
+_NEUTRAL = ("Common", "Inherited")
+
+
+def _token_scripts(tok: CodepointTokenizer) -> list[str]:
+    from strataocr.core.unicode import char_script
+
+    return ["blank" if i == tok.blank_index else char_script(t) for i, t in enumerate(tok.tokens)]
+
+
+def _collapse(path: list[int], pp: list[float], tok: CodepointTokenizer) -> Decoded:
+    ids: list[int] = []
+    scores: list[float] = []
+    prev = -1
+    for t, k in enumerate(path):
+        if k != prev and k != tok.blank_index:
+            ids.append(k)
+            scores.append(pp[t])
+        elif k == prev and k != tok.blank_index and scores:
+            scores[-1] = max(scores[-1], pp[t])
+        prev = k
+    mean = sum(scores) / len(scores) if scores else 1.0
+    return Decoded(tok.decode(ids), ids, scores, mean, min(scores) if scores else 1.0)
+
+
+def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: CodepointTokenizer) -> list[Decoded]:
+    """Greedy CTC decoding that keeps each space-separated segment in ONE script (plus Common/Inherited).
+
+    A word in a real document is written in one script; on degraded crops the unconstrained best path can mix letters
+    of look-alike scripts (seen on validation: Marathi "मंजूर" read as Bengali + Telugu code points). For every segment
+    whose greedy output mixes scripts, the segment's time steps are re-decoded with the output restricted to each
+    script found there, and the restriction with the highest best-path log-probability wins. Segments are split at
+    time steps whose best token is a space, so code-mixed lines keep one script per word. Segments that are already
+    single-script keep the plain greedy path exactly."""
+    lp = log_probs.detach().float().cpu()
+    scripts = _token_scripts(tok)
+    space = tok._index.get(" ")  # type: ignore[attr-defined]
+    masks: dict[str, torch.Tensor] = {}
+
+    def allowed(script: str) -> torch.Tensor:
+        if script not in masks:
+            masks[script] = torch.tensor([sc in ("blank", *_NEUTRAL, script) for sc in scripts])
+        return masks[script]
+
+    out: list[Decoded] = []
+    for b in range(lp.shape[1]):
+        n = int(lengths[b])
+        row = lp[:n, b]  # (n, C)
+        best_lp, best = row.max(dim=-1)
+        path = best.tolist()
+        t = 0
+        while t < n:
+            if path[t] == space:
+                t += 1
+                continue
+            end = t
+            while end < n and path[end] != space:
+                end += 1
+            present = {scripts[k] for k in path[t:end]} - {"blank", *_NEUTRAL}
+            if len(present) > 1:
+                seg = row[t:end]
+                best_score, best_seg = None, None
+                for sc in sorted(present):
+                    masked = seg.masked_fill(~allowed(sc), float("-inf"))
+                    m_lp, m_idx = masked.max(dim=-1)
+                    score = float(m_lp.sum())
+                    if best_score is None or score > best_score:
+                        best_score, best_seg = score, m_idx.tolist()
+                path[t:end] = best_seg or path[t:end]
+            t = end
+        pp = row.gather(1, torch.tensor(path).view(-1, 1)).squeeze(1).exp().tolist() if n else []
+        out.append(_collapse(path, pp, tok))
+    return out
+
+
 def beam_decode(
     log_probs: torch.Tensor, lengths: torch.Tensor, tok: CodepointTokenizer, beam_width: int = 8
 ) -> list[Decoded]:

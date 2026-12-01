@@ -1,0 +1,35 @@
+{
+  "created_at": "2026-12-01T10:33:04.544569+00:00",
+  "model": "0.1.0+rc1-recognizer-20261126-065322",
+  "purpose": "one-time held-out confirmation; the decision was made on validation",
+  "splits": {
+    "crops-v2-r2:test": {
+      "samples": 2400,
+      "pages": 60,
+      "cer_greedy": 0.046557,
+      "cer_script_consistent": 0.0451,
+      "exact_greedy": 0.862917,
+      "exact_script_consistent": 0.866667,
+      "changed_better": 17,
+      "changed_worse": 1,
+      "cer_change_page_clustered_ci95": [
+        -0.002177,
+        -0.0008
+      ]
+    },
+    "crops-v1-r2:test": {
+      "samples": 2396,
+      "pages": 60,
+      "cer_greedy": 0.046124,
+      "cer_script_consistent": 0.044752,
+      "exact_greedy": 0.860184,
+      "exact_script_consistent": 0.863105,
+      "changed_better": 15,
+      "changed_worse": 3,
+      "cer_change_page_clustered_ci95": [
+        -0.002352,
+        -0.000576
+      ]
+    }
+  }
+}

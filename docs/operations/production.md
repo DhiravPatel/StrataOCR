@@ -92,6 +92,17 @@ The repository reports come from an Apple M4 laptop and synthetic pages.
 ## 7. Supply chain
 - `requirements.lock` is hash-pinned (`make lock`), `make audit` runs pip-audit, and `make sbom` writes a
   CycloneDX SBOM. Release gate P2 requires a clean audit less than 30 days old.
+- **Container (T-057):**
+  - The base image is pinned by digest (`ARG BASE_IMAGE` in `deployment/docker/Dockerfile`).
+  - Every Python package, including the build backend, is installed with `pip --require-hashes` from
+    `deployment/docker/requirements-docker.lock`. The project itself is installed with `--no-deps --no-build-isolation`,
+    so nothing unpinned is fetched. Regenerate the lock with `make lock-docker` (uv; CPU-only torch from the PyTorch
+    index; identical resolution for x86_64 and aarch64). `make audit` also audits that lock.
+  - `torch 2.15.0+cpu` cannot be audited by pip-audit, because PyPI does not list `+cpu` builds. It is the same upstream
+    release as `torch 2.15.0` in the main lock.
+  - `make docker-build` builds and smoke-tests the image: non-root, read-only rootfs, `/health/live`, CPU torch, no
+    build tools. It records the Dockerfile and lock SHA-256. Gate P6 fails when either file changed after the last
+    verified build.
 - Fonts are pinned by SHA-256 (`configs/fonts/inventory.yaml`). Model artifacts are safetensors, with SHA-256
   checked against provenance on every load.
 - Optional ONNX export (`strataocr models export-onnx <ver>`) is written only alongside a parity report.

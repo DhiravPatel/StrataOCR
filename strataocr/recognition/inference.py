@@ -11,7 +11,7 @@ import torch
 
 from strataocr.core.device import detect_device
 from strataocr.core.errors import ProvenanceError
-from strataocr.recognition.decode import Decoded, beam_decode, greedy_decode
+from strataocr.recognition.decode import Decoded, beam_decode, greedy_decode, script_consistent_decode
 from strataocr.recognition.model import TIME_STRIDE, RecognizerConfig, StrataRecNet
 from strataocr.recognition.tokenizer import CodepointTokenizer
 from strataocr.registry.checkpoint import load_artifact
@@ -56,8 +56,13 @@ class Recognizer:
         return cls(model.to(dev), tok, prov, dev, max_width)
 
     @torch.no_grad()
-    def recognize(self, images: list[np.ndarray], batch_size: int = 32, beam_width: int = 0) -> list[RecognitionOutput]:
-        """images: grayscale uint8 line crops (H, W). Returns outputs in input order."""
+    def recognize(self, images: list[np.ndarray], batch_size: int = 32, beam_width: int = 0,
+                  script_consistent: bool = True) -> list[RecognitionOutput]:
+        """images: grayscale uint8 line crops (H, W). Returns outputs in input order.
+
+        Greedy decoding is script-consistent by default (``decode.script_consistent_decode``): on validation it
+        changed only outputs containing a mixed-script word, 62 better vs 8 worse, sign test
+        p = 1.8e-11 (2026-12-01). Pass ``script_consistent=False`` for the plain best path."""
         prepared = [prepare_line_image(im, self.height, self.max_width) for im in images]
         order = sorted(range(len(prepared)), key=lambda i: prepared[i].shape[1])
         results: list[RecognitionOutput | None] = [None] * len(prepared)
@@ -70,11 +75,13 @@ class Recognizer:
             widths = torch.tensor([prepared[i].shape[1] for i in idx])
             log_probs = self.model(torch.from_numpy(batch).to(self.device), widths)
             lens = torch.clamp(StrataRecNet.output_lengths(widths), max=log_probs.shape[0])
-            decoded: list[Decoded] = (
-                beam_decode(log_probs, lens, self.tok, beam_width)
-                if beam_width > 1
-                else greedy_decode(log_probs, lens, self.tok)
-            )
+            decoded: list[Decoded]
+            if beam_width > 1:
+                decoded = beam_decode(log_probs, lens, self.tok, beam_width)
+            elif script_consistent:
+                decoded = script_consistent_decode(log_probs, lens, self.tok)
+            else:
+                decoded = greedy_decode(log_probs, lens, self.tok)
             for i, d in zip(idx, decoded, strict=True):
                 results[i] = RecognitionOutput(d.text, d.score, d.min_score, d.char_scores)
         return [r for r in results if r is not None]

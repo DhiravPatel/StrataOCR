@@ -34,3 +34,35 @@ CTC needs no alignment, is easy to inspect, and handles variable-width lines. Pa
 - CTC cannot model dependencies between output tokens beyond the encoder context; long conjunct sequences and conditional spelling may need a decoder later.
 - Fixed height 48 may lose detail in dense scripts or small text.
 - Conditional-independence of CTC may make rare-character errors hard to correct without an LM.
+
+## Amendment (2026-12-01): script-consistent greedy decoding is the default
+**Problem.** On heavily degraded crops the unconstrained best path can mix letters of look-alike scripts inside one
+word: on validation, Marathi `मंजूर` was read as a mix of Bengali and Telugu letters. 58, 26 and 39 outputs on the three
+validation sets contained a mixed-script word. No ground-truth word did.
+
+**Decision.** `script_consistent_decode` (`strataocr/recognition/decode.py`):
+1. Greedy decode as before.
+2. For every space-separated segment whose output mixes scripts, re-decode that segment's time steps with the output
+   restricted to each script found there (plus Common/Inherited and blank).
+3. Keep the restriction with the highest best-path log-probability.
+
+Segments that are already single-script are untouched. Splitting at spaces keeps code-mixed lines one script per
+word. It is the default for `Recognizer.recognize` (pipeline, API, CLI, evaluation). Reports record
+`methodology.decoder = "greedy+script_consistent"`, so ADR-0023 comparisons flag a decoder mismatch. Beam search is
+unchanged. Training-time validation still uses plain greedy.
+
+**Evidence** (RC1 recognizer; decision on validation, one held-out confirmation):
+
+| set | split | CER greedy → script-consistent | changed outputs better / worse |
+|---|---|---|---|
+| crops-v2-r2 | validation | 0.0773 → 0.0756 | 22 / 3 |
+| crops-v1-r2 | validation | 0.0399 → 0.0387 | 14 / 1 |
+| lines-multiscript (code-mixed) | validation | 0.0449 → 0.0440 | 26 / 4 |
+| all validation | – | – | **62 / 8**, sign test p = 1.8e-11 |
+| crops-v2-r2 | test (60 pages) | 0.0466 → 0.0451, page-clustered CI95 of change [−0.0022, −0.0008] | 17 / 1 |
+| crops-v1-r2 | test (60 pages) | 0.0461 → 0.0448, CI95 [−0.0024, −0.0006] | 15 / 3 |
+
+Evidence: `benchmarks/reports/recognition/script-consistent-decoding-confirmation.json`.
+
+**Risk.** A genuine mixed-script token with no space inside it, such as a brand name mixing scripts, would be forced into
+one script. No such token occurs in the synthetic data. Real documents must be checked once they are available (T-016).

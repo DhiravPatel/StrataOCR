@@ -162,6 +162,33 @@ def _run_tests(repo: Path) -> Gate:
     )
 
 
+def container_evidence(repo: Path) -> tuple[str, str]:
+    """P6: the recorded build must come from the *current* Dockerfile and container lock, run non-root, and have
+    passed the smoke test (``scripts/docker_build.py``). Edited files make the evidence stale."""
+    import hashlib
+
+    ev_path = repo / "benchmarks/reports/docker-build.json"
+    if not ev_path.is_file():
+        return "fail", "no evidence: run `make docker-build` with a container runtime"
+    try:
+        ev = json.loads(ev_path.read_text(encoding="utf-8"))
+    except ValueError:
+        return "fail", "evidence is not valid JSON"
+    stale = []
+    for key, rel in (("dockerfile_sha256", "deployment/docker/Dockerfile"),
+                     ("lock_sha256", "deployment/docker/requirements-docker.lock")):
+        f = repo / rel
+        if not f.is_file() or ev.get(key) != hashlib.sha256(f.read_bytes()).hexdigest():
+            stale.append(rel)
+    if stale:
+        return "fail", f"stale evidence: {', '.join(stale)} changed since the last verified build; rebuild"
+    if ev.get("runtime_user") in (None, "", "root", "0"):
+        return "fail", "image runs as root"
+    if not (ev.get("smoke") or {}).get("passed"):
+        return "fail", "smoke test did not pass"
+    return "pass", f"image {str(ev.get('image_id', ''))[:19]} built {str(ev.get('created_at', ''))[:10]}"
+
+
 def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", run_tests: bool = False) -> dict:
     from strataocr.registry.registry import ModelRegistry
 
@@ -229,16 +256,8 @@ def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", r
             evidence=[str(b) for b in bench[-3:]],
         )
     )
-    docker = repo / "benchmarks/reports/docker-build.json"
-    gates.append(
-        Gate(
-            "P6",
-            "product",
-            "container image build verified",
-            "pass" if docker.is_file() else "fail",
-            detail="" if docker.is_file() else "no evidence; Docker daemon was unavailable",
-        )
-    )
+    status, detail = container_evidence(repo)
+    gates.append(Gate("P6", "product", "container image build verified", status, detail=detail))
     docs = subprocess.run(
         [sys.executable, "scripts/docs_check.py"],
         cwd=repo,

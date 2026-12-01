@@ -1,19 +1,30 @@
 # StrataOCR API image (CPU). Multi-stage, non-root, no build tools in the runtime image.
 # Build:  docker build -f deployment/docker/Dockerfile -t strataocr:local .
-FROM python:3.13-slim-bookworm AS build
+# Supply chain (T-057): the base image is pinned by digest (multi-arch index, python:3.13-slim-bookworm as of
+# 2026-12-01) and every Python package, including the build backend, is installed from the hash-pinned
+# deployment/docker/requirements-docker.lock (`make lock-docker`). pip refuses any file whose hash is not in the lock.
+ARG BASE_IMAGE=python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+FROM ${BASE_IMAGE} AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /src
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
-# CPU-only PyTorch wheels (no CUDA payload). Pin versions for reproducible builds.
-RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.*"
+# Dependencies first (cached layer): CPU-only torch from the PyTorch index, the rest from PyPI, all hash-checked.
+COPY deployment/docker/requirements-docker.lock /tmp/requirements-docker.lock
+RUN pip install --require-hashes --no-deps --only-binary=:all: \
+      --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cpu \
+      -r /tmp/requirements-docker.lock \
+    && pip check
 COPY pyproject.toml README.md LICENSE ./
 COPY strataocr ./strataocr
 COPY configs ./configs
 COPY scripts/fetch_fonts.py ./scripts/fetch_fonts.py
-RUN pip install . && python scripts/fetch_fonts.py
+# The project itself: no dependency resolution and no isolated build env (which would fetch an unpinned backend).
+# `wheel` is build-only and removed; `setuptools` stays because torch declares it as a runtime dependency.
+RUN pip install --no-deps --no-build-isolation . && pip uninstall -y wheel && pip check \
+    && python scripts/fetch_fonts.py
 
-FROM python:3.13-slim-bookworm AS runtime
+FROM ${BASE_IMAGE} AS runtime
 # libraqm0: complex text layout (Indic shaping) for the synthetic generator; libgl not needed (headless OpenCV).
 RUN apt-get update && apt-get install -y --no-install-recommends libraqm0 && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 strata && useradd --system --uid 10001 --gid strata --home /home/strata strata
