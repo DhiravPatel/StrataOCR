@@ -64,6 +64,12 @@ def test_committed_release_plans_reference_known_configs_datasets_and_tasks(plan
     }
     p = yaml.safe_load(plan.read_text(encoding="utf-8"))
     ids = {d["id"] for d in p["datasets"]}
+    # Datasets are gitignored, so a clean RC worktree or a fresh clone has none: a manifest the plan does not
+    # regenerate must be reproducible from a committed generator config (its output_dir), not merely present here.
+    generated = {
+        str(Path((yaml.safe_load(c.read_text(encoding="utf-8")) or {}).get("output_dir", "")).as_posix()).rstrip("/")
+        for c in Path("configs/synthetic").glob("*.yaml")
+    }
     for d in p["datasets"]:
         assert Path(d["base"]).is_file(), d
     for m in p["models"]:
@@ -84,7 +90,7 @@ def test_committed_release_plans_reference_known_configs_datasets_and_tasks(plan
                 sec, field = k.split(".", 1)
                 assert getattr(getattr(over, sec), field) == v, k
         for ev in m["evaluate"]:
-            assert ev.get("dataset") in ids or Path(ev["manifest"]).is_file(), ev
+            assert ev.get("dataset") in ids or Path(ev["manifest"]).parent.as_posix() in generated, ev
     for key in ("layout_dataset", "pages_dataset", "tables_dataset"):
         assert p["pipeline_evaluation"][key] in ids
 

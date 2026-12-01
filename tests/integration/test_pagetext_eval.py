@@ -1,0 +1,119 @@
+"""Page-level end-to-end evaluation on page-text datasets, and the gates that read it (ADR-0026)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+from PIL import Image
+
+from strataocr.core.errors import LicenseRejected
+from strataocr.data.wikisource import ImportReport, write_dataset
+
+
+def _rec(root, lang, cluster, rid, text):
+    seed = int(hashlib.sha256(rid.encode()).hexdigest()[:8], 16)
+    arr = np.full((300, 420), 245, np.uint8)
+    arr[100:130, 40:380] = (np.random.default_rng(seed).random((30, 340)) * 80).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, "PNG")
+    data = buf.getvalue()
+    rel = f"images/{lang}/{rid}.png"
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_bytes(data)
+    return {"id": rid, "image": rel, "sha256": hashlib.sha256(data).hexdigest(), "width": 420, "height": 300,
+            "language": lang, "lines": [text], "meta": {"cluster": cluster, "scan_license": "public domain"}}
+
+
+@pytest.fixture()
+def artifacts(tiny_models, tmp_path):
+    """A private copy: these tests write evaluations/e2e reports, which must not leak into the shared fixture."""
+    import shutil
+    import sqlite3
+
+    art = tmp_path / "artifacts"
+    shutil.copytree(tiny_models["artifacts"], art)
+    with sqlite3.connect(art / "registry.sqlite") as c:
+        c.execute("UPDATE model_versions SET artifact_dir = replace(artifact_dir, ?, ?)",
+                  (str(tiny_models["artifacts"].resolve()), str(art.resolve())))
+    return art
+
+
+@pytest.fixture()
+def pagetext(tmp_path):
+    root = tmp_path / "ds"
+    recs = {"validation": [_rec(root, "en", "en:v", "v1", "hello world")],
+            "test": [_rec(root, "en", f"en:b{i}", f"t{i}", "hello world again") for i in range(3)]}
+    return write_dataset(root, recs, [ImportReport("en")], "strata-real-unit", "0.1.0")
+
+
+def test_evaluate_pages_writes_reports_for_both_models(artifacts, pagetext, tmp_path):
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+    from strataocr.registry.registry import ModelRegistry
+
+    rep = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu",
+                         out_dir=tmp_path / "reports")
+    o = rep["metrics"]["overall"]
+    assert rep["task"] == "e2e_page" and rep["dataset"]["origin"] == "public" and rep["split"] == "test"
+    assert o["pages"] == 3 and o["clusters"] == 3 and o["cer"] is not None and 0 <= o["word_recall"] <= 1
+    en = rep["metrics"]["by_language"]["en"]
+    assert en["comparable"] is False and len(en["cer_ci95"]) == 2  # 3 books < 10
+    assert (tmp_path / "reports" / "strata-real-unit-0.1.0-test.json").is_file()
+    reg = ModelRegistry(artifacts)
+    for fam in ("strataocr-detection-seg", "strataocr-recognition-ctc"):
+        e2e = Path(reg.active(fam)["artifact_dir"]) / "evaluations/e2e/strata-real-unit-0.1.0-test.json"
+        assert json.loads(e2e.read_text())["models"]
+
+    # gates: M5 now sees real held-out evidence for these models; P8 still fails (3 books < 10)
+    from strataocr.release.gates import language_evidence
+
+    claimed, ok, thin = language_evidence(reg)
+    assert "en" in thin and "en" not in ok
+
+
+def test_unverified_license_is_refused(artifacts, pagetext, tmp_path):
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+
+    m = yaml.safe_load(pagetext.read_text())
+    m["license"]["spdx"] = "UNVERIFIED"
+    pagetext.write_text(yaml.safe_dump(m, allow_unicode=True))
+    with pytest.raises(LicenseRejected):
+        evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", write_report=False)
+
+
+def test_quality_gate_needs_owner_targets_and_judges_the_upper_bound(artifacts, pagetext, tmp_path, monkeypatch):
+    """P10: evidence (P8) is not quality; no declared targets -> fail; the CI upper bound must meet the target."""
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+    from strataocr.registry.registry import ModelRegistry
+    from strataocr.release import gates
+
+    rep = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=tmp_path / "reports")
+    upper = rep["metrics"]["by_language"]["en"]["cer_ci95"][1]
+    reg = ModelRegistry(artifacts)
+    repo = tmp_path / "repo"
+    status, detail = gates.quality_evidence(reg, repo)
+    assert status == "fail" and "no quality targets" in detail
+
+    target = repo / gates.QUALITY_TARGETS
+    target.parent.mkdir(parents=True)
+    target.write_text("max_page_cer: {default: 2.0}\n")
+    status, detail = gates.quality_evidence(reg, repo)
+    assert status == "fail" and "en: no real test evaluation" in detail  # 3 books < MIN_REAL_CLUSTERS
+
+    monkeypatch.setattr(gates, "MIN_REAL_CLUSTERS", 3)
+    claimed, _, _ = gates.language_evidence(reg)
+    target.write_text(f"max_page_cer: {{default: 2.0, en: {max(0.0, upper - 1e-3)!r}}}\n")
+    status, detail = gates.quality_evidence(reg, repo)
+    assert status == "fail" and "en: CER upper95" in detail
+    target.write_text("max_page_cer: {default: 2.0}\n")
+    status, detail = gates.quality_evidence(reg, repo)
+    # en meets its target; other languages the shared fixture may have been evaluated for (synthetic only) still
+    # lack real evidence and keep the gate failing
+    assert "en:" not in detail and (status == "pass") == (claimed == {"en"}), detail
+    target.write_text("max_page_cer: [1, 2]\n")
+    assert gates.quality_evidence(reg, repo)[0] == "fail"

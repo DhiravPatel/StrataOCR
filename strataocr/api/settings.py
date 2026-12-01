@@ -48,6 +48,9 @@ class Settings:
     page_cache_max_bytes: int = 2_000_000_000  # rendered-page cache cap; oldest files evicted first; 0 = no cache
     maintenance_interval_s: float = 3600.0  # periodic retention purge + cache cap enforcement
     datasets_root: Path | None = None
+    # ADR-0025: directory of trusted Ed25519 *.pub keys. When set, the server refuses to start unless ``artifacts`` is
+    # a model bundle whose signature verifies against one of them (and whose files and registry verify).
+    trusted_keys: Path | None = None
     shutdown_grace_s: float = 10.0
     # Browser sessions (T-025, ADR-0021). Secure cookies by default; set COOKIE_SECURE=0 only for plain-HTTP
     # development on a non-localhost name (browsers already accept Secure cookies on http://localhost).
@@ -78,6 +81,8 @@ class Settings:
         self.artifacts = Path(self.artifacts)
         if self.datasets_root is not None:
             self.datasets_root = Path(self.datasets_root)
+        if self.trusted_keys is not None:
+            self.trusted_keys = Path(self.trusted_keys)
         self.cors_origins = tuple(self.cors_origins)
         self.trusted_origins = tuple(self.trusted_origins)
         if self.max_queue < 1:
@@ -159,6 +164,7 @@ class Settings:
             page_cache_max_bytes=_env_int("PAGE_CACHE_MAX_BYTES", 2_000_000_000),
             maintenance_interval_s=_env_float("MAINTENANCE_INTERVAL_S", 3600.0),
             datasets_root=Path(ds) if ds else None,
+            trusted_keys=Path(tk) if (tk := _env("TRUSTED_KEYS")) else None,
             session_idle_minutes=_env_int("SESSION_IDLE_MINUTES", 30),
             session_max_hours=_env_int("SESSION_MAX_HOURS", 12),
             cookie_secure=(_env("COOKIE_SECURE", "1") or "1").strip().lower() not in ("0", "false", "no", "off"),

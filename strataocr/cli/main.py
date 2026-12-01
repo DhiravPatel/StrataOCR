@@ -413,24 +413,95 @@ def cmd_models_deactivate(args) -> int:
     return 0
 
 
+def cmd_dataset_import_wikisource(args) -> int:
+    from strataocr.data.validate import validate_dataset
+    from strataocr.data.wikisource import import_language, load_review, write_dataset
+
+    out = Path(args.out)
+    if out.exists() and any(p for p in out.iterdir() if p.name != "_cache"):
+        raise StrataError(f"{out} is not empty; choose a new directory or version")
+    out.mkdir(parents=True, exist_ok=True)
+    records: dict[str, list[dict]] = {"validation": [], "test": []}
+    reports = []
+    review, review_sha = load_review(Path(args.review) if args.review else None)
+    for lang in [x.strip() for x in args.languages.split(",") if x.strip()]:
+        splits, rep = import_language(lang, out, Path(args.cache), args.books_per_split, args.pages_per_book,
+                                      offline=args.offline, exclude=review.get(lang))
+        for k, v in splits.items():
+            records[k].extend(v)
+        reports.append(rep)
+        print(json.dumps(rep.to_dict(), ensure_ascii=False), flush=True)
+    manifest = write_dataset(out, records, reports, args.id, args.version, review_sha)
+    vr = validate_dataset(manifest, purpose="evaluation")
+    print(f"manifest: {manifest}  validation (evaluation purpose): {'PASS' if vr.passed else 'FAIL'}")
+    for issue in vr.issues[:20]:
+        print(f"  {issue}")
+    return 0 if vr.passed else 4
+
+
+def cmd_evaluate_pages(args) -> int:
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+
+    r = evaluate_pages(args.manifest, args.split, artifacts=args.artifacts, device=args.device,
+                       max_pages=args.max_pages, write_report=not args.no_report)
+    if args.json:
+        _print({k: v for k, v in r.items() if k != "per_page"}, True)
+        return 0
+    o = r["metrics"]["overall"]
+    print(f"{r['dataset']['id']}:{r['split']}  pages={o['pages']} books={o['clusters']}  CER={o['cer']}  "
+          f"WER={o['wer']}  word recall={o['word_recall']} precision={o['word_precision']}")
+    for lang, m in r["metrics"]["by_language"].items():
+        flag = "" if m["comparable"] else "  (too few books to compare)"
+        print(f"  {lang}: CER {m['cer']} CI95 {m['cer_ci95']}  word recall {m['word_recall']}  "
+              f"pages {m['pages']} books {m['clusters']}{flag}")
+    return 0
+
+
 def cmd_models_bundle(args) -> int:
     from strataocr.registry.bundle import create_bundle
 
     m = create_bundle(args.artifacts, args.out, args.family or None)
+    if args.sign_key:
+        from strataocr.registry.signing import sign_bundle
+
+        m["signed_by"] = sign_bundle(args.out, args.sign_key)["key_id"]
     if args.json:
-        _print({k: m[k] for k in ("created_at", "source_commit", "models")} | {"files": len(m["files"])}, True)
+        _print({k: m[k] for k in ("created_at", "source_commit", "models")}
+               | {"files": len(m["files"]), "signed_by": m.get("signed_by")}, True)
     else:
         for x in m["models"]:
             print(f"{x['family']}@{x['version']}  [{x['status']}]  sha256:{x['checkpoint_sha256'][:12]}")
-        print(f"bundle written to {args.out} ({len(m['files'])} files, manifest BUNDLE_MANIFEST.json)")
+        print(f"bundle written to {args.out} ({len(m['files'])} files, manifest BUNDLE_MANIFEST.json)"
+              + (f", signed by {m['signed_by']}" if m.get("signed_by") else ", UNSIGNED"))
     return 0
 
 
 def cmd_models_verify_bundle(args) -> int:
     from strataocr.registry.bundle import verify_bundle
 
-    r = verify_bundle(args.path)
-    _print(r if args.json else f"bundle OK: {len(r['models'])} models, {r['files']} files verified", args.json)
+    r = verify_bundle(args.path, args.trusted_keys)
+    sig = f", signature by trusted key {r['signed_by']}" if r["signed_by"] else ", signature NOT checked"
+    _print(r if args.json else f"bundle OK: {len(r['models'])} models, {r['files']} files verified{sig}", args.json)
+    return 0
+
+
+def cmd_models_keygen(args) -> int:
+    from strataocr.registry.signing import generate_keypair
+
+    r = generate_keypair(args.out)
+    _print(r if args.json else f"key {r['key_id']}: private {r['private_key']} (0600, "
+           f"{'encrypted' if r['encrypted'] else 'NOT encrypted: set STRATAOCR_SIGNING_PASSPHRASE'}), "
+           f"public {r['public_key']} (copy to servers' STRATAOCR_TRUSTED_KEYS dir)", args.json)
+    return 0
+
+
+def cmd_models_sign_bundle(args) -> int:
+    from strataocr.registry.bundle import verify_bundle
+    from strataocr.registry.signing import sign_bundle
+
+    verify_bundle(args.path)  # never sign a bundle that does not verify
+    d = sign_bundle(args.path, args.key)
+    _print(d if args.json else f"signed {args.path} with key {d['key_id']}", args.json)
     return 0
 
 
@@ -939,6 +1010,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     v.add_argument("--skip-images", action="store_true", help="skip per-image checksum/decoding (faster)")
     v.set_defaults(fn=cmd_dataset_validate)
+    ep = sub.add_parser("evaluate-pages", help="page-level end-to-end evaluation on real page-text data (ADR-0026)")
+    ep.add_argument("--manifest", required=True)
+    ep.add_argument("--split", default="test")
+    ep.add_argument("--device", default="auto")
+    ep.add_argument("--max-pages", type=int)
+    ep.add_argument("--no-report", action="store_true", help="do not write reports (exploration)")
+    ep.set_defaults(fn=cmd_evaluate_pages)
+    iw = ds.add_parser("import-wikisource",
+                       help="import validated Wikisource pages as a REAL evaluation-only dataset (network; ADR-0026)")
+    iw.add_argument("--languages", default="hi,mr,bn,ta,te,kn,ml,gu,pa,en")
+    iw.add_argument("--out", required=True)
+    iw.add_argument("--cache", default="datasets/real/_cache/wikisource", help="raw response cache (reruns offline)")
+    iw.add_argument("--books-per-split", type=int, default=12)
+    iw.add_argument("--pages-per-book", type=int, default=2)
+    iw.add_argument("--id", default="strata-real-wikisource")
+    iw.add_argument("--version", default="0.1.0")
+    iw.add_argument("--offline", action="store_true", help="use only cached responses (reproduce an import)")
+    iw.add_argument("--review", default="configs/datasets/wikisource-review.yaml",
+                    help="human-review exclusions {lang: {scan file: reason}} (empty string: none)")
+    iw.set_defaults(fn=cmd_dataset_import_wikisource)
     c = ds.add_parser("card")
     c.add_argument("manifest")
     c.set_defaults(fn=cmd_dataset_card)
@@ -1009,9 +1100,18 @@ def build_parser() -> argparse.ArgumentParser:
     mb = m.add_parser("bundle", help="export the active models + a relocatable read-only registry for deployment")
     mb.add_argument("--out", required=True, help="empty target directory (becomes the server's artifacts root)")
     mb.add_argument("--family", action="append", help="limit to these families (default: every active one)")
+    mb.add_argument("--sign-key", help="Ed25519 private key (PEM) to sign the bundle manifest (ADR-0025)")
     mb.set_defaults(fn=cmd_models_bundle)
     mvb = m.add_parser("verify-bundle", help="verify a model bundle's checksums and artifacts (read-only)")
     mvb.add_argument("path")
+    mvb.add_argument("--trusted-keys", help="directory of trusted *.pub keys: require a valid signature")
+    mkg = m.add_parser("keygen", help="create an Ed25519 bundle-signing key pair (private key 0600, never overwritten)")
+    mkg.add_argument("--out", required=True, help="directory OUTSIDE the repository, e.g. ~/.config/strataocr/keys")
+    mkg.set_defaults(fn=cmd_models_keygen)
+    msb = m.add_parser("sign-bundle", help="sign an existing, verified model bundle")
+    msb.add_argument("path")
+    msb.add_argument("--key", required=True)
+    msb.set_defaults(fn=cmd_models_sign_bundle)
     mvb.set_defaults(fn=cmd_models_verify_bundle)
     mo = m.add_parser("export-onnx", help="export to ONNX and verify parity against PyTorch")
     mo.add_argument("version")

@@ -6,7 +6,7 @@ import io
 from dataclasses import dataclass
 
 import numpy as np
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 from strataocr.core.errors import InputRejected, LimitExceeded
 
@@ -72,7 +72,12 @@ def decode_image(data: bytes, limits: InputLimits) -> np.ndarray:
         raise
     except Image.DecompressionBombError:
         raise LimitExceeded("image exceeds decompression limits") from None
-    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+    except MemoryError:
+        raise LimitExceeded("image needs more memory than allowed to decode") from None
+    except Exception as exc:  # noqa: BLE001 - untrusted bytes: ANY parser failure is malformed input, never a 500
+        # Pillow raises many types on corrupt files (UnidentifiedImageError, OSError, SyntaxError, ValueError, and
+        # also TypeError/KeyError/IndexError/struct.error/EOFError from plugin internals; fuzzing found TypeError
+        # "Missing dimensions" from a corrupt multi-frame TIFF).
         raise InputRejected(f"malformed image: {type(exc).__name__}") from None
 
 

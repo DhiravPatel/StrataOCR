@@ -1,0 +1,22 @@
+# Human review of the Wikisource evaluation import (ADR-0026). The importer skips these scan files (whole books).
+#
+# Method (2026-12-01): every imported page of both splits and all ten languages (433 pages) was looked at on
+# numbered contact sheets, against fixed criteria, without model scores. The review was prompted by English
+# validation pages that failed (posters, a letter), so it was then applied to every page so as not to select on
+# model error.
+# Criteria:
+#   handwriting     - handwritten pages belong to the separate handwriting track (T-019), not printed-text evaluation
+#   not_transcription - the "transcription" is not the text printed in the image (e.g. an English translation)
+# Not excluded: posters, typewritten pages, title pages, tables, pages with illustrations. They are real printed
+# text and stay as hard cases.
+# Replacement books drawn in because of these exclusions must be reviewed the same way before the import is used.
+# v0.2.0 (2026-12-01): the 8 replacement pages (en: 2 NARA posters, "A modern Hercules", "Homo Sum"; bn: a
+# children's book) were reviewed: all printed, none excluded. Reviewed total: 441 pages; 4 scan files excluded.
+reviewed: "2026-12-01"
+exclude:
+  en:
+    "1895-02-28 Letter to HA Hall, p2.png": handwriting
+    "15 a - San Francisco Chronicle Exorcist letter January 29 1974.jpg": handwriting
+    "! Explosive objects in War in Ukraine, 2022 (01).jpg": not_transcription
+  bn:
+    "Original manuscript of Gitanjali - Rabindranath Tagore - Rothenstein collection.pdf": handwriting

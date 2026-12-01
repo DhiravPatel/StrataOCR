@@ -80,3 +80,14 @@ def test_registry_content_changes_are_detected(tiny_models, tmp_path):
         c.execute("UPDATE model_versions SET status='stable'")  # an unaudited promotion inside the bundle
     with pytest.raises(IntegrityError, match="registry content"):
         verify_bundle(tmp_path / "b")
+
+
+def test_corrupt_registry_or_manifest_is_an_integrity_error(tiny_models, tmp_path):
+    create_bundle(tiny_models["artifacts"], tmp_path / "b")
+    (tmp_path / "b" / "registry.sqlite").write_bytes(b"not a database" * 100)
+    with pytest.raises(IntegrityError, match="unreadable"):
+        verify_bundle(tmp_path / "b")
+    for bad in ("null", "[]", "{", '{"format": 1, "files": [], "models": {}, "registry": 3}'):
+        (tmp_path / "b" / MANIFEST).write_text(bad)
+        with pytest.raises(IntegrityError):
+            verify_bundle(tmp_path / "b")

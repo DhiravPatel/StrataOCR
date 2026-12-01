@@ -37,9 +37,13 @@ FORMAT = 1
 REGISTRY_FILES = ("registry.sqlite", "registry.sqlite-wal", "registry.sqlite-shm", "registry.sqlite-journal")
 
 
+SIGNATURE_FILE = "BUNDLE_SIGNATURE.json"  # written after the manifest it signs (see signing.py)
+
+
 def _files(root: Path) -> dict[str, str]:
+    skip = {MANIFEST, SIGNATURE_FILE, *REGISTRY_FILES}
     return {p.relative_to(root).as_posix(): sha256_file(p) for p in sorted(root.rglob("*"))
-            if p.is_file() and p.name != MANIFEST and p.relative_to(root).as_posix() not in REGISTRY_FILES}
+            if p.is_file() and p.relative_to(root).as_posix() not in skip}
 
 
 def _registry_rows(root: Path) -> list[dict]:
@@ -92,19 +96,35 @@ def create_bundle(artifacts: str | Path, out: str | Path, families: list[str] | 
     return manifest
 
 
-def verify_bundle(root: str | Path) -> dict:
+def verify_bundle(root: str | Path, trusted_keys: str | Path | None = None) -> dict:
+    """Verify files and registry content; with ``trusted_keys`` also require a valid signature by one of them."""
     root = Path(root)
     mpath = root / MANIFEST
     if not mpath.is_file():
         raise IntegrityError(f"{MANIFEST} not found in {root}")
-    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:  # the manifest is untrusted input: never a 500 / traceback
+        raise IntegrityError(f"{MANIFEST} is not valid JSON") from exc
+    if not isinstance(manifest, dict):
+        raise IntegrityError(f"{MANIFEST} must be a JSON object")
     if manifest.get("format") != FORMAT:
         raise IntegrityError(f"unsupported bundle format {manifest.get('format')!r}")
+    files, models, registry = manifest.get("files"), manifest.get("models"), manifest.get("registry")
+    if not (isinstance(files, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items())
+            and isinstance(models, list) and isinstance(registry, list)
+            and all(isinstance(m, dict) and isinstance(m.get("family"), str) and isinstance(m.get("version"), str)
+                    for m in models)):
+        raise IntegrityError(f"{MANIFEST} is malformed (files/models/registry)")
     want, have = manifest["files"], _files(root)
     problems = [f"missing: {k}" for k in sorted(set(want) - set(have))]
     problems += [f"unexpected: {k}" for k in sorted(set(have) - set(want))]
     problems += [f"changed: {k}" for k in sorted(set(want) & set(have)) if want[k] != have[k]]
-    if _registry_rows(root) != manifest.get("registry"):
+    try:
+        rows = _registry_rows(root)
+    except sqlite3.Error as exc:
+        raise IntegrityError(f"registry.sqlite is unreadable: {type(exc).__name__}") from exc
+    if rows != registry:
         problems.append("changed: registry content (model versions, status or active flags)")
     if problems:
         raise IntegrityError("bundle verification failed: " + "; ".join(problems[:10]))
@@ -114,4 +134,9 @@ def verify_bundle(root: str | Path) -> dict:
         load_artifact(entry["artifact_dir"])
         if (reg.active(m["family"]) or {}).get("version") != m["version"]:
             raise IntegrityError(f"{m['family']}: active version does not match the manifest")
-    return {"ok": True, "models": manifest["models"], "files": len(want)}
+    signed_by = None
+    if trusted_keys is not None:
+        from strataocr.registry.signing import verify_signature
+
+        signed_by = verify_signature(root, trusted_keys)
+    return {"ok": True, "models": manifest["models"], "files": len(want), "signed_by": signed_by}

@@ -80,7 +80,9 @@ def _model_gates(entry: dict) -> list[Gate]:
         else []
     )
     held = [e for e in evals if e.get("split") == "test"]
-    real = [e for e in held if e.get("dataset", {}).get("origin") != "synthetic"]
+    # page-level end-to-end reports on real documents (ADR-0026) count for the detector and recognizer they used
+    real = [e for e in [*held, *_e2e_reports(art)]
+            if e.get("split") == "test" and e.get("dataset", {}).get("origin") != "synthetic"]
     gates.append(
         Gate(
             "M4",
@@ -189,6 +191,102 @@ def container_evidence(repo: Path) -> tuple[str, str]:
     return "pass", f"image {str(ev.get('image_id', ''))[:19]} built {str(ev.get('created_at', ''))[:10]}"
 
 
+MIN_REAL_CLUSTERS = 10  # books (independent documents) per language for a real held-out claim
+
+
+def _e2e_reports(art: Path) -> list[dict]:
+    d = art / "evaluations" / "e2e"
+    out = []
+    for p in sorted(d.glob("*.json")) if d.is_dir() else []:
+        try:
+            out.append(json.loads(p.read_text(encoding="utf-8")))
+        except ValueError:
+            continue
+    return out
+
+
+def language_evidence(reg) -> tuple[set[str], set[str], set[str]]:
+    """(languages the active recognizer is evaluated for, languages with comparable real test evidence, languages
+    with real evidence on too few books). A language is claimed when any of the recognizer's test reports breaks
+    results down by it; real evidence must come from a real (non-synthetic) test split with >= MIN_REAL_CLUSTERS
+    independent documents."""
+    claimed: set[str] = set()
+    ok: set[str] = set()
+    thin: set[str] = set()
+    rec = reg.active("strataocr-recognition-ctc")
+    if not rec:
+        return claimed, ok, thin
+    art = Path(rec["artifact_dir"])
+    ev = art / "evaluations"
+    for p in sorted(ev.glob("*.json")) if ev.is_dir() else []:
+        r = json.loads(p.read_text(encoding="utf-8"))
+        if r.get("split") != "test":
+            continue
+        by_lang = r.get("metrics", {}).get("strict", {}).get("by_language", {})
+        claimed |= set(by_lang)
+        if r.get("dataset", {}).get("origin") != "synthetic":
+            unc = r.get("metrics", {}).get("uncertainty", {}).get("by_language", {})
+            for lang in by_lang:
+                (ok if unc.get(lang, {}).get("clusters", 0) >= MIN_REAL_CLUSTERS else thin).add(lang)
+    for r in _e2e_reports(art):
+        if r.get("split") == "test" and r.get("dataset", {}).get("origin") != "synthetic":
+            for lang, m in r.get("metrics", {}).get("by_language", {}).items():
+                claimed.add(lang)  # reporting real results for a language counts as evaluating it
+                (ok if m.get("clusters", 0) >= MIN_REAL_CLUSTERS else thin).add(lang)
+    return claimed, ok, thin - ok
+
+
+QUALITY_TARGETS = "configs/release/quality-targets.yaml"
+
+
+def quality_evidence(reg, repo: Path) -> tuple[str, str]:
+    """P10: real-data quality meets the owner's declared per-language targets (ADR-0026).
+
+    Evidence existing (P8) is not quality. The served pipeline's page CER on a real, book-clustered test split must
+    be at most the declared ``max_page_cer`` for every claimed language, judged on the **upper** 95% bound, and
+    measured with the currently active detector and recognizer together. Targets are a product decision: with no
+    targets file this gate fails, so readiness can never follow from evidence alone."""
+    import yaml
+
+    claimed, _, _ = language_evidence(reg)
+    if not claimed:
+        return "fail", "no evaluated languages"
+    path = repo / QUALITY_TARGETS
+    if not path.is_file():
+        return "fail", f"no quality targets declared ({QUALITY_TARGETS}; an owner decision)"
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        targets = {str(k): float(v) for k, v in (doc.get("max_page_cer") or {}).items()}
+    except (ValueError, TypeError, AttributeError, yaml.YAMLError) as exc:
+        return "fail", f"{QUALITY_TARGETS} is malformed: {exc}"
+    rec, det = reg.active("strataocr-recognition-ctc"), reg.active("strataocr-detection-seg")
+    if not rec or not det:
+        return "fail", "no active detector/recognizer"
+    best: dict[str, float] = {}
+    for r in _e2e_reports(Path(rec["artifact_dir"])):
+        models = r.get("models", {})
+        if (r.get("split") != "test" or r.get("dataset", {}).get("origin") == "synthetic"
+                or models.get("detector", {}).get("version") != det["version"]
+                or models.get("recognizer", {}).get("version") != rec["version"]):
+            continue
+        for lang, m in r.get("metrics", {}).get("by_language", {}).items():
+            ci = m.get("cer_ci95") or []
+            if m.get("clusters", 0) >= MIN_REAL_CLUSTERS and len(ci) == 2:
+                best[lang] = min(best.get(lang, 1e9), float(ci[1]))
+    problems = []
+    for lang in sorted(claimed):
+        target = targets.get(lang, targets.get("default"))
+        if target is None:
+            problems.append(f"{lang}: no target")
+        elif lang not in best:
+            problems.append(f"{lang}: no real test evaluation of the active detector+recognizer")
+        elif best[lang] > target:
+            problems.append(f"{lang}: CER upper95 {best[lang]:.3f} > {target}")
+    if problems:
+        return "fail", "; ".join(problems)
+    return "pass", ", ".join(f"{k} {best[k]:.3f}<={targets.get(k, targets.get('default'))}" for k in sorted(claimed))
+
+
 DEPLOY_INPUTS = ("deployment/compose/docker-compose.yml", "deployment/docker/Dockerfile",
                  "deployment/docker/requirements-docker.lock", "scripts/offline_bundle.py")
 
@@ -214,6 +312,8 @@ def deployment_evidence(repo: Path) -> tuple[str, str]:
         return "fail", "deployment smoke test did not pass"
     dirty = ((ev.get("offline_install") or {}).get("bundle") or {}).get("source_dirty")
     note = "; offline bundle built from an uncommitted tree (rebuild from a commit for release)" if dirty else ""
+    signed = ((ev.get("compose") or {}).get("ready") or {}).get("bundle_signed_by")
+    note += f"; signed bundles enforced (key {signed})" if signed else "; bundle signatures NOT enforced in the run"
     return "pass", f"offline install (network none) + compose OCR job, {str(ev.get('created_at', ''))[:10]}{note}"
 
 
@@ -302,26 +402,25 @@ def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", r
             detail=docs.stdout.strip()[-200:],
         )
     )
-    langs_with_real_eval: set[str] = set()
-    rec = reg.active("strataocr-recognition-ctc")
-    if rec:
-        ev = Path(rec["artifact_dir"]) / "evaluations"
-        for p in ev.glob("*.json") if ev.is_dir() else []:
-            r = json.loads(p.read_text(encoding="utf-8"))
-            if r.get("split") == "test" and r.get("dataset", {}).get("origin") != "synthetic":
-                langs_with_real_eval |= set(r.get("metrics", {}).get("strict", {}).get("by_language", {}))
+    claimed, real_ok, real_thin = language_evidence(reg)
+    missing = sorted(claimed - real_ok)
     gates.append(
         Gate(
             "P8",
             "product",
             "every supported language has real held-out evaluation evidence",
-            "pass" if langs_with_real_eval else "fail",
-            detail=f"languages with real evidence: {sorted(langs_with_real_eval) or 'none'}",
+            "pass" if claimed and not missing else "fail",
+            detail=(f"evaluated languages {sorted(claimed)}; real evidence (>= {MIN_REAL_CLUSTERS} books): "
+                    f"{sorted(real_ok) or 'none'}" + (f"; too few books: {sorted(real_thin)}" if real_thin else "")
+                    + (f"; missing: {missing}" if missing else "")),
         )
     )
     status, detail = deployment_evidence(repo)
     gates.append(Gate("P9", "product", "offline install and compose deployment verified end to end", status,
                       detail=detail))
+    status, detail = quality_evidence(reg, repo)
+    gates.append(Gate("P10", "product", "real-data quality meets the owner's declared per-language targets",
+                      status, detail=detail))
     required = [g for g in gates if g.required]
     ready = all(g.status == "pass" for g in required)
     return {

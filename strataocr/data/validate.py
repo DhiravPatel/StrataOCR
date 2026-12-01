@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 from pydantic import ValidationError
 
 from strataocr.core.errors import InputRejected, ValidationFailed
@@ -30,6 +30,7 @@ from strataocr.data.manifest import (
     DatasetManifest,
     LineRecord,
     PageRecord,
+    PageTextRecord,
     load_manifest,
     manifest_data_root,
 )
@@ -109,7 +110,9 @@ def _check_image(path: Path) -> tuple[int, int] | str:
             im.verify()
         with Image.open(path) as im:
             im.load()
-    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+    except MemoryError:
+        return "image needs more memory than allowed to decode"
+    except Exception as exc:  # noqa: BLE001 - dataset images are untrusted: any decoder failure fails closed as an issue
         return f"corrupt or unreadable image: {type(exc).__name__}"
     if min(w, h) < MIN_SIDE:
         return f"image too small ({w}x{h})"
@@ -157,6 +160,7 @@ def validate_dataset(
 
 def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationReport, verify_images: bool):
     is_lines = manifest.annotation.format == "strata-lines-jsonl"
+    is_pagetext = manifest.annotation.format == "strata-pagetext-jsonl"
     allowed_scripts = set(manifest.scripts)
     image_hash_split: dict[str, set[str]] = defaultdict(set)
     text_split: dict[str, set[str]] = defaultdict(set)
@@ -189,8 +193,10 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
                 n += 1
                 try:
                     raw = json.loads(line)
-                    rec: LineRecord | PageRecord = (
-                        LineRecord.model_validate(raw) if is_lines else PageRecord.model_validate(raw)
+                    rec: LineRecord | PageRecord | PageTextRecord = (
+                        LineRecord.model_validate(raw) if is_lines
+                        else PageTextRecord.model_validate(raw) if is_pagetext
+                        else PageRecord.model_validate(raw)
                     )
                 except (json.JSONDecodeError, ValidationError) as exc:
                     report.add("error", "record_invalid", f"line {lineno}: {str(exc)[:300]}", split)
@@ -232,6 +238,22 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
                 texts: list[tuple[str, str | None]] = []
                 if isinstance(rec, LineRecord):
                     texts.append((rec.text, rec.language))
+                    if rec.language not in manifest.languages:
+                        report.add(
+                            "error", "language_undeclared", f"language {rec.language} not in manifest", split, rid
+                        )
+                elif isinstance(rec, PageTextRecord):
+                    # Label hygiene per line, but language is a property of the *page*: real pages legitimately
+                    # carry Latin-only lines (roman page numbers, publisher lines, English titles). The page's own
+                    # script must dominate its letters (the importer's rule, ADR-0026).
+                    texts.extend((line, None) for line in rec.lines)
+                    lang_counts[split][rec.language] += 1
+                    expected = LANGUAGE_SCRIPTS.get(rec.language)
+                    page_hist = script_histogram(" ".join(rec.lines))
+                    if expected and page_hist and max(page_hist, key=lambda k: page_hist[k]) != expected:
+                        report.add("error", "script_language_mismatch",
+                                   f"language {rec.language} but the page's dominant script is "
+                                   f"{max(page_hist, key=lambda k: page_hist[k])} ({sorted(page_hist)})", split, rid)
                     if rec.language not in manifest.languages:
                         report.add(
                             "error", "language_undeclared", f"language {rec.language} not in manifest", split, rid

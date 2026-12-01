@@ -63,7 +63,12 @@ rm -rf "$PREFIX/assets/fonts" "$PREFIX/artifacts"
 cp -R "$HERE/assets/fonts" "$PREFIX/assets/fonts"
 cp -R "$HERE/artifacts" "$PREFIX/artifacts"
 echo "[6/6] verifying the model bundle"
-"$PREFIX/venv/bin/strataocr" models verify-bundle "$PREFIX/artifacts"
+if [ -n "${STRATAOCR_TRUSTED_KEYS:-}" ]; then
+  "$PREFIX/venv/bin/strataocr" models verify-bundle "$PREFIX/artifacts" --trusted-keys "$STRATAOCR_TRUSTED_KEYS"
+else
+  echo "WARNING: STRATAOCR_TRUSTED_KEYS not set: the bundle signature is not checked"
+  "$PREFIX/venv/bin/strataocr" models verify-bundle "$PREFIX/artifacts"
+fi
 echo "installed. Serve with: $PREFIX/venv/bin/strataocr --artifacts $PREFIX/artifacts serve --data-dir $PREFIX/data"
 """
 
@@ -86,6 +91,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--artifacts", default="artifacts")
     ap.add_argument("--allow-dirty", action="store_true", help="package uncommitted changes (recorded in the manifest)")
+    ap.add_argument("--sign-key", help="Ed25519 private key (PEM) to sign the model bundle (ADR-0025)")
     args = ap.parse_args()
     out = Path(args.out).resolve()
     if out.exists() and any(out.iterdir()):
@@ -118,6 +124,11 @@ def main() -> int:
     from strataocr.registry.bundle import create_bundle
 
     models = create_bundle(ROOT / args.artifacts, out / "artifacts")["models"]
+    signed_by = None
+    if args.sign_key:
+        from strataocr.registry.signing import sign_bundle
+
+        signed_by = sign_bundle(out / "artifacts", args.sign_key)["key_id"]
     (out / "smoke").mkdir()
     shutil.copy2(SAMPLE, out / "smoke/sample.png")
     (out / "install.sh").write_text(INSTALL_SH, encoding="utf-8")
@@ -128,7 +139,7 @@ def main() -> int:
     manifest = {"created_at": datetime.now(UTC).isoformat(timespec="seconds"), "platform": args.platform,
                 "python": "3.13", "source_commit": commit, "source_dirty": dirty,
                 "lock_sha256": sha256(LOCK), "wheels": len(list((out / "wheelhouse").glob("*.whl"))),
-                "models": models, "files": len(sums),
+                "models": models, "models_signed_by": signed_by, "files": len(sums),
                 "bytes": sum(p.stat().st_size for p in out.rglob("*") if p.is_file())}
     (out / "OFFLINE_MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(manifest, indent=2))

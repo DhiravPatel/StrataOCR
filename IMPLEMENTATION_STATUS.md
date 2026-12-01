@@ -1,15 +1,18 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-01 (session 18). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-01 (session 20). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
-**Overall:** research build with a complete, tested product around scratch-trained models. All models are trained and
-evaluated **only on synthetic data**, so **no language is "supported"** and **nothing is production-ready**:
-`strataocr release check` reports **28/36** required gates. The remaining blockers:
-- **Real-document evaluation** (M5, P8): needs licensed data from the owner.
-- **Stable promotion** (M7): an owner decision.
-- **The active detector** (M6, M8): a pre-commit smoke model; replacing it awaits the owner (T-054).
+**Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
+only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
+languages, 120 books per split). Real-page quality is poor: test page CER is 0.54, from Marathi 0.35 to Malayalam
+0.81. So **no language is "supported"** and **nothing is production-ready**.
 
-The repository has commits (`72bbf2b`…`9dd6b0b`), and RC builds record clean commits.
+`strataocr release check --run-tests` reports **34/37** required gates. The remaining blockers are owner decisions:
+- **Stable promotion** (M7, detector and recognizer).
+- **Per-language quality targets** (new gate P10, `configs/release/quality-targets.yaml`). Today's models would not
+  meet any sensible target.
+
+The repository has commits (`72bbf2b`…`eb7e7bb`), and RC builds record clean commits.
 
 ## Measured evidence (all on synthetic, seed-pinned data)
 
@@ -56,6 +59,42 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 20 (2026-12-01): real held-out evaluation (Wikisource, T-016/T-061), RC3, quality gate P10
+
+| Item | Result | Evidence |
+|---|---|---|
+| **RC3 finished** (clean commit `f0eb82b`) | Activated: detector (non-inferior, replaces the untraceable smoke model, so M6/M8 now pass), classifier (equal), **table** (cell-structure F1 **0.982 vs 0.706**, paired CI95 [+0.23, +0.32], p = 0.0005). Kept: recognizer (within noise but worse on the aggregate) and layout (worst case −0.0215 exceeds the 0.02 margin) | `artifacts/rc/rc3-f0eb82ba/report.md` |
+| RC3 P1 failures | 3 failures, all `test_committed_release_plans…`: the test required gitignored datasets to exist, so it fails in a clean worktree or fresh clone. It now checks that a manifest the plan does not regenerate is reproducible from a committed generator config | `tests/unit/test_release_candidate.py` |
+| **Wikisource import** (owner-approved, ADR-0026) | `strata-real-wikisource` v0.2.0: **220 validation / 215 test pages, 12 books per split per language**, book-disjoint. Evaluation-only: the licence policy refuses training. Fully reproducible from the cache (`--offline` rebuild checked) | `datasets/real/strata-real-wikisource/manifest.yaml` (gitignored) |
+| Licence fail-closed in practice | Rejected scans: CC BY-SA 3.0 / 2.5 / CC BY 3.0 (not on the accepted list), 48 with missing licence metadata (42 of them ml) | import report in the manifest notes |
+| Importer robustness | Retries on connection resets (the first run died on one), atomic cache writes | `strataocr/data/wikisource.py` |
+| **Ground-truth defects found and fixed** | (1) Malayalam 2014 contest banners inside the page text (typist username + score table, 13 pages): tables linking to User/Project pages are dropped; an audit of all cached pages shows no other change. (2) Validator judged language per line, so Latin page numbers like `vii` failed: now per page, matching the importer. (3) A blind visual review of all 441 pages found 3 handwritten books and 1 translation; they are excluded via the committed `configs/datasets/wikisource-review.yaml`. (4) An illegible 391 px scan fell under the new floor of 200 px per character. v0.1.0 was withdrawn and its reports deleted | ADR-0026 amendments; 4 new unit tests |
+| **Real results, test split** (detector rc3 + recognizer rc1, served pipeline, script-consistent decoding) | Page **CER 0.544**, GER 0.614, WER 1.08, word recall **0.164**, precision 0.149, 0 failed pages, 0.82 s/page. Per language (CER, book-clustered 95% CI): mr 0.347 [0.28, 0.42], gu 0.394 [0.33, 0.47], hi 0.417 [0.35, 0.51], bn 0.455 [0.40, 0.54], pa 0.477 [0.32, 0.62], en 0.601 [0.37, 0.71], te 0.640 [0.54, 0.78], kn 0.645 [0.56, 0.74], ta 0.671 [0.45, 0.80], ml 0.805 [0.72, 0.89] | `benchmarks/reports/real/strata-real-wikisource-0.2.0-test.json` |
+| Validation split | Page CER 0.498, word recall 0.196. English clean book pages reach CER 0.08–0.18; posters fail | `…-0.2.0-validation.json` |
+| Interpretation | Synthetic test CER is about 0.05; on real pages it is about 0.5. The gap comes from old typefaces and orthography, degraded scans and unseen layouts. This is the first honest measure of the product on real documents, and the main work ahead is real-data robustness, not more synthetic tuning | ADR-0026 "First results" |
+| Gates | M5 (real held-out evaluation) now passes for detector and recognizer. P8 passes (10/10 languages, 12 books each). **New required P10**: per-language real CER (upper 95% bound, active detector + recognizer) at or below the owner's declared target; it fails without targets, so readiness can't follow from evidence alone. Languages with real results count as evaluated. 34/37 | `strataocr/release/gates.py`, `tests/integration/test_pagetext_eval.py` (3) |
+
+Tests: `.venv/bin/python -m pytest -q tests/unit tests/property tests/security tests/integration` → **404 passed**
+(64.7 s). `tests/model` → **20 passed**. `ruff check strataocr tests scripts` clean; `mypy strataocr` clean (108 files).
+`strataocr release check --run-tests` → **34/37** (P1 pass; failing: M7 ×2, P10).
+
+## Session 19 (2026-12-01): fuzzing (T-059) and signed model bundles (T-060)
+
+| Item | Result | Evidence |
+|---|---|---|
+| **Fuzzing** | Targets: image decoding (mutated PNG/JPEG/TIFF/BMP/GIF/WebP and noise), PDF rasterizer (isolated process), annotation JSON, dataset manifests, bundle manifests, MFA code parsers, upload endpoint (never 500, never stores client paths). 1000 examples per target clean after fixes; CI runs 300, deterministically | `tests/security/test_fuzz_inputs.py` |
+| Bug 1 (found by the random campaign) | A corrupt multi-frame TIFF raises `TypeError: Missing dimensions` inside Pillow's `n_frames`. `decode_image` caught only 4 exception types, so the upload would have been an HTTP 500. Any parser exception is now `InputRejected` (`MemoryError` → `LimitExceeded`); the dataset validator is fixed the same way. The campaign fails on the old code (checked). Hypothesis alone missed it because its shrinking favours edits near the header | `strataocr/preprocessing/input.py`, `strataocr/data/validate.py` |
+| Bug 2 (found by Hypothesis) | `verify_bundle` crashed (`AttributeError`) on a non-object manifest and would on a corrupt registry. Now `IntegrityError` | `strataocr/registry/bundle.py`, `tests/integration/test_model_bundle.py` |
+| **Signed bundles** | ADR-0025: Ed25519 over the bundle manifest (domain-separated). Keys: 0600, never overwritten, optional passphrase. `STRATAOCR_TRUSTED_KEYS` makes the server verify at startup and refuse to start on unsigned/untrusted/tampered bundles; `/health/ready` reports `bundle_signed_by`. Compose (`STRATAOCR_TRUSTED_KEYS_DIR`, read-only) and offline install support it | `tests/security/test_bundle_signing.py` (7) |
+| Deployment smoke, signatures required | Offline install (network none) verified the signature by trusted key `9e4c6dcc…`, OCR 22 lines, 81 s. Compose started only after verification, `bundle_signed_by` reported, OCR job succeeded with 22 lines. P9 now states whether signatures were enforced | `benchmarks/reports/deploy-smoke.json` |
+| Docs | Threat-model known gaps updated (signing, details exposure, fuzzing). ADR index: 0024 now Accepted, 0025 added | `docs/security/threat-model.md`, `docs/decisions/README.md` |
+| RC3 | Layout model at step 2525/2805 (validation F 0.939 at step 2500); classifier, table, comparison and pipeline evaluation still to come | `artifacts/logs/rc3-build.log` |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **412 passed** (290 s, while RC3 trained).
+- ruff clean (after test lint fixes; the 22 security tests were rerun and passed). mypy Success (106 files). docs-check OK.
+- `release check` → 28/36 (P6 and P9 pass).
 
 ## Session 18 (2026-12-01): deployment verified end to end (T-026, gate P9)
 

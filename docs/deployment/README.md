@@ -24,6 +24,17 @@ make model-bundle      # = strataocr models bundle --out dist/model-bundle && st
 - When the directory is not writable, the registry opens it read-only. Servers never write to it: evaluation,
   promotion and activation happen on the build machine, and a new bundle is shipped.
 
+## Signed bundles (ADR-0025, recommended for production)
+```bash
+.venv/bin/strataocr models keygen --out ~/.config/strataocr/keys          # once; keep the private key off servers
+make model-bundle && .venv/bin/strataocr models sign-bundle dist/model-bundle --key ~/.config/strataocr/keys/signing-<id>.pem
+.venv/bin/strataocr models verify-bundle dist/model-bundle --trusted-keys <dir with <id>.pub>
+```
+Set `STRATAOCR_SIGNING_PASSPHRASE` before `keygen` to encrypt the private key. On servers, put the `.pub` files in a
+directory and set `STRATAOCR_TRUSTED_KEYS` (compose: `STRATAOCR_TRUSTED_KEYS_DIR`). The server then refuses to start
+unless the bundle is signed by a trusted key and verifies, and `/health/ready` reports `bundle_signed_by`. For offline
+installs, build with `scripts/offline_bundle.py --sign-key <pem>` and run `STRATAOCR_TRUSTED_KEYS=<dir> sh install.sh`.
+
 ## Docker / compose
 ```bash
 make docker-build                              # hash-locked, digest-pinned image + smoke test (gate P6)

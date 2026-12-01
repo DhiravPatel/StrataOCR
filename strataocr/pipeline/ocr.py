@@ -142,7 +142,7 @@ def _has_real_heldout_eval(artifact_dir: Path) -> bool:
     ev = artifact_dir / "evaluations"
     if not ev.is_dir():
         return False
-    for f in ev.glob("*.json"):
+    for f in [*ev.glob("*.json"), *ev.glob("e2e/*.json")]:  # e2e: page-level reports on real documents
         r = json.loads(f.read_text(encoding="utf-8"))
         if r.get("split") == "test" and r.get("dataset", {}).get("origin") != "synthetic":
             return True

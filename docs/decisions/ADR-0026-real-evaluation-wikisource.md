@@ -1,0 +1,113 @@
+# ADR-0026: Real held-out evaluation data from Wikisource validated pages
+
+## Status
+Accepted (2026-12-01), with the owner's approval to add the dataset (CLAUDE.md requires approval for new datasets).
+
+## Context
+Every model was trained and evaluated on synthetic data only, so no language could be called supported, and release
+gates M5 (real held-out evaluation per model) and P8 (real evidence for every language) could not pass. The spec lists
+candidate datasets, but most have research-only or unclear terms. Wikisource offers book scans paired with
+human-proofread transcriptions for all ten priority languages. Quality level 4 ("validated") means two different
+people proofread the page. The transcriptions are under CC BY-SA, and many scans are public domain.
+
+## Decision
+- **Import** (`strataocr dataset import-wikisource`, `strataocr/data/wikisource.py`): validated (level 4) `Page:`
+  entries only, written as a new annotation format, `strata-pagetext-jsonl`: page image plus transcription lines,
+  **no geometry**. Detection and recognition loaders refuse this format, so page text can never be mistaken for boxes.
+- **Fail closed, per page:**
+  - **Licence:** the scan's licence is read from the file's `extmetadata`. Only public domain (`License=pd` and
+    `Copyrighted=False`), CC0, CC BY 4.0 and CC BY-SA 4.0 are accepted. Everything else is skipped and counted. A
+    2023 Indian court judgement tagged `EdictGov-India` (`Copyrighted=True`) is the motivating example.
+  - **Content:** pages whose text uses a script other than the language's own or Latin, pages with too little text,
+    and pages whose image does not decode (the server's hardened decoder) are skipped.
+  - **Language is per page:** the language's own script must dominate the page's letters. The validator applies the
+    same rule to `strata-pagetext-jsonl`, because real pages carry Latin-only lines (roman page numbers such as
+    `vii`, publisher lines, English title words). Label hygiene is still checked line by line.
+  - **Editorial boxes are not transcription:** a table that links to a User or Project page (canonical or local
+    namespace names) is dropped whole. Found in the first import: Malayalam 2014 digitisation-contest banners (13
+    pages) naming the typist, with a score table. Transcribed text never links there. An audit of all cached pages
+    found no other change, and no other line repeats across three or more books.
+  - **Legibility floor:** pages with fewer than 200 image pixels per transcribed character are skipped
+    (`text_too_dense_for_resolution`). This removed a 391 px wide scan of about 3000 characters; the median is 1429.
+  - **Human review** (`configs/datasets/wikisource-review.yaml`, whose SHA-256 is recorded in the manifest notes):
+    whole scan files are excluded for `handwriting` (that is the separate track, T-019) or `not_transcription`
+    (the page text is not what the image shows, e.g. an English translation of a Ukrainian leaflet).
+    - **Method:** every page of both splits was looked at on numbered contact sheets without model scores. The
+      review was prompted by failed English validation pages, so it was applied to all pages so as not to select
+      on model error.
+    - **v0.2.0:** 441 pages reviewed, 4 scan files excluded (3 handwritten, 1 translation).
+    - **Kept as hard cases:** posters and typewritten pages.
+    - **Rebuilds:** books drawn in to replace excluded ones must be reviewed before an import is used. v0.1.0
+      (with the banners and these pages) was withdrawn, and its reports deleted.
+- **Evaluation only:**
+  - The manifest's purpose is evaluation, and `model_weights_redistribution` is left `unknown`, so the licence policy
+    rejects any training use.
+  - Each record keeps its page URL, its history URL (the authors, for CC BY-SA attribution), the revision id and the
+    scan's licence, file and author.
+- **Splits:** validation and test are book-disjoint (`meta.cluster` = scan file), with at most two pages per book,
+  so intervals resample whole books.
+- **Images:** Wikimedia thumbnails at a standard width (960/1280/1920 px), the largest not above the scan's native
+  width. Other widths return HTTP 400 or a small fallback rendition.
+- **Network:** used only by the import command. It sends a generic User-Agent with no personal data, is rate limited,
+  honours `maxlag` and retries with backoff. Every response is cached, so `--offline` reproduces an import without the
+  network.
+- **Evaluation** (`strataocr evaluate-pages`, `strataocr/evaluation/pagetext_eval.py`):
+  - The served pipeline reads each page.
+  - Metrics: strict page CER/GER/WER (reading order counts) plus order-free word recall and precision, per language
+    with book-clustered 95% intervals.
+  - Reports go to `benchmarks/reports/real/` and to `evaluations/e2e/` of the detector and recognizer used.
+- **Gates:**
+  - M5 counts these reports for the detector and recognizer.
+  - **P8 is stricter:** every language the active recognizer is evaluated for must have real test evidence from at
+    least 10 books. It used to pass on any real report. Languages with real e2e results count as evaluated.
+  - **New required gate P10:** evidence is not quality. For every evaluated language, the upper 95% bound of the
+    real test page CER, measured with the active detector and recognizer together, must be at or below the owner's
+    `max_page_cer` in `configs/release/quality-targets.yaml` (per language, or `default`). Without that file the
+    gate fails, so readiness never follows from evidence alone. The thresholds are a product decision and are not
+    set here.
+
+## First results (v0.2.0, 2026-12-01)
+Active detector `rc3` and recognizer `rc1`. 120 books per split, 0 failed pages, about 0.8 s/page.
+
+**Test split:**
+- Page CER 0.544, word recall 0.164.
+- Per language (CER, 95% book-clustered CI):
+
+  | language | CER | 95% CI |
+  |---|---|---|
+  | mr | 0.347 | [0.28, 0.42] |
+  | gu | 0.394 | [0.33, 0.47] |
+  | hi | 0.417 | [0.35, 0.51] |
+  | bn | 0.455 | [0.40, 0.54] |
+  | pa | 0.477 | [0.32, 0.62] |
+  | en | 0.601 | [0.37, 0.71] |
+  | te | 0.640 | [0.54, 0.78] |
+  | kn | 0.645 | [0.56, 0.74] |
+  | ta | 0.671 | [0.45, 0.80] |
+  | ml | 0.805 | [0.72, 0.89] |
+
+**Validation split:** page CER 0.498. English varies most: posters fail, clean book pages reach CER 0.08–0.18.
+
+Synthetic test CER for the same recognizer is about 0.05. The gap is the measured reality, not a defect of the
+data: older typefaces and orthography (Malayalam old script, Kannada/Telugu conjunct forms), degraded and
+low-contrast scans, and layouts the synthetic data lacks (posters, verse, tables of contents).
+
+## Alternatives
+| option | why not (now) |
+|---|---|
+| IIIT-ILST and similar academic sets | research-only or unclear redistribution terms |
+| The user's own documents via the annotation workflow | still the best long-term source (forms, receipts, modern print); this ADR does not replace it |
+| Line-level alignment of Wikisource text to the scans | needs a trusted aligner; page-level metrics are honest without one |
+
+## Consequences
+- The first real numbers will be much worse than the synthetic ones: old typefaces, archaic letter forms and
+  low-resolution scans. That is the point: they measure the gap.
+- A language counts as "supported" only when this evidence exists for it. A quality threshold for support is a
+  separate product decision.
+
+## Risks
+- Transcriptions may omit running headers and page numbers, or normalise spelling and hyphenation, which inflates
+  strict CER. Word recall is reported to separate those effects.
+- Coverage is older books: no forms, receipts, invoices or handwriting.
+- Licence metadata on Commons can be wrong. It is recorded per page, so a page can be removed later and the result
+  re-evaluated.

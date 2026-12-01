@@ -100,7 +100,7 @@ class SplitEntry(_Strict):
 
 
 class AnnotationFormat(_Strict):
-    format: Literal["strata-lines-jsonl", "strata-pages-jsonl"]
+    format: Literal["strata-lines-jsonl", "strata-pages-jsonl", "strata-pagetext-jsonl"]
     version: int = 1
 
 
@@ -190,6 +190,23 @@ class Region(_Strict):
     category: str | None = Field(default=None, description="layout role, e.g. paragraph, title, table_cell, key")
     group: str | None = Field(default=None, description="grouping key, e.g. 'b3-l2' = block 3, line 2")
     order: int | None = Field(default=None, ge=0, description="reading order of block-level regions")
+
+
+class PageTextRecord(_Strict):
+    """A page image with its full transcription and NO geometry (format strata-pagetext-jsonl v1).
+
+    For real documents whose ground truth is proofread page text (e.g. Wikisource). Only page-level end-to-end
+    evaluation may use it. Detection/recognition loaders refuse the format, so the text can never be mistaken for
+    line or word geometry."""
+
+    id: str = Field(min_length=1)
+    image: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    language: str
+    lines: list[str] = Field(min_length=1, description="transcription lines in reading order")
+    meta: dict = Field(default_factory=dict, description="source, attribution, license evidence, cluster key")
 
 
 class PageRecord(_Strict):

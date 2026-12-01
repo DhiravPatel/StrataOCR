@@ -1,0 +1,152 @@
+"""Page-level end-to-end evaluation on real documents with page-text ground truth (T-016, ADR-0026).
+
+The full product pipeline (detector -> recognizer -> layout -> reading order, as served) reads each page; its
+reading-order page text (the same text the TXT export returns) is compared with the proofread transcription.
+
+Metrics (strict mode: NFC, whitespace collapsed, lines joined with single spaces on both sides):
+- ``cer`` / ``ger`` / ``wer``: edit distance over the whole page, so reading-order mistakes count as errors;
+- ``word_recall`` / ``word_precision``: multiset overlap of words, order-free. It separates "did not read it" from
+  "read it in another order" and from text the transcription omits (running headers, page numbers);
+- per language with **book-clustered** 95% bootstrap intervals (all pages of a scan are one cluster).
+
+Reports are written to ``benchmarks/reports/real/`` and, for release gates M5/P8, to ``evaluations/e2e/`` of the
+detector and recognizer artifacts used (a subdirectory, so per-model report readers are not confused).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from strataocr.core.errors import LicenseRejected, ValidationFailed
+from strataocr.core.io import atomic_write_json, safe_join
+from strataocr.evaluation.metrics import clustered_breakdown, pair_counts
+
+REPORT_VERSION = "e2e-page-1"
+
+
+def _page_string(lines: list[str] | str) -> str:
+    from strataocr.core.unicode import normalize
+
+    text = " ".join(lines) if isinstance(lines, list) else lines
+    return " ".join(normalize(text).split())
+
+
+def _word_overlap(ref: str, hyp: str) -> tuple[int, int, int]:
+    r, h = Counter(ref.split()), Counter(hyp.split())
+    return sum((r & h).values()), sum(r.values()), sum(h.values())
+
+
+def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts: str | Path = "artifacts",
+                   device: str = "auto", max_pages: int | None = None, write_report: bool = True,
+                   out_dir: str | Path = "benchmarks/reports/real") -> dict:
+    from strataocr.core.device import detect_device
+    from strataocr.core.env import git_commit, runtime_versions
+    from strataocr.core.hashing import sha256_file
+    from strataocr.data.manifest import PageTextRecord, load_manifest, manifest_data_root
+    from strataocr.data.validate import validate_dataset
+    from strataocr.pipeline.ocr import OCRPipeline
+
+    manifest_path = Path(manifest_path)
+    manifest = load_manifest(manifest_path)
+    if manifest.annotation.format != "strata-pagetext-jsonl":
+        raise ValidationFailed("page-level evaluation needs a strata-pagetext-jsonl dataset")
+    if split not in manifest.splits:
+        raise ValidationFailed(f"split {split!r} not in the dataset")
+    vr = validate_dataset(manifest_path, purpose="evaluation")
+    if not vr.passed:
+        raise LicenseRejected("dataset does not validate for evaluation: "
+                              + "; ".join(f"{i.code}: {i.message}" for i in vr.errors[:5]))
+    root = manifest_data_root(manifest_path, manifest)
+    recs = [PageTextRecord.model_validate(json.loads(line))
+            for line in safe_join(root, manifest.splits[split].annotations).read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+    if max_pages:
+        recs = recs[:max_pages]
+
+    pipe = OCRPipeline.from_registry(artifacts, device=device)
+    rows: list[dict[str, Any]] = []
+    per_page: list[dict[str, Any]] = []
+    timings: list[float] = []
+    for r in recs:
+        t0 = time.perf_counter()
+        result = pipe.process_bytes(safe_join(root, r.image).read_bytes(), filename=r.id)
+        timings.append(time.perf_counter() - t0)
+        page = result.pages[0]
+        ref, hyp = _page_string(r.lines), _page_string(page.text or "")
+        c = pair_counts(ref, hyp)
+        matched, n_ref, n_hyp = _word_overlap(ref, hyp)
+        cluster = str(r.meta.get("cluster") or r.id)
+        rows.append({"group": r.language, "cluster": cluster, **{k: c[k] for k in
+                     ("char_err", "chars", "graph_err", "graphs")}})
+        per_page.append({"id": r.id, "language": r.language, "cluster": cluster, **c, "words_matched": matched,
+                         "ref_words": n_ref, "hyp_words": n_hyp, "page_error": page.error.code if page.error else None,
+                         "warnings": sorted({w.code for w in page.warnings})[:10]})
+
+    def agg(items: list[dict[str, Any]]) -> dict[str, Any]:
+        s = {k: sum(p[k] for p in items) for k in ("char_err", "chars", "graph_err", "graphs", "word_err", "words",
+                                                    "words_matched", "ref_words", "hyp_words", "exact")}
+        return {"pages": len(items), "clusters": len({p["cluster"] for p in items}),
+                "cer": round(s["char_err"] / s["chars"], 6) if s["chars"] else None,
+                "ger": round(s["graph_err"] / s["graphs"], 6) if s["graphs"] else None,
+                "wer": round(s["word_err"] / s["words"], 6) if s["words"] else None,
+                "word_recall": round(s["words_matched"] / s["ref_words"], 6) if s["ref_words"] else None,
+                "word_precision": round(s["words_matched"] / s["hyp_words"], 6) if s["hyp_words"] else None,
+                "pages_failed": sum(1 for p in items if p["page_error"]), "chars": s["chars"]}
+
+    by_lang: dict[str, dict[str, Any]] = {lang: agg([p for p in per_page if p["language"] == lang])
+               for lang in sorted({p["language"] for p in per_page})}
+    uncertainty = clustered_breakdown(rows)
+    for lang, u in uncertainty.items():
+        by_lang[lang] |= {"cer_ci95": u["cer_ci95"], "ger_ci95": u["ger_ci95"], "comparable": u["comparable"]}
+    models = {f: {"version": m.version, "checkpoint_sha256": m.checkpoint_sha256, "status": m.status}
+              for f, m in (("detector", pipe.det_ref), ("recognizer", pipe.rec_ref)) if m is not None}
+    report = {
+        "report_version": REPORT_VERSION, "task": "e2e_page", "created_at": datetime.now(UTC).isoformat(),
+        "models": models,
+        "dataset": {"id": manifest.dataset.id, "version": manifest.dataset.version,
+                    "origin": manifest.origin.type.value, "license": manifest.license.spdx,
+                    "manifest_sha256": sha256_file(manifest_path),
+                    "split_annotations_sha256": manifest.splits[split].sha256},
+        "split": split, "samples": len(per_page),
+        "methodology": {
+            "pipeline": "OCRPipeline.from_registry (active models, default config: orientation, deskew, layout, "
+                        "reading order, script-consistent greedy decoding)",
+            "normalization": "NFC; whitespace collapsed; reference lines joined with single spaces; hypothesis = "
+                             "the page text in reading order (TXT export)",
+            "cer": "Levenshtein over the whole page string (reading-order errors count)",
+            "word_overlap": "multiset intersection of whitespace tokens (order-free)",
+            "uncertainty": "percentile bootstrap over books (meta.cluster), 95%, 2000 resamples",
+        },
+        "hardware": detect_device(device).to_dict(), "runtime": runtime_versions(),
+        "evaluator_git_commit": git_commit(),
+        "metrics": {"overall": agg(per_page), "by_language": by_lang},
+        "performance": {"seconds_per_page_p50": round(sorted(timings)[len(timings) // 2], 3) if timings else None,
+                        "total_seconds": round(sum(timings), 1)},
+        "limitations": [
+            "Real scanned books (Wikisource, mostly older typography): not representative of forms, receipts, "
+            "invoices or photographs.",
+            "Transcriptions can omit running headers/page numbers and join hyphenated words; strict CER counts "
+            "those as errors, word recall does not penalise extra recognised text.",
+            *([f"Too few books to compare: {', '.join(k for k, v in by_lang.items() if not v['comparable'])}"]
+              if any(not v["comparable"] for v in by_lang.values()) else []),
+        ],
+        "per_page": per_page,
+    }
+    if write_report:
+        name = f"{manifest.dataset.id}-{manifest.dataset.version}-{split}"
+        atomic_write_json(Path(out_dir) / f"{name}.json", report)
+        from strataocr.registry.registry import ModelRegistry
+
+        reg = ModelRegistry(artifacts)
+        for fam_ref in (pipe.det_ref, pipe.rec_ref):
+            if fam_ref is None:
+                continue
+            art = Path(reg.get(fam_ref.family, fam_ref.version)["artifact_dir"])
+            atomic_write_json(art / "evaluations" / "e2e" / f"{name}.json",
+                              {k: v for k, v in report.items() if k != "per_page"})
+    return report

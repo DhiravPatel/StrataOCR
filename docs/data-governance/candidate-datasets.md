@@ -25,6 +25,7 @@ None of the datasets below has been imported, downloaded or verified by this pro
 | FUNSD | Form understanding (English) | UNVERIFIED / not imported | Source document rights (the underlying scanned forms), personal data, annotation license; relevant to later key-value work. |
 | PubLayNet | Layout (scientific articles) | UNVERIFIED / not imported | Rights of the underlying article images and of the annotations; layout is Planned. |
 | DocLayNet | Layout (varied documents) | UNVERIFIED / not imported | Per-source document rights and annotation terms; layout is Planned. |
+| **Wikisource validated pages** (10 priority languages) | Real page-level end-to-end evaluation (no geometry) | **Imported for evaluation only** (ADR-0026, owner-approved 2026-12-01) | Scan licence checked per page from file metadata (PD / CC0 / CC BY / CC BY-SA 4.0 only); text CC BY-SA, attribution per page; never used for training (policy blocks it). |
 
 ## How a candidate becomes usable
 Follow `import-workflow.md`: obtain the data manually under its terms, write a manifest with real evidence, set `license.verified` only after the verification is done and recorded by a named person, then run `strataocr dataset validate`.

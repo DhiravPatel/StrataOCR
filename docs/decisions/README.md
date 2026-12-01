@@ -27,7 +27,9 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0021](ADR-0021-users-sessions-csrf.md) | Users, browser sessions with CSRF protection, audit review | Accepted |
 | [0022](ADR-0022-annotations.md) | Human annotations: revisions, four-eyes review, fail-closed dataset export | Accepted |
 | [0023](ADR-0023-evaluation-comparison.md) | Comparing model versions on identical held-out data (noise-aware) | Accepted |
-| [0024](ADR-0024-mfa-totp.md) | Multi-factor authentication (TOTP) for Studio users | Proposed (dependency decision pending) |
+| [0024](ADR-0024-mfa-totp.md) | Multi-factor authentication (TOTP) for Studio users | Accepted |
+| [0025](ADR-0025-bundle-signing.md) | Signed model bundles (Ed25519); servers can require trusted signatures | Accepted |
+| [0026](ADR-0026-real-evaluation-wikisource.md) | Real held-out evaluation data from Wikisource validated pages (evaluation only) | Accepted |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

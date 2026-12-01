@@ -422,6 +422,15 @@ def create_app(settings: Settings) -> FastAPI:
 
     export_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="strataocr-export")
 
+    bundle_check: dict = {}
+    if settings.trusted_keys is not None:
+        # ADR-0025: verify before anything is served or any worker loads a model. A failure aborts startup.
+        from strataocr.registry.bundle import verify_bundle
+
+        bundle_check.update(verify_bundle(settings.artifacts, settings.trusted_keys))
+        _log(logging.INFO, event="bundle_verified", signed_by=bundle_check["signed_by"],
+             models=[f"{m['family']}@{m['version']}" for m in bundle_check["models"]])
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         manager.start()
@@ -619,6 +628,7 @@ def create_app(settings: Settings) -> FastAPI:
         if manager.alive_workers() == 0 or not manager.accepting:
             raise NotReady("job workers are not running")
         return ok(request, {"status": "ready", "models": found, "workers": manager.alive_workers(),
+                            "bundle_signed_by": bundle_check.get("signed_by"),
                             "queue_depth": manager.queue.qsize(), "max_queue": settings.max_queue})
 
     # ------------------------------------------------------------------ caller identity

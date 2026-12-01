@@ -5,6 +5,10 @@
 #   strataocr models bundle --out dist/model-bundle && strataocr models verify-bundle dist/model-bundle
 # The server never writes to /artifacts; evaluation and promotion stay on the build machine (CLI).
 #
+# Signed bundles (ADR-0025, recommended): sign with `strataocr models bundle --sign-key <private.pem>` on the release
+# machine and set STRATAOCR_TRUSTED_KEYS_DIR to a directory of trusted *.pub keys. The server then refuses to start
+# unless the bundle signature verifies.
+#
 # Secrets: STRATAOCR_SECRET_KEY (MFA seed encryption, ADR-0024) is required and comes from the environment or a
 # secrets manager, never from the data volume, so a stolen volume or backup cannot decrypt MFA seeds.
 #   export STRATAOCR_SECRET_KEY=$(strataocr admin secret-keygen | cut -d= -f2)
@@ -20,10 +24,12 @@ services:
     volumes:
       - strata-data:/data
       - ${STRATAOCR_BUNDLE:-../../dist/model-bundle}:/artifacts:ro
+      - ${STRATAOCR_TRUSTED_KEYS_DIR:-./trusted-keys}:/trusted-keys:ro
     environment:
       STRATAOCR_DEVICE: cpu
       STRATAOCR_MAX_QUEUE: "16"
       STRATAOCR_WORKERS: "1"
+      STRATAOCR_TRUSTED_KEYS: ${STRATAOCR_TRUSTED_KEYS_DIR:+/trusted-keys}
       STRATAOCR_SECRET_KEY: ${STRATAOCR_SECRET_KEY:?set STRATAOCR_SECRET_KEY (strataocr admin secret-keygen)}
     read_only: true
     tmpfs:

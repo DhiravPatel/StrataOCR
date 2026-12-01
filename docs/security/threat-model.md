@@ -32,9 +32,19 @@ Trust boundaries: untrusted inputs (uploads, datasets, model artifacts from othe
 | Password guessing, credential stuffing, session theft or fixation, user enumeration | scrypt password hashes with a length-based policy; per-user lockout after consecutive failures; per-address rate limit on failed authentication; identical responses and hashing cost for unknown, disabled and locked accounts; 256-bit session tokens stored only as hashes and issued fresh at every login and password change; idle and absolute expiry; sessions revoked on sign-out, password change or reset, role change and disable; passwords never accepted on the CLI command line; last-admin and self-demotion guards | Implemented (`strataocr/api/accounts.py`, `storage.py`, `app.py`, ADR-0021; `tests/security/test_sessions_csrf.py`). TOTP MFA with sealed seeds, single-use challenges, replay refusal and a workspace policy (ADR-0024, `tests/security/test_mfa.py`); no SSO yet; lockout state is per user, so an attacker can lock a known username for the lockout window (accepted; admins can reset) |
 
 ## Known gaps
-- No artifact signing; checksum and provenance can be replaced together.
-- `StrataError.details` may include paths; an API layer must filter them before exposure.
-- No fuzzing yet. Security tests: `tests/security/` (inputs and artifacts, API auth and isolation, sessions and CSRF).
+- Development registries (`artifacts/`) are unsigned: checksum and provenance can be replaced together there. Deployment
+  bundles are signed with Ed25519, and servers configured with trusted keys refuse anything else (ADR-0025). Signature
+  enforcement is opt-in per deployment.
+- `StrataError.details` can contain paths. The API never returns them (`test_strata_error_details_and_paths_never_exposed`).
+- Fuzzing (`tests/security/test_fuzz_inputs.py`) covers:
+  - mutated images in 6 formats, plus a uniformly random mutation campaign;
+  - mutated PDFs through the isolated rasterizer;
+  - annotation JSON, dataset and bundle manifests, MFA codes and the upload endpoint.
+
+  It found and fixed two crashes: a Pillow `TypeError` on corrupt multi-frame TIFFs (`decode_image` and the dataset
+  validator now treat any parser exception as malformed input) and non-object bundle manifests. Runs are
+  deterministic in CI (300 examples per target); set `STRATAOCR_FUZZ_EXAMPLES` higher for longer local runs.
+  Coverage-guided fuzzing (e.g. atheris) is not set up.
 - No SSO (OIDC/SAML) and no WebAuthn; local password accounts with optional/required TOTP MFA (ADR-0024).
 - The MFA server key protects seeds at rest; whoever holds both the database and the key can mint second factors.
   Keep the key out of backups (the default) and out of the data volume (prefer `STRATAOCR_SECRET_KEY`).

@@ -54,20 +54,22 @@ def base_image() -> str:
     return m.group(1)
 
 
-def offline_install(bundle: Path) -> dict:
+def offline_install(bundle: Path, trusted: Path | None) -> dict:
     t0 = time.time()
     script = ("sh /bundle/install.sh /opt/strataocr > /tmp/install.log 2>&1 || { tail -30 /tmp/install.log; exit 1; }; "
               "/opt/strataocr/venv/bin/strataocr --artifacts /opt/strataocr/artifacts ocr image "
               "/bundle/smoke/sample.png --output /tmp/out.json > /dev/null && "
               "/opt/strataocr/venv/bin/python -c '" + PROBE + "'")
-    p = sh(["docker", "run", "--rm", "--network", "none", "-v", f"{bundle}:/bundle:ro", base_image(),
+    keys = ["-v", f"{trusted}:/trusted:ro", "-e", "STRATAOCR_TRUSTED_KEYS=/trusted"] if trusted else []
+    p = sh(["docker", "run", "--rm", "--network", "none", "-v", f"{bundle}:/bundle:ro", *keys, base_image(),
             "sh", "-c", script], check=False)
     ok = p.returncode == 0
     result = json.loads(p.stdout.strip().splitlines()[-1]) if ok else {"error": (p.stdout + p.stderr)[-1500:]}
     manifest = json.loads((bundle / "OFFLINE_MANIFEST.json").read_text())
     return {"passed": ok and result.get("lines", 0) > 0, "network": "none", "seconds": round(time.time() - t0, 1),
-            "bundle": {k: manifest[k] for k in ("platform", "source_commit", "source_dirty", "lock_sha256", "wheels",
-                                                "files", "bytes")}, "ocr": result}
+            "signature_required": trusted is not None,
+            "bundle": {k: manifest.get(k) for k in ("platform", "source_commit", "source_dirty", "lock_sha256",
+                                                    "wheels", "files", "bytes", "models_signed_by")}, "ocr": result}
 
 
 def api(port: int, method: str, path: str, key: str | None = None, body: bytes | None = None,
@@ -84,20 +86,23 @@ def api(port: int, method: str, path: str, key: str | None = None, body: bytes |
         return e.code, json.loads(e.read() or b"{}")
 
 
-def compose_smoke(model_bundle: Path, port: int) -> dict:
+def compose_smoke(model_bundle: Path, port: int, trusted: Path | None) -> dict:
     env = os.environ | {"STRATAOCR_SECRET_KEY": sh([sys.executable, "-m", "strataocr.cli.main", "admin",
                                                      "secret-keygen"]).stdout.strip().split("=", 1)[1],
                         "STRATAOCR_BUNDLE": str(model_bundle), "STRATAOCR_PORT": str(port),
                         # fit the smoke VM; production keeps the compose defaults (4 CPUs, 6 GB)
                         "STRATAOCR_CPUS": os.environ.get("STRATAOCR_CPUS", "2"),
                         "STRATAOCR_MEMORY": os.environ.get("STRATAOCR_MEMORY", "3g")}
+    if trusted:
+        env["STRATAOCR_TRUSTED_KEYS_DIR"] = str(trusted)
     out: dict = {"passed": False}
     t0 = time.time()
     try:
         sh([*COMPOSE, "up", "-d", "--wait", "--no-build"], env=env, timeout=600)
         out["healthy_after_s"] = round(time.time() - t0, 1)
         status, ready = api(port, "GET", "/health/ready")
-        out["ready"] = {"status": status, "models": (ready.get("data") or {}).get("models")}
+        out["ready"] = {"status": status, "models": (ready.get("data") or {}).get("models"),
+                        "bundle_signed_by": (ready.get("data") or {}).get("bundle_signed_by")}
         key = json.loads(sh([*COMPOSE, "exec", "-T", "strataocr", "strataocr", "--json", "admin", "create-key",
                              "--workspace", "smoke", "--role", "operator", "--name", "deploy-smoke", "--data-dir",
                              "/data"], env=env).stdout)["key"]
@@ -126,7 +131,8 @@ def compose_smoke(model_bundle: Path, port: int) -> dict:
                     "lines": len(lines), "artifacts_writable": ro.returncode == 0,
                     "root_fs_writable": root_fs.returncode == 0, "uid": int(uid)})
         out["passed"] = (status == 200 and st == 201 and state == "succeeded" and len(lines) > 0
-                         and ro.returncode != 0 and root_fs.returncode != 0 and int(uid) != 0)
+                         and ro.returncode != 0 and root_fs.returncode != 0 and int(uid) != 0
+                         and (trusted is None or bool(out["ready"]["bundle_signed_by"])))
     except (RuntimeError, KeyError, ValueError, OSError) as exc:  # recorded, never lost: the report shows the stage
         out["error"] = f"{type(exc).__name__}: {str(exc)[-1500:]}"
     finally:
@@ -139,13 +145,15 @@ def main() -> int:
     ap.add_argument("--offline-bundle", required=True)
     ap.add_argument("--model-bundle", required=True)
     ap.add_argument("--port", type=int, default=18765)
+    ap.add_argument("--trusted-keys", help="directory of trusted *.pub keys: require signed bundles in both paths")
     args = ap.parse_args()
     report = {"created_at": datetime.now(UTC).isoformat(timespec="seconds"),
               "docker": sh(["docker", "version", "--format", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"])
               .stdout.strip()}
-    report["offline_install"] = offline_install(Path(args.offline_bundle).resolve())
+    trusted = Path(args.trusted_keys).resolve() if args.trusted_keys else None
+    report["offline_install"] = offline_install(Path(args.offline_bundle).resolve(), trusted)
     print(json.dumps({"offline_install": report["offline_install"]}, indent=2), flush=True)
-    report["compose"] = compose_smoke(Path(args.model_bundle).resolve(), args.port)
+    report["compose"] = compose_smoke(Path(args.model_bundle).resolve(), args.port, trusted)
     from strataocr.release.gates import DEPLOY_INPUTS
 
     report["inputs_sha256"] = {rel: hashlib.sha256((ROOT / rel).read_bytes()).hexdigest() for rel in DEPLOY_INPUTS}
