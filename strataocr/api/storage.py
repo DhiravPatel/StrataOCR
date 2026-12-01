@@ -26,6 +26,7 @@ from strataocr.core.io import atomic_write_bytes, atomic_write_json, safe_join
 ROLES = ("admin", "operator", "reviewer", "readonly")
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
 TERMINAL = ("succeeded", "failed", "cancelled")
+MFA_POLICIES = ("none", "admin", "all")
 KEY_PREFIX = "sk_strata_"
 _KEY_RE = re.compile(r"^sk_strata_[A-Za-z0-9_-]{20,128}$")
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -176,6 +177,38 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX annotation_exports_ws ON annotation_exports(workspace_id, created_at)
     """,
+    # 4: multi-factor authentication (T-049, ADR-0024): encrypted TOTP seeds, hashed recovery codes, single-use
+    # sign-in challenges and the workspace MFA policy
+    """
+    CREATE TABLE user_mfa (
+      user_id TEXT PRIMARY KEY REFERENCES users(id),
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      secret_sealed TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      enabled_at TEXT,
+      last_step INTEGER
+    );
+    CREATE TABLE mfa_recovery_codes (
+      user_id TEXT NOT NULL REFERENCES users(id),
+      code_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      used_at TEXT,
+      PRIMARY KEY (user_id, code_hash)
+    );
+    CREATE TABLE mfa_challenges (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      purpose TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      used_at TEXT
+    );
+    CREATE INDEX mfa_challenges_user ON mfa_challenges(user_id);
+    ALTER TABLE workspaces ADD COLUMN require_mfa_for TEXT NOT NULL DEFAULT 'none'
+    """,
 ]
 
 
@@ -268,7 +301,8 @@ class Store:
         with self._tx() as c:
             row = c.execute("SELECT * FROM workspaces WHERE name=?", (name,)).fetchone()
             if row is None:
-                c.execute("INSERT INTO workspaces VALUES(?,?,?)", (uuid.uuid4().hex, name, now_iso()))
+                c.execute("INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)",
+                          (uuid.uuid4().hex, name, now_iso()))
                 row = c.execute("SELECT * FROM workspaces WHERE name=?", (name,)).fetchone()
         return dict(row)
 
@@ -397,6 +431,7 @@ class Store:
     # ------------------------------------------------------------------ users (T-025)
     _USER_COLS = ("id,workspace_id,username,display_name,role,created_at,password_changed_at,disabled_at,"
                   "last_login_at,failed_logins,locked_until")
+    _MFA_COL = "(SELECT m.enabled_at IS NOT NULL FROM user_mfa m WHERE m.user_id=users.id) AS mfa_enabled"
 
     def create_user(self, workspace_id: str, username: str, display_name: str, role: str,
                     password_hash: str) -> dict:
@@ -420,14 +455,16 @@ class Store:
 
     def get_user(self, workspace_id: str, user_id: str) -> dict:
         with self._ro() as c:
-            row = c.execute(f"SELECT {self._USER_COLS} FROM users WHERE id=? AND workspace_id=?",  # noqa: S608
+            row = c.execute(f"SELECT {self._USER_COLS},{self._MFA_COL} FROM users "  # noqa: S608
+                            "WHERE id=? AND workspace_id=?",
                             (user_id, workspace_id)).fetchone()
         if row is None:
             raise NotFound("user not found")
         return dict(row)
 
     def list_users(self, workspace_id: str | None = None) -> list[dict]:
-        q = f"SELECT u.{self._USER_COLS.replace(',', ',u.')},w.name AS workspace FROM users u " \
+        q = f"SELECT u.{self._USER_COLS.replace(',', ',u.')},w.name AS workspace," \
+            f"{self._MFA_COL.replace('users.id', 'u.id')} FROM users u " \
             "JOIN workspaces w ON w.id=u.workspace_id"  # noqa: S608
         args: tuple = ()
         if workspace_id is not None:
@@ -442,6 +479,18 @@ class Store:
             row = c.execute(f"SELECT {self._USER_COLS},password_hash FROM users WHERE username=?",  # noqa: S608
                             (username,)).fetchone()
         return dict(row) if row else None
+
+    def user_for_login_by_id(self, user_id: str) -> dict | None:
+        """Like :meth:`user_for_login`, by id (second sign-in step)."""
+        with self._ro() as c:
+            row = c.execute(f"SELECT {self._USER_COLS},password_hash FROM users WHERE id=?",  # noqa: S608
+                            (user_id,)).fetchone()
+        return dict(row) if row else None
+
+    def revoke_user_sessions(self, user_id: str) -> int:
+        with self._tx() as c:
+            return c.execute("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+                             (now_iso(), user_id)).rowcount
 
     def password_hash(self, workspace_id: str, user_id: str) -> str:
         with self._ro() as c:
@@ -522,6 +571,130 @@ class Store:
                 raise NotFound("user not found")
             return c.execute("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
                              (now_iso(), user_id)).rowcount
+
+    # ------------------------------------------------------------------ MFA (T-049, ADR-0024)
+    def mfa_policy(self, workspace_id: str) -> str:
+        with self._ro() as c:
+            row = c.execute("SELECT require_mfa_for FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+        if row is None:
+            raise NotFound("workspace not found")
+        return str(row[0])
+
+    def set_mfa_policy(self, workspace_id: str, policy: str) -> str:
+        if policy not in MFA_POLICIES:
+            raise ValidationFailed(f"require_mfa_for must be one of {', '.join(MFA_POLICIES)}")
+        with self._tx() as c:
+            row = c.execute("SELECT require_mfa_for FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+            if row is None:
+                raise NotFound("workspace not found")
+            c.execute("UPDATE workspaces SET require_mfa_for=? WHERE id=?", (policy, workspace_id))
+        return str(row[0])
+
+    def mfa_state(self, user_id: str) -> dict | None:
+        """The user's MFA row (sealed seed included: internal use only), or None."""
+        with self._ro() as c:
+            row = c.execute("SELECT * FROM user_mfa WHERE user_id=?", (user_id,)).fetchone()
+            if row is None:
+                return None
+            left = c.execute("SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=? AND used_at IS NULL",
+                             (user_id,)).fetchone()[0]
+        return dict(row) | {"recovery_codes_left": int(left)}
+
+    def mfa_begin_enrollment(self, workspace_id: str, user_id: str, secret_sealed: str) -> None:
+        """Store a pending (not yet enabled) seed. Refused while MFA is enabled: reset or disable it first."""
+        with self._tx() as c:
+            row = c.execute("SELECT enabled_at FROM user_mfa WHERE user_id=?", (user_id,)).fetchone()
+            if row is not None and row["enabled_at"] is not None:
+                from strataocr.api.security import Conflict
+
+                raise Conflict("MFA is already enabled for this user")
+            c.execute("DELETE FROM user_mfa WHERE user_id=?", (user_id,))
+            c.execute("INSERT INTO user_mfa(user_id,workspace_id,secret_sealed,created_at) VALUES(?,?,?,?)",
+                      (user_id, workspace_id, secret_sealed, now_iso()))
+
+    def mfa_enable(self, user_id: str, step: int, recovery_hashes: list[str]) -> None:
+        ts = now_iso()
+        with self._tx() as c:
+            cur = c.execute("UPDATE user_mfa SET enabled_at=?, last_step=? WHERE user_id=? AND enabled_at IS NULL",
+                            (ts, step, user_id))
+            if cur.rowcount != 1:
+                from strataocr.api.security import Conflict
+
+                raise Conflict("no pending MFA enrollment")
+            c.execute("DELETE FROM mfa_recovery_codes WHERE user_id=?", (user_id,))
+            c.executemany("INSERT INTO mfa_recovery_codes(user_id,code_hash,created_at) VALUES(?,?,?)",
+                          [(user_id, h, ts) for h in recovery_hashes])
+
+    def mfa_replace_recovery_codes(self, user_id: str, recovery_hashes: list[str]) -> None:
+        ts = now_iso()
+        with self._tx() as c:
+            c.execute("DELETE FROM mfa_recovery_codes WHERE user_id=?", (user_id,))
+            c.executemany("INSERT INTO mfa_recovery_codes(user_id,code_hash,created_at) VALUES(?,?,?)",
+                          [(user_id, h, ts) for h in recovery_hashes])
+
+    def mfa_advance_step(self, user_id: str, step: int) -> bool:
+        """Record the TOTP step just used. Atomic compare-and-set: False if this or a later step was already used
+        (a concurrent replay of the same code loses)."""
+        with self._tx() as c:
+            cur = c.execute("UPDATE user_mfa SET last_step=? WHERE user_id=? AND enabled_at IS NOT NULL AND "
+                            "(last_step IS NULL OR last_step < ?)", (step, user_id, step))
+            return cur.rowcount == 1
+
+    def mfa_use_recovery_code(self, user_id: str, code_hash: str) -> bool:
+        with self._tx() as c:
+            cur = c.execute("UPDATE mfa_recovery_codes SET used_at=? WHERE user_id=? AND code_hash=? AND "
+                            "used_at IS NULL", (now_iso(), user_id, code_hash))
+            return cur.rowcount == 1
+
+    def mfa_remove(self, workspace_id: str, user_id: str) -> int:
+        """Delete the user's MFA (seed, recovery codes, open challenges) and revoke their sessions. Returns the
+        number of revoked sessions."""
+        with self._tx() as c:
+            if c.execute("SELECT 1 FROM users WHERE id=? AND workspace_id=?",
+                         (user_id, workspace_id)).fetchone() is None:
+                raise NotFound("user not found")
+            c.execute("DELETE FROM user_mfa WHERE user_id=?", (user_id,))
+            c.execute("DELETE FROM mfa_recovery_codes WHERE user_id=?", (user_id,))
+            c.execute("DELETE FROM mfa_challenges WHERE user_id=?", (user_id,))
+            return c.execute("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+                             (now_iso(), user_id)).rowcount
+
+    def create_mfa_challenge(self, user: dict, token_hash: str, purpose: str, ttl: timedelta) -> dict:
+        if purpose not in ("verify", "enroll"):
+            raise ValueError("purpose must be verify or enroll")
+        now = datetime.now(UTC)
+        cid = uuid.uuid4().hex
+        with self._tx() as c:
+            # one open challenge per user: a new password step invalidates the previous challenge
+            c.execute("DELETE FROM mfa_challenges WHERE user_id=?", (user["id"],))
+            c.execute("INSERT INTO mfa_challenges(id,token_hash,user_id,workspace_id,purpose,created_at,expires_at) "
+                      "VALUES(?,?,?,?,?,?,?)",
+                      (cid, token_hash, user["id"], user["workspace_id"], purpose,
+                       now.isoformat(timespec="milliseconds"), (now + ttl).isoformat(timespec="milliseconds")))
+        return {"id": cid, "expires_at": (now + ttl).isoformat(timespec="milliseconds"), "purpose": purpose}
+
+    def mfa_challenge(self, token_hash: str, max_attempts: int) -> dict | None:
+        """Open challenge for a token, counting this attempt; None when unknown, used, expired or exhausted."""
+        with self._tx() as c:
+            row = c.execute("SELECT * FROM mfa_challenges WHERE token_hash=?", (token_hash,)).fetchone()
+            if row is None or row["used_at"] is not None:
+                return None
+            if datetime.fromisoformat(row["expires_at"]) <= datetime.now(UTC) or row["attempts"] >= max_attempts:
+                c.execute("DELETE FROM mfa_challenges WHERE id=?", (row["id"],))
+                return None
+            c.execute("UPDATE mfa_challenges SET attempts=attempts+1 WHERE id=?", (row["id"],))
+        return dict(row)
+
+    def consume_mfa_challenge(self, challenge_id: str) -> bool:
+        with self._tx() as c:
+            cur = c.execute("UPDATE mfa_challenges SET used_at=? WHERE id=? AND used_at IS NULL",
+                            (now_iso(), challenge_id))
+            return cur.rowcount == 1
+
+    def purge_mfa_challenges(self) -> int:
+        with self._tx() as c:
+            return c.execute("DELETE FROM mfa_challenges WHERE used_at IS NOT NULL OR expires_at<=?",
+                             (now_iso(),)).rowcount
 
     # ------------------------------------------------------------------ annotations (T-035)
     def annotation_path(self, workspace_id: str, annotation_id: str, revision: int) -> Path:

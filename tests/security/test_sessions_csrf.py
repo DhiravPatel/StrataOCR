@@ -333,7 +333,8 @@ def test_upgrade_from_schema_v1_keeps_data(tmp_path):
         conn.execute("INSERT INTO audit_events(ts,workspace_id,key_id,action,target,request_id,detail) "
                      "VALUES('2026-01-01T00:00:00.000+00:00','w1','k1','key.create','k1',NULL,'{}')")
     st = Store(data)
-    assert st.schema_version() == 3
+    assert st.schema_version() == len(MIGRATIONS)
+    assert st.mfa_policy("w1") == "none"  # migration 4 default: existing workspaces keep single-factor sign-in
     rows, total = st.list_audit("w1", 10, 0)
     assert total == 1 and rows[0]["key_id"] == "k1" and rows[0]["user_id"] is None
 

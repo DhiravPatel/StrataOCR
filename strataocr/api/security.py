@@ -40,6 +40,12 @@ class MethodNotAllowed(StrataError):
     http_status = 405
 
 
+class MfaUnavailable(StrataError):
+    """The server cannot open a user's sealed TOTP seed (secret key missing or replaced). Fails closed."""
+    code = "mfa_unavailable"
+    http_status = 503
+
+
 class CsrfFailed(StrataError):
     code = "csrf_failed"
     http_status = 403

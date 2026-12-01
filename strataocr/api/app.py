@@ -32,19 +32,21 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 from strataocr import __version__
-from strataocr.api import accounts
+from strataocr.api import accounts, mfa, totp
 from strataocr.api.jobs import JobManager, safe_message
 from strataocr.api.metrics import Metrics
+from strataocr.api.secretbox import SecretBox, SecretCorrupt, SecretKeyMismatch, load_or_create_key
 from strataocr.api.security import (
     Conflict,
     CsrfFailed,
     MethodNotAllowed,
+    MfaUnavailable,
     Principal,
     ResultNotReady,
     TokenBucket,
 )
 from strataocr.api.settings import Settings
-from strataocr.api.storage import JOB_STATUSES, ROLES, Store
+from strataocr.api.storage import JOB_STATUSES, MFA_POLICIES, ROLES, Store
 from strataocr.core.errors import (
     Forbidden,
     InputRejected,
@@ -222,10 +224,33 @@ class PasswordReset(BaseModel):
     password: str | None = Field(None, max_length=1024)
 
 
+class MfaCode(BaseModel):
+    """Second step of sign-in (``challenge`` from /auth/login) or a signed-in MFA action (no ``challenge``)."""
+    model_config = ConfigDict(extra="forbid")
+    challenge: str | None = Field(None, min_length=1, max_length=128)
+    code: str = Field(min_length=1, max_length=64)
+
+
+class MfaStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    challenge: str | None = Field(None, min_length=1, max_length=128)
+
+
+class MfaDisable(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=1024)
+    code: str = Field(min_length=1, max_length=64)
+
+
+class MfaPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    require_mfa_for: str
+
+
 def user_out(u: dict) -> dict:
     out = {k: u.get(k) for k in ("id", "username", "display_name", "role", "created_at", "password_changed_at",
                                  "disabled_at", "last_login_at", "locked_until")}
-    return out | {"active": u.get("disabled_at") is None}
+    return out | {"active": u.get("disabled_at") is None, "mfa_enabled": bool(u.get("mfa_enabled"))}
 
 
 # ============================================================================ serializers
@@ -412,8 +437,9 @@ def create_app(settings: Settings) -> FastAPI:
                     evicted = store.enforce_page_cache_limit(settings.page_cache_max_bytes) \
                         if settings.page_cache_max_bytes > 0 else 0
                     sessions = store.purge_sessions(timedelta(minutes=settings.session_idle_minutes))
+                    challenges = store.purge_mfa_challenges()
                     _log(logging.INFO, event="maintenance", purged_documents=n, evicted_cache_files=evicted,
-                         purged_sessions=sessions)
+                         purged_sessions=sessions, purged_mfa_challenges=challenges)
                 except Exception as exc:  # noqa: BLE001
                     _log(logging.ERROR, event="maintenance_failed", error=type(exc).__name__)
 
@@ -613,11 +639,12 @@ def create_app(settings: Settings) -> FastAPI:
         resp.delete_cookie(accounts.SESSION_COOKIE, path=PREFIX, httponly=True, secure=settings.cookie_secure,
                            samesite="strict")
 
-    def start_session(request: Request, user: dict, status: int = 200) -> JSONResponse:
+    def start_session(request: Request, user: dict, status: int = 200, extra: dict | None = None) -> JSONResponse:
+        user = store.get_user(user["workspace_id"], user["id"])  # current state (role, MFA) for the response
         token, csrf = accounts.new_token(), accounts.new_token()
         sess = store.create_session(user, accounts.token_hash(token), csrf, max_age)
         resp = ok(request, {"user": user_out(user), "csrf_token": csrf, "expires_at": sess["expires_at"],
-                            "idle_timeout_s": int(idle.total_seconds())}, status)
+                            "idle_timeout_s": int(idle.total_seconds())} | (extra or {}), status)
         set_session_cookie(resp, token)
         return resp
 
@@ -649,12 +676,190 @@ def create_app(settings: Settings) -> FastAPI:
             store.audit(user["workspace_id"], None, "auth.login_failed", user["id"], rid(request),
                         {"reason": reason, **({"locked": True} if now_locked else {})}, user_id=user["id"])
             raise auth_failure(request, fail)
+        state = store.mfa_state(user["id"])
+        enabled = bool(state and state["enabled_at"])
+        if enabled or mfa.required_for(store.mfa_policy(user["workspace_id"]), user["role"]):
+            # Correct password, second factor still owed: a single-use challenge, never a session (ADR-0024).
+            purpose = "verify" if enabled else "enroll"
+            token = accounts.new_token()
+            ch = store.create_mfa_challenge(user, accounts.token_hash(token), purpose, mfa_ttl)
+            store.audit(user["workspace_id"], None, "auth.mfa_challenge", user["id"], rid(request),
+                        {"purpose": purpose}, user_id=user["id"])
+            return ok(request, {"mfa_required": True, "next": "mfa_verify" if enabled else "mfa_enroll",
+                                "challenge": token, "expires_at": ch["expires_at"]})
+        return finish_login(request, user, {})
+
+    def finish_login(request: Request, user: dict, detail: dict, extra: dict | None = None) -> JSONResponse:
         store.record_login_success(user["id"])
         previous = request.cookies.get(accounts.SESSION_COOKIE)
         if previous:  # signing in again in this browser ends the session it presented
             store.revoke_session_by_token(accounts.token_hash(previous))
-        store.audit(user["workspace_id"], None, "auth.login", user["id"], rid(request), {}, user_id=user["id"])
-        return start_session(request, user)
+        store.audit(user["workspace_id"], None, "auth.login", user["id"], rid(request), detail, user_id=user["id"])
+        return start_session(request, user, extra=extra)
+
+    # ------------------------------------------------------------------ MFA (T-049, ADR-0024)
+    mfa_ttl = timedelta(seconds=settings.mfa_challenge_ttl_s)
+    secret_cache: dict = {}
+
+    def secret_box() -> tuple[SecretBox, bytes]:
+        if "box" not in secret_cache:
+            key = load_or_create_key(settings.data_dir)
+            secret_cache.update(box=SecretBox(key), key=key)
+        return secret_cache["box"], secret_cache["key"]
+
+    def mfa_unavailable(user_id: str, exc: Exception) -> MfaUnavailable:
+        _log(logging.ERROR, event="mfa_seed_unreadable", user_id=user_id, error=type(exc).__name__)
+        return MfaUnavailable("MFA cannot be verified on this server (secret key missing or changed); an admin "
+                              "must restore the key or reset this user's MFA")
+
+    def check_second_factor(user: dict, code: str, *, pending: bool = False) -> tuple[str, int | None] | None:
+        """('totp', step) or ('recovery', None) when ``code`` is valid, else None. Fails closed when the sealed seed
+        cannot be opened. A pending enrollment accepts only TOTP and does not advance the step here."""
+        state = store.mfa_state(user["id"])
+        if state is None or (state["enabled_at"] is None) != pending:
+            return None
+        box, key = secret_box()
+        try:
+            seed = mfa.open_seed(box, user["id"], state["secret_sealed"])
+        except (SecretKeyMismatch, SecretCorrupt) as exc:
+            raise mfa_unavailable(user["id"], exc) from exc
+        if mfa.looks_like_totp(code):
+            step = totp.verify(seed, code, last_used_step=state["last_step"])
+            if step is None:
+                return None
+            if pending:
+                return "totp", step
+            return ("totp", step) if store.mfa_advance_step(user["id"], step) else None
+        if not pending and store.mfa_use_recovery_code(user["id"], mfa.recovery_hash(key, user["id"], code)):
+            return "recovery", None
+        return None
+
+    def challenge_user(request: Request, raw: str, purpose: str) -> tuple[dict, dict]:
+        check_same_origin(request)
+        ch = store.mfa_challenge(accounts.token_hash(raw), settings.mfa_max_attempts)
+        if ch is None or ch["purpose"] != purpose:
+            raise auth_failure(request, Unauthorized("sign-in challenge is invalid or expired; sign in again"))
+        user = store.user_for_login_by_id(ch["user_id"])
+        from datetime import UTC, datetime
+
+        locked = user and user["locked_until"] and datetime.fromisoformat(user["locked_until"]) > datetime.now(UTC)
+        if user is None or user["disabled_at"] or locked:
+            raise auth_failure(request, Unauthorized("sign-in challenge is invalid or expired; sign in again"))
+        return ch, user
+
+    def mfa_failed(request: Request, user: dict, action: str) -> StrataError:
+        locked = store.record_login_failure(user["id"], settings.login_max_failures,
+                                            timedelta(minutes=settings.login_lockout_minutes))
+        store.audit(user["workspace_id"], None, action, user["id"], rid(request),
+                    {"locked": True} if locked else {}, user_id=user["id"])
+        return auth_failure(request, Unauthorized("invalid authentication code"))
+
+    def session_user(request: Request) -> tuple[Principal, dict]:
+        p = authorize(request, None)
+        if not p.user_id or not p.session_id:
+            raise ValidationFailed("MFA belongs to user accounts; sign in as a user, not with an API key")
+        return p, store.get_user(p.workspace_id, p.user_id)
+
+    def issue_recovery_codes(user_id: str) -> tuple[list[str], list[str]]:
+        _, key = secret_box()
+        codes = mfa.new_recovery_codes()
+        return codes, [mfa.recovery_hash(key, user_id, c) for c in codes]
+
+    @router.post("/auth/mfa/verify")
+    def mfa_verify(body: MfaCode, request: Request):
+        """Second sign-in step: a current authenticator code or an unused recovery code."""
+        if not body.challenge:
+            raise ValidationFailed("challenge is required")
+        ch, user = challenge_user(request, body.challenge, "verify")
+        res = check_second_factor(user, body.code)
+        if res is None:
+            raise mfa_failed(request, user, "auth.mfa_verify_failed")
+        if not store.consume_mfa_challenge(ch["id"]):
+            raise auth_failure(request, Unauthorized("sign-in challenge is invalid or expired; sign in again"))
+        if res[0] == "recovery":
+            left = (store.mfa_state(user["id"]) or {}).get("recovery_codes_left", 0)
+            store.audit(user["workspace_id"], None, "auth.mfa_recovery_used", user["id"], rid(request),
+                        {"recovery_codes_left": left}, user_id=user["id"])
+        return finish_login(request, user, {"mfa": res[0]})
+
+    @router.get("/auth/mfa")
+    def mfa_status(request: Request):
+        p, user = session_user(request)
+        state = store.mfa_state(user["id"])
+        return ok(request, {"enabled": bool(state and state["enabled_at"]),
+                            "enabled_at": state["enabled_at"] if state else None,
+                            "recovery_codes_left": state["recovery_codes_left"] if state else 0,
+                            "required_by_policy": mfa.required_for(store.mfa_policy(p.workspace_id), user["role"])})
+
+    @router.post("/auth/mfa/enroll/start")
+    def mfa_enroll_start(body: MfaStart, request: Request):
+        """Create a new pending seed. Signed in, or with the enrollment challenge that /auth/login returns when the
+        workspace policy requires MFA. The seed is shown only in this response."""
+        if body.challenge:
+            _, user = challenge_user(request, body.challenge, "enroll")
+        else:
+            _, user = session_user(request)
+        seed = totp.new_secret()
+        box, _ = secret_box()
+        store.mfa_begin_enrollment(user["workspace_id"], user["id"], mfa.seal_seed(box, user["id"], seed))
+        store.audit(user["workspace_id"], None, "auth.mfa_enroll_started", user["id"], rid(request), {},
+                    user_id=user["id"])
+        return ok(request, {"secret": totp.b32(seed), "otpauth_uri": totp.provisioning_uri(seed, user["username"]),
+                            "digits": totp.DIGITS, "period": totp.PERIOD,
+                            "warning": "shown once; add it to an authenticator app, then confirm with a code"})
+
+    @router.post("/auth/mfa/enroll/confirm")
+    def mfa_enroll_confirm(body: MfaCode, request: Request):
+        """Activate the pending seed with one valid code. Returns ten single-use recovery codes (shown once) and a
+        fresh session; every other session of the user is signed out."""
+        ch = None
+        if body.challenge:
+            ch, user = challenge_user(request, body.challenge, "enroll")
+        else:
+            _, user = session_user(request)
+        res = check_second_factor(user, body.code, pending=True)
+        if res is None:
+            raise mfa_failed(request, user, "auth.mfa_enroll_failed")
+        codes, hashes = issue_recovery_codes(user["id"])
+        store.mfa_enable(user["id"], int(res[1] or 0), hashes)
+        if ch is not None and not store.consume_mfa_challenge(ch["id"]):
+            raise auth_failure(request, Unauthorized("sign-in challenge is invalid or expired; sign in again"))
+        revoked = store.revoke_user_sessions(user["id"])
+        store.audit(user["workspace_id"], None, "auth.mfa_enroll", user["id"], rid(request),
+                    {"sessions_revoked": revoked}, user_id=user["id"])
+        extra = {"recovery_codes": codes, "warning": "store these recovery codes safely; they are shown only once"}
+        if ch is not None:
+            return finish_login(request, user, {"mfa": "enroll"}, extra)
+        return start_session(request, user, extra=extra)
+
+    @router.post("/auth/mfa/recovery-codes")
+    def mfa_new_recovery_codes(body: MfaCode, request: Request):
+        """Replace all recovery codes; needs a current authenticator code."""
+        if body.challenge:
+            raise ValidationFailed("sign in first")
+        p, user = session_user(request)
+        res = check_second_factor(user, body.code)
+        if res is None or res[0] != "totp":
+            raise mfa_failed(request, user, "auth.mfa_verify_failed")
+        codes, hashes = issue_recovery_codes(user["id"])
+        store.mfa_replace_recovery_codes(user["id"], hashes)
+        audit(p, "auth.mfa_recovery_regenerated", user["id"], request)
+        return ok(request, {"recovery_codes": codes,
+                            "warning": "the previous codes no longer work; these are shown only once"})
+
+    @router.post("/auth/mfa/disable")
+    def mfa_disable(body: MfaDisable, request: Request):
+        """Turn off your own MFA (password and a second factor). Refused when the workspace policy requires it."""
+        p, user = session_user(request)
+        if mfa.required_for(store.mfa_policy(p.workspace_id), user["role"]):
+            raise Forbidden("the workspace policy requires MFA for your role")
+        if not accounts.verify_password(body.current_password, store.password_hash(p.workspace_id, user["id"])):
+            raise mfa_failed(request, user, "auth.mfa_verify_failed")
+        if check_second_factor(user, body.code) is None:
+            raise mfa_failed(request, user, "auth.mfa_verify_failed")
+        revoked = store.mfa_remove(p.workspace_id, user["id"])
+        audit(p, "auth.mfa_disable", user["id"], request, {"sessions_revoked": revoked})
+        return start_session(request, store.get_user(p.workspace_id, user["id"]))
 
     @router.post("/auth/logout")
     def logout(request: Request):
@@ -742,6 +947,29 @@ def create_app(settings: Settings) -> FastAPI:
         if generated:
             out |= {"password": pw, "warning": "share this one-time password securely; it is shown only once"}
         return ok(request, out)
+
+    @router.post("/admin/users/{user_id}/mfa/reset")
+    def reset_user_mfa(user_id: str, request: Request, p: Principal = require("users:manage")):
+        """Remove another user's MFA (lost device). Signs them out; they enroll again at their next sign-in if the
+        policy requires it. Admins cannot reset their own MFA here (ADR-0024); use the local CLI break-glass."""
+        if p.user_id == user_id:
+            raise Forbidden("you cannot reset your own MFA through the API")
+        revoked = store.mfa_remove(p.workspace_id, user_id)
+        audit(p, "user.mfa_reset", user_id, request, {"sessions_revoked": revoked})
+        return ok(request, user_out(store.get_user(p.workspace_id, user_id)) | {"sessions_revoked": revoked})
+
+    @router.get("/admin/security/mfa-policy")
+    def get_mfa_policy(request: Request, p: Principal = require("users:manage")):
+        return ok(request, {"require_mfa_for": store.mfa_policy(p.workspace_id), "choices": list(MFA_POLICIES)})
+
+    @router.put("/admin/security/mfa-policy")
+    def put_mfa_policy(body: MfaPolicy, request: Request, p: Principal = require("users:manage")):
+        """Users the policy covers must enroll at their next sign-in. Existing sessions run until they expire
+        (at most ``session_max_hours``)."""
+        before = store.set_mfa_policy(p.workspace_id, body.require_mfa_for)
+        if before != body.require_mfa_for:
+            audit(p, "workspace.mfa_policy", p.workspace_id, request, {"from": before, "to": body.require_mfa_for})
+        return ok(request, {"require_mfa_for": body.require_mfa_for, "choices": list(MFA_POLICIES)})
 
     # ------------------------------------------------------------------ capabilities / system
     def backend() -> dict:

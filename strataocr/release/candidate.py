@@ -11,7 +11,8 @@ Steps (each recorded in ``<rc_dir>/state.json``; a rerun resumes after the last 
   3. datasets: regenerate from configs (with an RC-specific id/version/output) and validate
   4. per model: train -> held-out evaluation(s) -> model card -> ONNX parity -> promote to *candidate*
   5. comparison: evaluate the currently active model on the same held-out split; the RC replaces it only if it
-     is at least as good on the primary metric (no automatic *stable* promotion — that stays a human decision)
+     is at least as good on the primary metric, or (``replacement_rule: prefer_traceable``) non-inferior within a
+     stated margin while replacing an untraceable model (no automatic *stable* promotion — a human decision)
   6. pipeline evaluation with the RC models: E2E words + reading order, tables, fields, benchmark
   7. release-gate snapshot and a report (JSON + Markdown)
 """
@@ -109,13 +110,145 @@ def resumable_run(exp_dir: Path, tracking_db: Path) -> Path | None:
     return next((d for d in runs if d.name not in completed), None)
 
 
+REPLACEMENT_RULES = ("strict", "prefer_traceable")
+MAX_NON_INFERIORITY_MARGIN = 0.05  # metric units; a plan may not tolerate a larger possible loss
+
+
 def activation_decision(better: bool, evidence: dict | None, plan: dict) -> tuple[bool, bool, list[str]]:
-    """(activate, blocked_by_collapse, collapse warnings). The aggregate rule ("at least as good", ADR-0019) is
-    necessary; a significant collapse of a breakdown group (paired test, ADR-0023) blocks activation unless the plan
-    sets ``block_on_collapse: false``."""
+    """(activate, blocked_by_collapse, collapse warnings) under the strict rule. The aggregate rule ("at least as
+    good", ADR-0019) is necessary; a significant collapse of a breakdown group (paired test, ADR-0023) blocks
+    activation unless the plan sets ``block_on_collapse: false``."""
+    d = replacement_decision(better, evidence, plan | {"replacement_rule": "strict"}, {}, higher=True,
+                             active_traceable=True, rc_traceable=True)
+    return d["activate"], d["blocked_by_collapse"], d["collapses"]
+
+
+def traceability(artifact_dir: str | Path) -> tuple[bool, str]:
+    """True when an artifact was trained from a clean, known commit and is not a smoke model (release gates M6 and
+    M8). Unreadable provenance counts as untraceable."""
+    from strataocr.registry.checkpoint import read_provenance
+
+    try:
+        prov = read_provenance(artifact_dir)
+    except Exception as exc:  # noqa: BLE001 - any failure means "not traceable"
+        return False, f"provenance unreadable ({type(exc).__name__})"
+    commit = prov.git_commit or "unknown"
+    ok = commit != "unknown" and not commit.endswith("-dirty") and not prov.smoke_test
+    return ok, f"git_commit={commit[:12]} smoke_test={bool(prov.smoke_test)}"
+
+
+def worst_case_bound(evidence: dict | None, higher: bool) -> float | None:
+    """The paired 95% CI bound of (RC - active) in the 'worse' direction, or None without paired evidence."""
+    if not evidence or evidence.get("test") != "paired_bootstrap" or not evidence.get("ci95"):
+        return None
+    lo, hi = evidence["ci95"]
+    return float(lo) if higher else float(hi)
+
+
+def validate_replacement_settings(plan: dict) -> None:
+    rule = plan.get("replacement_rule", "strict")
+    if rule not in REPLACEMENT_RULES:
+        raise ValidationFailed(f"replacement_rule must be one of {', '.join(REPLACEMENT_RULES)}")
+    for m in plan.get("models", []):
+        margin = m.get("non_inferiority_margin")
+        if margin is None:
+            continue
+        if isinstance(margin, bool) or not isinstance(margin, (int, float)) \
+                or not 0 < margin <= MAX_NON_INFERIORITY_MARGIN:
+            raise ValidationFailed(f"{m.get('name')}: non_inferiority_margin must be in (0, "
+                                   f"{MAX_NON_INFERIORITY_MARGIN}]")
+
+
+def replacement_decision(better: bool, evidence: dict | None, plan: dict, model: dict, *, higher: bool,
+                         active_traceable: bool, rc_traceable: bool) -> dict:
+    """Decide whether an RC model replaces the active one (ADR-0019, amended 2026-11-30).
+
+    - ``strict`` (default): the RC must be at least as good on the aggregate primary metric.
+    - ``prefer_traceable``: as strict, and additionally an RC trained from a clean commit (not smoke) replaces an
+      active model that is *not* traceable when it is non-inferior: the worst-case bound of the paired 95% CI of
+      (RC - active) loses at most the model's ``non_inferiority_margin``. Without paired evidence or a margin this
+      path is closed. It cannot replace a traceable model, so it cannot be used to drift accuracy down step by step.
+    A significant collapse of a breakdown group blocks either path (unless ``block_on_collapse: false``)."""
+    rule = plan.get("replacement_rule", "strict")
+    if rule not in REPLACEMENT_RULES:
+        raise ValidationFailed(f"replacement_rule must be one of {', '.join(REPLACEMENT_RULES)}")
     collapses = [w for w in (evidence or {}).get("warnings", []) if "hide" in w]
-    blocked = bool(better and collapses and plan.get("block_on_collapse", True))
-    return bool(better and not blocked and plan.get("activate_if_better", True)), blocked, collapses
+    margin = model.get("non_inferiority_margin")
+    bound = worst_case_bound(evidence, higher)
+    if better:
+        eligible, reason = True, "at least as good on the aggregate primary metric"
+    elif rule != "prefer_traceable":
+        eligible, reason = False, "worse on the aggregate primary metric (strict rule)"
+    elif active_traceable:
+        eligible, reason = False, "worse on aggregate and the active model is already traceable"
+    elif not rc_traceable:
+        eligible, reason = False, "the RC model is not traceable (smoke or unknown/dirty commit)"
+    elif margin is None or bound is None:
+        eligible, reason = False, "no non-inferiority margin or no paired evidence"
+    elif (bound >= -margin) if higher else (bound <= margin):
+        eligible = True
+        reason = (f"non-inferior: paired CI95 worst-case change {bound:+.6f} within margin {margin}; replaces an "
+                  "untraceable active model")
+    else:
+        eligible = False
+        reason = f"not non-inferior: paired CI95 worst-case change {bound:+.6f} exceeds margin {margin}"
+    blocked = bool(eligible and collapses and plan.get("block_on_collapse", True))
+    if blocked:
+        reason += "; blocked by a breakdown-group collapse"
+    activate = bool(eligible and not blocked and plan.get("activate_if_better", True))
+    return {"activate": activate, "blocked_by_collapse": blocked, "collapses": collapses, "rule": rule,
+            "reason": reason, "worst_case_change": bound, "non_inferiority_margin": margin,
+            "active_traceable": active_traceable, "rc_traceable": rc_traceable}
+
+
+def redecide(rc_dir: Path, artifacts: Path, *, rule: str | None = None, margins: dict[str, float] | None = None,
+             apply: bool = False) -> list[dict]:
+    """Re-apply a replacement rule to an RC's recorded comparison evidence without retraining. A model whose active
+    version changed since the RC compared it is skipped (its evidence is stale). With ``apply`` the eligible RC
+    models are activated (audited as ``release-decide``). The result is written next to the RC state."""
+    from strataocr.registry.registry import ModelRegistry
+
+    state = json.loads((rc_dir / "state.json").read_text(encoding="utf-8"))
+    plan = yaml.safe_load((rc_dir / "plan.yaml").read_text(encoding="utf-8"))
+    if rule is not None:
+        plan["replacement_rule"] = rule
+    for m in plan["models"]:
+        if margins and m["name"] in margins:
+            m["non_inferiority_margin"] = margins[m["name"]]
+    validate_replacement_settings(plan)
+    models = {m["name"]: m for m in plan["models"]}
+    reg = ModelRegistry(artifacts)
+    out = []
+    for d in state["steps"].get("compare", []):
+        cur = reg.active(d["family"])
+        row: dict[str, Any] = {"model": d["model"], "family": d["family"], "rc_version": d["rc_version"],
+                               "active_version": cur["version"] if cur else None}
+        if cur is not None and cur["version"] == d["rc_version"]:
+            out.append(row | {"activate": False, "reason": "already active"})
+            continue
+        if (cur["version"] if cur else None) != d["active_version"]:
+            out.append(row | {"activate": False, "reason": "active model changed since the RC comparison (stale)"})
+            continue
+        higher = bool(d["higher_is_better"])
+        rc_val, cur_val = d["rc_value"], d["active_value"]
+        better = cur_val is None or (rc_val >= cur_val if higher else rc_val <= cur_val)
+        rc_tr, rc_why = traceability(reg.get(d["family"], d["rc_version"])["artifact_dir"])
+        cur_tr, cur_why = traceability(cur["artifact_dir"]) if cur else (False, "none active")
+        dec = replacement_decision(better, d.get("evidence"), plan, models.get(d["model"], {}), higher=higher,
+                                   active_traceable=cur_tr, rc_traceable=rc_tr)
+        row |= dec | {"metric": d["metric"], "rc_value": rc_val, "active_value": cur_val,
+                      "rc_provenance": rc_why, "active_provenance": cur_why, "applied": False}
+        if apply and dec["activate"]:
+            reg.activate(d["family"], d["rc_version"], actor="release-decide")
+            row["applied"] = True
+        out.append(row)
+    record = {"created_at": datetime.now(UTC).isoformat(timespec="seconds"), "rc": state.get("name"),
+              "commit": state.get("commit"), "rule": plan.get("replacement_rule", "strict"),
+              "margins": {k: v.get("non_inferiority_margin") for k, v in models.items()}, "applied": apply,
+              "decisions": out}
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    atomic_write_json(rc_dir / "reports" / f"redecide-{stamp}.json", record)
+    return out
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -455,7 +588,12 @@ class RCBuild:
                                         "warnings": c["warnings"]}
                 except Exception as exc:  # noqa: BLE001 - evidence must never break a build
                     self.log(f"comparison evidence unavailable for {m['name']}: {type(exc).__name__}")
-            activate, blocked, collapses = activation_decision(better, evidence, self.plan)
+            rc_tr, rc_why = traceability(rc["artifact"])
+            cur_tr, cur_why = traceability(cur["artifact_dir"]) if cur is not None else (False, "none active")
+            dec = replacement_decision(better, evidence, self.plan, m, higher=higher, active_traceable=cur_tr,
+                                       rc_traceable=rc_tr)
+            activate, blocked, collapses = dec["activate"], dec["blocked_by_collapse"], dec["collapses"]
+            self.log(f"{m['name']}: {'activate' if activate else 'keep active'} ({dec['reason']})")
             if blocked:
                 self.log(f"{m['name']}: not activated despite the aggregate rule: {'; '.join(collapses)}")
             if activate:
@@ -474,6 +612,10 @@ class RCBuild:
                     "blocked_by_collapse": blocked,
                     "split": f"{Path(manifest).parent.name}:{ev.get('split', 'test')}",
                     "evidence": evidence,
+                    "rule": dec["rule"],
+                    "reason": dec["reason"],
+                    "rc_provenance": rc_why,
+                    "active_provenance": cur_why,
                 }
             )
         self.mark("compare", decisions)
@@ -577,6 +719,7 @@ print(json.dumps(res))
         return path
 
     def build(self) -> Path:
+        validate_replacement_settings(self.plan)  # fail before hours of training, not at the comparison step
         self.preflight()
         self.worktree()
         self.datasets()

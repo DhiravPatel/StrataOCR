@@ -1,8 +1,7 @@
-"""TOTP (RFC 6238 / RFC 4226) for Studio MFA (T-049, ADR-0024 - Proposed). Standard library only.
+"""TOTP (RFC 6238 / RFC 4226) for Studio MFA (T-049, ADR-0024). Standard library only.
 
-Only the algorithm lives here. Storing TOTP seeds needs authenticated encryption at rest (seeds cannot be hashed:
-the server must recompute codes). That storage layer is deliberately NOT implemented until the dependency decision
-in ADR-0024 is made; nothing here is wired into login yet.
+The algorithm only. Seeds are sealed at rest by :mod:`strataocr.api.secretbox`, and the sign-in flow lives in
+:mod:`strataocr.api.mfa` and the API.
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ DIGITS = 6
 PERIOD = 30
 SKEW_STEPS = 1  # accept the previous/next 30 s step for clock drift (RFC 6238 §5.2 recommends at most one)
 _DIGESTS = {"SHA1": hashlib.sha1, "SHA256": hashlib.sha256, "SHA512": hashlib.sha512}
+_clock = time.time  # module-level so tests can pin the time
 
 
 def new_secret(nbytes: int = 20) -> bytes:
@@ -41,7 +41,7 @@ def hotp(secret: bytes, counter: int, *, digits: int = DIGITS, algorithm: str = 
 
 
 def time_step(now: float | None = None, period: int = PERIOD) -> int:
-    return int((time.time() if now is None else now) // period)
+    return int((_clock() if now is None else now) // period)
 
 
 def totp(secret: bytes, now: float | None = None, *, digits: int = DIGITS, period: int = PERIOD,

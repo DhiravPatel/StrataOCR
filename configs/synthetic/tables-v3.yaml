@@ -1,0 +1,26 @@
+# T-047: tables-v2 plus *varied* unruled tables (styles none/header/booktabs/stripes, gutters 0.6-1.8 x body, per-column
+# left/right/center alignment, wrapped multi-line cells, empty cells, cell boxes at the visible gutter midpoints).
+# Train/validation only: the test split is a separately seeded dataset (tables-v3-heldout.yaml), so model selection
+# never sees it. Synthetic only: no claim about real tables.
+generator: pages
+seed: 47047
+dataset:
+  id: strata-synth-tables-v3
+  name: StrataOCR synthetic table pages v3
+  version: 0.1.0
+  description: Synthetic table and invoice pages with ruled tables (merged cells) and varied unruled tables (no rules, header underline, booktabs rules, row stripes; narrow gutters, per-column alignment, multi-line and empty cells), word boxes, block regions and per-cell span ground truth.
+output_dir: datasets/synthetic/strata-synth-tables-v3
+languages: {en: 3.0, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.0, ta: 1.0, te: 1.0, kn: 1.0, ml: 1.0, pa: 1.0}
+mix_language: en
+mix_prob: 0.1
+layouts: {table: 3.0, invoice: 2.0, paragraphs: 0.5, form: 0.25, receipt: 0.25}
+splits: {train: 600, validation: 60}
+page_width: [760, 960]
+body_font_size: [14, 24]
+degradation_probability: 0.6
+geometric_probability: 0.3
+emit_blocks: true
+table_merge_probability: 0.4
+table_unruled_probability: 0.5
+table_unruled_variety: true
+workers: 8

@@ -24,6 +24,7 @@ dependencies = [
   "uvicorn>=0.29",
   "python-multipart>=0.0.9",
   "httpx>=0.27",
+  "cryptography>=44",  # AES-256-GCM for MFA seeds at rest (ADR-0024)
 ]
 
 [project.optional-dependencies]

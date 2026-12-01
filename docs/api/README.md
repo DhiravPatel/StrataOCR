@@ -75,6 +75,19 @@ header and a cookie are present, the key wins.
 - Passwords are never accepted on the CLI command line; use the prompt, `--password-stdin` or
   `--generate-password`.
 
+**Multi-factor authentication** (TOTP, RFC 6238; ADR-0024):
+- When a user has MFA, or the workspace policy (`none` / `admin` / `all`) requires it for their role, a correct
+  password does **not** start a session. `/auth/login` answers `{"mfa_required": true, "next": "mfa_verify" |
+  "mfa_enroll", "challenge", "expires_at"}` with no cookie. The challenge is single use, valid for
+  `MFA_CHALLENGE_TTL_S` (300 s) and `MFA_MAX_ATTEMPTS` (5) tries.
+- `mfa_verify`: send the challenge plus a 6-digit authenticator code or an unused recovery code to `/auth/mfa/verify`.
+  A code is accepted once (replays are refused). Wrong codes count toward the account lockout.
+- `mfa_enroll`: `/auth/mfa/enroll/start` with the challenge returns the seed once (`secret`, `otpauth_uri`), and
+  `/auth/mfa/enroll/confirm` with a code returns the session plus ten recovery codes, shown once.
+- Seeds are encrypted with AES-256-GCM under the server key (`STRATAOCR_SECRET_KEY`, or `<data_dir>/keys/secret.key`).
+  If the key is lost or replaced, MFA sign-in fails closed with 503 `mfa_unavailable` until an admin resets that user's MFA.
+- API keys are not subject to MFA.
+
 **Guards:**
 - An admin cannot change their own role or disable themselves.
 - No change may remove a workspace's last active admin; admin users and admin API keys both count, otherwise
@@ -170,6 +183,14 @@ down), `worker_crashed` (the worker child process died while processing the job)
 | DELETE | `/admin/keys/{id}` | admin | revoke; audited |
 | GET | `/audit` | admin | the caller's workspace audit events, newest first, with `meta.pagination.total`. Filters: `action` (exact, or a prefix such as `auth`, `user`, `key`, `document`, `job`), `actor` (key or user id), `since` / `until` (ISO-8601). Each event names its actor (`key_id` + `key_name` or `user_id` + `username`). Never contains document text or filenames |
 | POST | `/auth/login` | – | body `{"username", "password"}`; sets the session cookie; returns `{user, csrf_token, expires_at, idle_timeout_s}` |
+| POST | `/auth/mfa/verify` | challenge | body `{"challenge", "code"}` (authenticator or recovery code); returns the session like `/auth/login`; audited |
+| POST | `/auth/mfa/enroll/start` | session or `enroll` challenge | body `{"challenge"?}`; creates a pending seed, returns `{secret, otpauth_uri, digits, period}` once |
+| POST | `/auth/mfa/enroll/confirm` | session or `enroll` challenge | body `{"challenge"?, "code"}`; enables MFA, signs out other sessions, returns a fresh session plus `recovery_codes` (once); audited |
+| GET | `/auth/mfa` | session | `{enabled, enabled_at, recovery_codes_left, required_by_policy}` |
+| POST | `/auth/mfa/recovery-codes` | session | body `{"code"}` (authenticator code); replaces all recovery codes; audited |
+| POST | `/auth/mfa/disable` | session | body `{"current_password", "code"}`; 403 when the policy requires MFA for the user; audited |
+| POST | `/admin/users/{id}/mfa/reset` | admin | remove another user's MFA and sign them out (not yourself); audited |
+| GET / PUT | `/admin/security/mfa-policy` | admin | body `{"require_mfa_for": "none" \| "admin" \| "all"}`; audited |
 | GET | `/auth/session` | session | the signed-in user and the page's CSRF token (after a reload) |
 | POST | `/auth/logout` | session | revokes the session and clears the cookie; audited |
 | POST | `/auth/password` | session | body `{"current_password", "new_password"}`; signs out all other sessions; returns a fresh session; audited |

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiClient, ApiError, CSRF_HEADER, describeError } from "../api/client";
+import { ApiClient, ApiError, CSRF_HEADER, describeError, isMfaChallenge } from "../api/client";
 import { envelope, errorEnvelope, headersOf, mockFetch } from "./fetchMock";
 
 const KEY = "sk_strata_TESTKEY_abcdefghijklmnopqrstuvwxyz0123456789ABC";
@@ -193,7 +193,8 @@ describe("ApiClient CSRF handling", () => {
   it("login sends credentials only in the JSON body and no auth headers", async () => {
     const f = mockFetch([{ method: "POST", path: "/auth/login", body: envelope({ csrf_token: "new", user: {} }) }]);
     const s = await sessionClient(f).login("alice", "correct horse battery");
-    expect(s.csrf_token).toBe("new");
+    expect(isMfaChallenge(s)).toBe(false);
+    expect(s).toMatchObject({ csrf_token: "new" });
     const [url, init] = f.mock.calls[0]!;
     expect(String(url)).toBe("/api/v1/auth/login");
     expect((init as RequestInit).body).toBe(JSON.stringify({ username: "alice", password: "correct horse battery" }));
@@ -242,5 +243,65 @@ describe("ApiClient CSRF handling", () => {
     expect(e).toBeInstanceOf(ApiError);
     expect(e.status).toBe(422);
     expect(e.code).toBe("validation_failed");
+  });
+});
+
+describe("ApiClient MFA", () => {
+  const CSRF = "csrf-token-in-memory-0123456789";
+
+  function sessionClient(f: typeof fetch, onUnauthorized?: () => void) {
+    return new ApiClient({ getKey: () => null, getCsrfToken: () => CSRF, fetchImpl: f, onUnauthorized });
+  }
+
+  it("recognizes a login MFA challenge", async () => {
+    const challenge = { mfa_required: true, next: "mfa_verify", challenge: "ch-1", expires_at: "2026-11-30T00:05:00Z" };
+    const f = mockFetch([{ method: "POST", path: "/auth/login", body: envelope(challenge) }]);
+    const r = await sessionClient(f).login("alice", "pw");
+    expect(isMfaChallenge(r)).toBe(true);
+  });
+
+  it("sends the challenge steps anonymously and signed-in steps with the CSRF token", async () => {
+    const f = mockFetch([
+      { method: "POST", path: "/auth/mfa/verify", body: envelope({ csrf_token: "x" }) },
+      { method: "POST", path: "/auth/mfa/enroll/start", body: envelope({ secret: "S" }) },
+      { method: "POST", path: "/auth/mfa/enroll/confirm", body: envelope({ csrf_token: "y", recovery_codes: [] }) },
+    ]);
+    const c = sessionClient(f);
+    await c.mfaVerify("ch-1", "123456");
+    await c.mfaEnrollStart("ch-2");
+    await c.mfaEnrollConfirm("123456", "ch-2");
+    await c.mfaEnrollStart();
+    await c.mfaEnrollConfirm("654321");
+    const calls = f.mock.calls;
+    expect(JSON.parse(String((calls[0]![1] as RequestInit).body))).toEqual({ challenge: "ch-1", code: "123456" });
+    for (const call of calls.slice(0, 3)) expect(headersOf(call)[CSRF_HEADER]).toBeUndefined();
+    expect(JSON.parse(String((calls[3]![1] as RequestInit).body))).toEqual({});
+    expect(JSON.parse(String((calls[4]![1] as RequestInit).body))).toEqual({ code: "654321" });
+    for (const call of calls.slice(3)) expect(headersOf(call)[CSRF_HEADER]).toBe(CSRF);
+  });
+
+  it("does not end the session on a wrong second-factor code (401) but does elsewhere", async () => {
+    const bad = { status: 401, body: errorEnvelope("unauthorized", "invalid authentication code") };
+    const f = mockFetch([
+      { method: "POST", path: "/auth/mfa/disable", ...bad },
+      { method: "POST", path: "/auth/mfa/recovery-codes", ...bad },
+      { method: "POST", path: "/auth/mfa/enroll/confirm", ...bad },
+      { method: "GET", path: "/auth/mfa", ...bad },
+    ]);
+    const onUnauthorized = vi.fn();
+    const c = sessionClient(f, onUnauthorized);
+    const e = (await c.mfaDisable("pw", "000000").catch((x: unknown) => x)) as ApiError;
+    await c.mfaRegenerateRecoveryCodes("000000").catch(() => undefined);
+    await c.mfaEnrollConfirm("000000").catch(() => undefined);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(e.status).toBe(401);
+    expect(describeError(e)).toBe("invalid authentication code");
+    await c.mfaStatus().catch(() => undefined);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains mfa_unavailable", () => {
+    const e = new ApiError({ code: "mfa_unavailable", message: "MFA cannot be verified on this server", status: 503 });
+    expect(describeError(e)).toContain("Ask an admin to reset your MFA");
   });
 });

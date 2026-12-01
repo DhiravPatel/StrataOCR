@@ -1,9 +1,9 @@
 // Settings sections for password accounts: "Your account" (change your own password, session mode only)
-// and "Users" (admin: create, change role, disable/enable, reset password).
+// and "Users" (admin: create, change role, disable/enable, reset password, reset MFA, workspace MFA policy).
 // Passwords are never stored: form fields are cleared after every submit, and a server-generated one-time
 // password is held only in component state until the admin hides it or leaves the page.
 import { useId, useState, type FormEvent } from "react";
-import type { Role, UserInfo } from "../api/types";
+import type { MfaPolicyValue, Role, UserInfo } from "../api/types";
 import { useApi, useAuth } from "../lib/auth";
 import { useAsync } from "../lib/hooks";
 import { formatTime } from "../lib/format";
@@ -124,7 +124,87 @@ type Pending =
   | { kind: "role"; user: UserInfo; role: Role }
   | { kind: "disable"; user: UserInfo }
   | { kind: "enable"; user: UserInfo }
-  | { kind: "reset"; user: UserInfo };
+  | { kind: "reset"; user: UserInfo }
+  | { kind: "mfa_reset"; user: UserInfo };
+
+const MFA_POLICY_LABELS: Record<MfaPolicyValue, string> = {
+  none: "Nobody (optional for everyone)",
+  admin: "Admins",
+  all: "Everyone",
+};
+
+/** Workspace policy: which roles must use two-factor authentication. */
+function MfaPolicyForm() {
+  const api = useApi();
+  const policy = useAsync((s) => api.mfaPolicy(s), [api]);
+  const [choice, setChoice] = useState<MfaPolicyValue | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState("");
+  const selectId = useId();
+  const helpId = useId();
+  const current = policy.data?.require_mfa_for;
+  const selected = choice ?? current ?? "none";
+  const choices = policy.data?.choices ?? (["none", "admin", "all"] as MfaPolicyValue[]);
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setNotice("");
+    try {
+      const r = await api.setMfaPolicy(selected);
+      setChoice(null);
+      policy.reload();
+      setNotice(`Two-factor authentication is now required for: ${MFA_POLICY_LABELS[r.require_mfa_for] ?? r.require_mfa_for}.`);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSave} aria-label="Two-factor policy" className="mb-4 space-y-2 border-b border-slate-200 pb-4" noValidate>
+      {policy.loading && !policy.data ? <Loading label="Loading two-factor policy…" /> : null}
+      <ErrorNotice error={policy.error} title="Could not load the two-factor policy" />
+      {policy.data ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor={selectId} className="block text-sm font-medium">
+              Require two-factor authentication for
+            </label>
+            <select
+              id={selectId}
+              aria-describedby={helpId}
+              value={selected}
+              onChange={(e) => {
+                setNotice("");
+                setChoice(e.target.value as MfaPolicyValue);
+              }}
+              className={FIELD}
+            >
+              {choices.map((c) => (
+                <option key={c} value={c}>
+                  {MFA_POLICY_LABELS[c] ?? c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Button type="submit" variant="primary" disabled={saving || selected === current}>
+            {saving ? "Saving…" : "Save policy"}
+          </Button>
+        </div>
+      ) : null}
+      <p id={helpId} className="text-xs text-slate-600">
+        Covered users without two-factor authentication must set it up at their next sign-in (including you). Sessions that are already open
+        continue until they expire.
+      </p>
+      <ErrorNotice error={error} title="Could not change the two-factor policy" />
+      <LiveStatus>{notice}</LiveStatus>
+    </form>
+  );
+}
 
 function isLocked(u: UserInfo): boolean {
   return !!u.locked_until && new Date(u.locked_until).getTime() > Date.now();
@@ -225,6 +305,9 @@ export function UserManagement() {
       } else if (pending.kind === "disable" || pending.kind === "enable") {
         await api.updateUser(u.id, { disabled: pending.kind === "disable" });
         setNotice(`${u.username} ${pending.kind === "disable" ? "disabled; their sessions were signed out" : "enabled"}.`);
+      } else if (pending.kind === "mfa_reset") {
+        const r = await api.resetUserMfa(u.id);
+        setNotice(`Two-factor authentication reset for ${u.username}; ${r.sessions_revoked} session(s) signed out.`);
       } else {
         const r = await api.resetUserPassword(u.id);
         if (r.password) setOneTime({ username: r.username, password: r.password, warning: r.warning ?? "", what: "reset" });
@@ -245,11 +328,13 @@ export function UserManagement() {
         disable: { title: "Disable user?", label: "Disable" },
         enable: { title: "Enable user?", label: "Enable" },
         reset: { title: "Reset password?", label: "Reset password" },
+        mfa_reset: { title: "Reset two-factor authentication?", label: "Reset MFA" },
       }[pending.kind]
     : { title: "", label: "" };
 
   return (
     <Card title="Users (password sign-in)" className="xl:col-span-2">
+      <MfaPolicyForm />
       <form onSubmit={onCreate} aria-label="Create user" className="flex flex-wrap items-end gap-3" noValidate>
         <div>
           <label htmlFor={userId} className="block text-sm font-medium">
@@ -329,6 +414,7 @@ export function UserManagement() {
                   <th scope="col" className="py-1 pr-2">Display name</th>
                   <th scope="col" className="py-1 pr-2">Role</th>
                   <th scope="col" className="py-1 pr-2">State</th>
+                  <th scope="col" className="py-1 pr-2">MFA</th>
                   <th scope="col" className="py-1 pr-2">Last sign-in</th>
                   <th scope="col" className="py-1 pr-2">Password changed</th>
                   <th scope="col" className="py-1"><span className="sr-only">Actions</span></th>
@@ -371,6 +457,16 @@ export function UserManagement() {
                           <StatusBadge status="live" label="active" />
                         )}
                       </td>
+                      <td className="py-1 pr-2">
+                        {u.mfa_enabled ? (
+                          <StatusBadge status="live" label="enabled" />
+                        ) : (
+                          <>
+                            <span aria-hidden="true">—</span>
+                            <span className="sr-only">not enabled</span>
+                          </>
+                        )}
+                      </td>
                       <td className="py-1 pr-2 text-xs">{formatTime(u.last_login_at)}</td>
                       <td className="py-1 pr-2 text-xs">{formatTime(u.password_changed_at)}</td>
                       <td className="whitespace-nowrap py-1">
@@ -396,6 +492,18 @@ export function UserManagement() {
                         >
                           Reset password
                         </Button>
+                        {!self && u.mfa_enabled ? (
+                          <Button
+                            variant="ghost"
+                            aria-label={`Reset MFA for ${u.username}`}
+                            onClick={() => {
+                              setActionError(null);
+                              setPending({ kind: "mfa_reset", user: u });
+                            }}
+                          >
+                            Reset MFA
+                          </Button>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -432,6 +540,12 @@ export function UserManagement() {
           <p>
             A new one-time password will be generated for <strong>{pending.user.username}</strong> and all their sessions will be signed out
             {pending.user.id === identity?.user_id ? " (including this one: you will need to sign in again)" : ""}.
+          </p>
+        ) : pending?.kind === "mfa_reset" ? (
+          <p>
+            The authenticator and recovery codes of <strong>{pending.user.username}</strong> will be removed and all their sessions signed out.
+            Do this only after confirming their identity (for example, a lost device). If the workspace policy requires two-factor
+            authentication, they set it up again at their next sign-in.
           </p>
         ) : null}
         <div className="mt-2">

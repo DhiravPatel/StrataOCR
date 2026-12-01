@@ -23,6 +23,15 @@ import type {
   AuditQuery,
   CreatedUser,
   PasswordResetResult,
+  LoginResponse,
+  MfaChallenge,
+  MfaEnrolledSession,
+  MfaEnrollment,
+  MfaPolicy,
+  MfaPolicyValue,
+  MfaResetResult,
+  MfaStatus,
+  RecoveryCodes,
   SessionInfo,
   UserInfo,
   Capabilities,
@@ -82,6 +91,11 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Send no Authorization / CSRF header (health endpoints, login, session probe). */
   anonymous?: boolean;
+  /**
+   * Do not treat a 401 as "the session ended". Used where the server answers 401 for a wrong second-factor code
+   * while the session itself stays valid (the caller re-checks the session; see lib/auth.tsx).
+   */
+  keepSessionOn401?: boolean;
 }
 
 export interface ApiClientOptions {
@@ -188,7 +202,7 @@ export class ApiClient {
     }
   }
 
-  private async toError(res: Response): Promise<ApiError> {
+  private async toError(res: Response, keepSessionOn401 = false): Promise<ApiError> {
     const headerRid = res.headers.get("x-request-id");
     const retryAfter = parseRetryAfter(res.headers.get("retry-after"));
     let parsed: unknown = null;
@@ -197,7 +211,7 @@ export class ApiClient {
     } catch {
       parsed = null;
     }
-    if (res.status === 401) this.onUnauthorized?.();
+    if (res.status === 401 && !keepSessionOn401) this.onUnauthorized?.();
     if (isEnvelope(parsed) && parsed.error) {
       return new ApiError({
         code: parsed.error.code,
@@ -219,7 +233,7 @@ export class ApiClient {
   /** Perform a request and unwrap the {data, meta, error} envelope. */
   async request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<ApiResponse<T>> {
     const res = await this.send(method, path, opts);
-    if (!res.ok) throw await this.toError(res);
+    if (!res.ok) throw await this.toError(res, opts.keepSessionOn401);
     let parsed: unknown;
     try {
       parsed = await res.json();
@@ -273,9 +287,12 @@ export class ApiClient {
   }
 
   // ------------------------------------------------------------ browser sessions
-  /** Password sign-in. Sets the HttpOnly session cookie; returns the page's CSRF token. */
-  async login(username: string, password: string): Promise<SessionInfo> {
-    return (await this.request<SessionInfo>("POST", "/auth/login", { json: { username, password }, anonymous: true })).data;
+  /**
+   * Password sign-in. Either sets the HttpOnly session cookie and returns the page's CSRF token, or (no cookie)
+   * returns an MFA challenge for the second step: see isMfaChallenge().
+   */
+  async login(username: string, password: string): Promise<LoginResponse> {
+    return (await this.request<LoginResponse>("POST", "/auth/login", { json: { username, password }, anonymous: true })).data;
   }
   /** Current cookie session (after a page reload). 401 when there is none. */
   session(signal?: AbortSignal) {
@@ -289,6 +306,43 @@ export class ApiClient {
     return (
       await this.request<SessionInfo>("POST", "/auth/password", {
         json: { current_password: currentPassword, new_password: newPassword },
+      })
+    ).data;
+  }
+
+  // ------------------------------------------------------------ two-factor authentication (TOTP)
+  /** Second sign-in step: a 6-digit authenticator code or a recovery code. Sets the session cookie. */
+  async mfaVerify(challenge: string, code: string): Promise<SessionInfo> {
+    return (await this.request<SessionInfo>("POST", "/auth/mfa/verify", { json: { challenge, code }, anonymous: true })).data;
+  }
+  /**
+   * Start enrolling an authenticator. With `challenge` (from a login that answered next=mfa_enroll) the request is
+   * anonymous; without it, it belongs to the signed-in session (CSRF header).
+   */
+  async mfaEnrollStart(challenge?: string): Promise<MfaEnrollment> {
+    const opts: RequestOptions = challenge ? { json: { challenge }, anonymous: true } : { json: {} };
+    return (await this.request<MfaEnrollment>("POST", "/auth/mfa/enroll/start", opts)).data;
+  }
+  /** Activate the pending authenticator. Returns a NEW session (new CSRF token) and recovery codes shown once. */
+  async mfaEnrollConfirm(code: string, challenge?: string): Promise<MfaEnrolledSession> {
+    const opts: RequestOptions = challenge
+      ? { json: { challenge, code }, anonymous: true }
+      : { json: { code }, keepSessionOn401: true };
+    return (await this.request<MfaEnrolledSession>("POST", "/auth/mfa/enroll/confirm", opts)).data;
+  }
+  mfaStatus(signal?: AbortSignal) {
+    return this.get<MfaStatus>("/auth/mfa", undefined, signal);
+  }
+  /** Replace all recovery codes; needs a current 6-digit authenticator code. */
+  async mfaRegenerateRecoveryCodes(code: string): Promise<RecoveryCodes> {
+    return (await this.request<RecoveryCodes>("POST", "/auth/mfa/recovery-codes", { json: { code }, keepSessionOn401: true })).data;
+  }
+  /** Turn off your own MFA. Every session is signed out and a new one (new CSRF token) is returned. */
+  async mfaDisable(currentPassword: string, code: string): Promise<SessionInfo> {
+    return (
+      await this.request<SessionInfo>("POST", "/auth/mfa/disable", {
+        json: { current_password: currentPassword, code },
+        keepSessionOn401: true,
       })
     ).data;
   }
@@ -492,9 +546,24 @@ export class ApiClient {
     const json = password === undefined ? {} : { password };
     return (await this.request<PasswordResetResult>("POST", `/admin/users/${encodeURIComponent(id)}/password`, { json })).data;
   }
+  /** Remove another user's MFA (lost device); signs them out. 403 for yourself. */
+  async resetUserMfa(id: string): Promise<MfaResetResult> {
+    return (await this.request<MfaResetResult>("POST", `/admin/users/${encodeURIComponent(id)}/mfa/reset`)).data;
+  }
+  mfaPolicy(signal?: AbortSignal) {
+    return this.get<MfaPolicy>("/admin/security/mfa-policy", undefined, signal);
+  }
+  async setMfaPolicy(requireMfaFor: MfaPolicyValue): Promise<MfaPolicy> {
+    return (await this.request<MfaPolicy>("PUT", "/admin/security/mfa-policy", { json: { require_mfa_for: requireMfaFor } })).data;
+  }
   listAudit(q: AuditQuery = {}, signal?: AbortSignal) {
     return this.page<AuditEvent>("/audit", { ...q }, signal);
   }
+}
+
+/** True when POST /auth/login answered with a second-factor challenge instead of a session. */
+export function isMfaChallenge(r: LoginResponse): r is MfaChallenge {
+  return (r as Partial<MfaChallenge>).mfa_required === true;
 }
 
 /** Human-readable explanation for well-known error codes (docs/api/README.md). */
@@ -511,10 +580,15 @@ export function describeError(e: unknown): string {
       result_not_ready: "No succeeded OCR result exists yet.",
       limit_exceeded: "The file exceeds a server limit.",
       input_rejected: "The server rejected the input (unsupported or empty file).",
+      mfa_unavailable: "Two-factor authentication cannot be checked on this server. Ask an admin to reset your MFA.",
     };
     // "forbidden" is also used for a wrong current password or acting on yourself: only add the role hint
     // when the server message is about the role.
-    const hint = e.code === "forbidden" && !/^role '/.test(e.message) ? undefined : hints[e.code];
+    // A wrong authentication code or an expired sign-in step is also "unauthorized"; the server message says enough.
+    const hint =
+      (e.code === "forbidden" && !/^role '/.test(e.message)) || (e.code === "unauthorized" && /authentication code|challenge/.test(e.message))
+        ? undefined
+        : hints[e.code];
     return hint && hint !== e.message ? `${e.message} — ${hint}` : e.message;
   }
   if (e instanceof Error) return e.message;

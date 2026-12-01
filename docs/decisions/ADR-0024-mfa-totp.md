@@ -1,15 +1,16 @@
 # ADR-0024: Multi-factor authentication (TOTP) for Studio users
 
 ## Status
-**Proposed. Blocked on a dependency decision.** Only the RFC 6238 algorithm is implemented (`strataocr/api/totp.py`,
-tested against the RFC 4226 Appendix D and RFC 6238 Appendix B vectors). Nothing is wired into login yet.
+**Accepted (2026-11-30).** The owner asked for the pending work to be finished production-ready, which settles the
+dependency question in favour of option A: `cryptography` (pyca) is now a pinned dependency (`requirements.lock`,
+`pip-audit` clean, in the SBOM). The full flow is implemented and tested (`tests/security/test_mfa.py`).
 
 ## Context
 ADR-0021 added password sign-in and listed "no MFA" as a known gap in the threat model. Admin accounts can create
 users, issue API keys and export annotation datasets, so a stolen admin password currently means full workspace
 compromise.
 
-## Decision (intended)
+## Decision
 1. **TOTP** (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step of skew), compatible with standard authenticator apps.
    - Enrollment shows the seed once (`otpauth://` URI) and requires one valid code before MFA is active.
    - Ten single-use recovery codes are hashed like passwords.
@@ -40,3 +41,21 @@ session, an attempt to install `cryptography` was refused by the environment's p
 ## Consequences (once accepted)
 - Backups would contain encrypted seeds. The key must be backed up separately, or enrolled users lose MFA on restore.
 - No SMS or e-mail factors: they would need network services, which the project forbids at runtime.
+
+## Implementation (2026-11-30)
+| Part | Where | Notes |
+|---|---|---|
+| Sealed seeds | `strataocr/api/secretbox.py` | AES-256-GCM, random 96-bit nonce, associated data `totp:<user id>` (a seed moved to another row does not decrypt). Format `v1.<key id>.<b64>`; a different key fails with `SecretKeyMismatch` |
+| Server key | `STRATAOCR_SECRET_KEY` (32 bytes base64url, `strataocr admin secret-keygen`) or `<data_dir>/keys/secret.key` (0600, created on first use) | `keys/` is **excluded from backups** (`SKIP_TOP_DIRS`), so a stolen backup cannot open the seeds. Back the key up separately |
+| Recovery codes | `strataocr/api/mfa.py` | 10 × 80-bit codes, shown once. Stored as HMAC-SHA256(server key, user id + code) instead of a slow password hash: the codes are high-entropy, and the keyed hash means a stolen database without the key cannot be searched offline. A deviation from "hashed like passwords" above, for that reason |
+| Replay | `Store.mfa_advance_step` | atomic compare-and-set of the last used step: a code (or a concurrent duplicate request) is accepted once |
+| Two-step sign-in | `POST /auth/login` → `{mfa_required, next, challenge}`; `POST /auth/mfa/verify` | challenge: 256-bit, stored hashed, single use, 5 min (`MFA_CHALLENGE_TTL_S`), at most 5 attempts (`MFA_MAX_ATTEMPTS`), one open challenge per user. Wrong codes count toward the account lockout. No cookie is set before the second factor |
+| Enrollment | `POST /auth/mfa/enroll/start`, `/confirm` | signed in, or with an `enroll` challenge when the policy requires MFA at login. Confirming revokes the user's other sessions and returns recovery codes once |
+| Self-service | `GET /auth/mfa`, `POST /auth/mfa/recovery-codes`, `POST /auth/mfa/disable` | disable needs the password and a code, and is refused while the policy covers the user |
+| Policy | `GET/PUT /admin/security/mfa-policy`, `strataocr admin mfa-policy` | `none` (default, also for upgraded databases) / `admin` / `all`. Existing sessions run until they expire (≤ `SESSION_MAX_HOURS`) |
+| Admin reset | `POST /admin/users/{id}/mfa/reset` | revokes sessions; refused for yourself. Local break-glass: `strataocr admin reset-mfa --username <u>` |
+| Fail closed | `mfa_unavailable` (503) | when the seed cannot be opened (key lost or replaced) sign-in stops; an admin restores the key or resets that user's MFA |
+| Audit | `auth.mfa_challenge`, `auth.mfa_enroll_started`, `auth.mfa_enroll`, `auth.mfa_enroll_failed`, `auth.mfa_verify_failed`, `auth.mfa_recovery_used`, `auth.mfa_recovery_regenerated`, `auth.mfa_disable`, `user.mfa_reset`, `workspace.mfa_policy` | codes and seeds are never logged |
+
+API keys are unaffected: MFA protects interactive (password) sign-in. Keys remain long random secrets with roles.
+WebAuthn (option D) stays a possible later addition. Schema migration 4 adds the tables and the workspace column.

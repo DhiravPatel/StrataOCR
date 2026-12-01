@@ -1,34 +1,31 @@
 # NEXT_SESSION
 
-## Last completed (session 13, 2026-11-28)
-**T-052 resolved.** RC1's layout model lost `page_number` (0/27) because pixel-mean cross-entropy gives a ≈24-pixel class ≈0.004% of the gradient, so training from scratch never learns it.
-- Proven with overfit traces (`scripts/layout_overfit_trace.py`).
-- Recipe fix: `data.loss_reduction: pixel_plus_class_mean` with `data.class_mean_mix: 0.2`, chosen on validation.
-- Held-out test: page_number **0.963** (RC1 0.000), overall F 0.946, not worse in the paired test vs RC1 or the active model, no collapse warning.
-- This is now the **RC2 layout recipe**. The model `0.1.0+layout-pixclass20-r2-20261128-053758` stays experimental: production models come from a clean-commit RC build.
-
-Also added:
-- per-class validation F logged during training;
-- RC plan tests that validate overrides.
+## Last completed (session 16, 2026-11-30)
+- **MFA (T-049):** ADR-0024 Accepted. TOTP with sealed seeds, two-step sign-in, recovery codes, workspace policy and
+  admin/CLI reset, in the API and in Studio.
+- **Replacement rule (T-054):** `prefer_traceable` plus `strataocr release decide`.
+- **T-042 closed:** the stem-downsample recognizer is −39% CPU / −29% MPS latency, with CER within noise.
+- **T-047 progress:** the v3b table model is much better on varied unruled tables but misses the 0.96 target (0.896).
+- **Gate P6 passes:** the container builds and runs via colima. `release check`: 27/35.
+- **RC3 plan prepared:** `configs/release/rc3.yaml`.
 
 ## Branch / working tree
-- `master` @ `8df84b2` plus **uncommitted** session 4–13 changes. Do not commit unless the user asks.
-- Experimental, inactive layout models from the investigation: weighted-r2, classmean-r2, pixclass-r2 (all rejected) and pixclass20-r2 (accepted recipe, not activated).
-
-## Tests executed (exact)
-- `.venv/bin/python -m pytest -q -p no:cacheprovider` → `346 passed, 9 warnings in 157.55s`
-- `.venv/bin/ruff check strataocr tests scripts studio/e2e` → All checks passed
-- `.venv/bin/mypy strataocr` → `Success: no issues found in 101 source files`
-- `.venv/bin/strataocr release check` → `production_ready: False (26/35 required gates)`, P7 OK
-- Studio was not changed this session (last run: 120 unit tests, 9 e2e journeys).
+`master` @ `9dd6b0b` plus **uncommitted** session-16 changes (API, release, synthetic tables, Studio, docs, lockfile).
+Do not commit unless the user asks.
 
 ## Next three actions
-1. **Commit (user)**, then build RC2 (`strataocr release build-rc --plan configs/release/rc2.yaml`, detached). Its layout model uses the T-052 recipe. Read the decisions with the paired evidence; the collapse block is active.
-2. **Replacement policy (user decision, now concrete):** RC2's layout will probably be within noise of the active model (as the 0.2-mix experiment was, −0.009, p = 0.16). Under the strict rule it would not replace a model that is fine on aggregate. The options remain: keep strict, or "paired CI not worse + no collapse", optionally with a tolerance.
-3. MFA (T-049) after the dependency decision (ADR-0024). Real held-out data (T-016) via the annotation workflow.
+1. **Owner: activate the traceable RC2 detector** (replaces the pre-commit smoke detector; clears M6/M8 for detection):
+   `.venv/bin/strataocr release decide --rc-dir artifacts/rc/rc2-0e411aad --rule prefer_traceable --margin detector=0.02 --margin layout=0.02 --apply`
+   Roll back with `strataocr models activate 0.1.0+det-smoke-20261125-121651` if needed.
+2. **Owner: commit**, then build RC3 detached:
+   `nohup .venv/bin/strataocr release build-rc --plan configs/release/rc3.yaml > artifacts/logs/rc3-build.log 2>&1 &`
+   Read the decisions in `artifacts/rc/rc3-*/report.md`.
+3. T-047 follow-up: reduce spurious column merges in unruled tables. Choose on validation and confirm on a newly
+   seeded held-out split. Then T-036 (Hindi crop CER 0.153), T-057 (hash-pinned container install) and T-056 (MFA e2e journey).
 
-## Outstanding decisions for the user
-- Commit the session 4–13 work.
-- The replacement policy (see 2).
-- Approve `cryptography` for MFA (ADR-0024).
-- Real documents for held-out evaluation; Docker Desktop for `make docker-build`.
+## Outstanding decisions / inputs for the user
+- Detector activation (above) and the commit.
+- **Licensed real documents** for held-out evaluation (T-016, T-019, T-040): the only path to gates M5/P8 and to
+  any language-support claim.
+- Stable promotion of models (M7) is a human decision after real-data evaluation.
+- Set `STRATAOCR_SECRET_KEY` in deployments (`strataocr admin secret-keygen`) and back it up separately from data backups.

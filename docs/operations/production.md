@@ -82,6 +82,12 @@ The repository reports come from an Apple M4 laptop and synthetic pages.
   the procedure).
 - Backups contain password hashes and API-key hashes, so store and transfer them as sensitive data. Browser
   sessions are never archived: after a restore, everyone signs in again.
+- **MFA server key (ADR-0024).** TOTP seeds in the backup are encrypted. `<data_dir>/keys/` is deliberately **not**
+  in backups, so keep the key separately: set `STRATAOCR_SECRET_KEY` from your secret store
+  (`strataocr admin secret-keygen` prints one), or copy `keys/secret.key` to a separate safe location. If a restore
+  comes without the key, enrolled users get 503 `mfa_unavailable`. Then reset their MFA (`strataocr admin reset-mfa
+  --username <u>`), and they enroll again.
+- To require MFA: `strataocr admin mfa-policy --workspace <ws> --set admin` (or `all`), or use Studio → Users.
 
 ## 7. Supply chain
 - `requirements.lock` is hash-pinned (`make lock`), `make audit` runs pip-audit, and `make sbom` writes a

@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import type { ApiKeyInfo, CreatedApiKey, Role } from "../api/types";
 import { AccountSettings, UserManagement } from "./Users";
+import { TwoFactorSettings } from "./TwoFactor";
 import { useApi, useAuth } from "../lib/auth";
 import { useAsync } from "../lib/hooks";
 import { formatBytes, formatTime } from "../lib/format";
@@ -211,6 +212,7 @@ export function Settings() {
           )}
         </Card>
         {mode === "session" ? <AccountSettings /> : null}
+        {mode === "session" ? <TwoFactorSettings /> : null}
         <Card title="Server limits (from /capabilities)">
           {l ? (
             <KeyValue

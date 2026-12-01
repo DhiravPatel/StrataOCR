@@ -63,7 +63,8 @@ def gt_tables(rec, matrix: np.ndarray | None = None) -> dict[str, dict]:
             m = _CELL_GROUP.match(g.group)
             if m:
                 cell_regions[m[1]][(int(m[2]), int(m[3]))] = (int(m[4]), int(m[5]))
-    styles = {t["id"]: t.get("ruling", "unspecified") for t in (rec.meta or {}).get("tables", [])}
+    metas = {t["id"]: t for t in (rec.meta or {}).get("tables", [])}
+    styles = {k: v.get("ruling", "unspecified") for k, v in metas.items()}
     for t in list(tables):
         ws = tables[t]["words"]
         pts = np.concatenate([_transform(g.polygon, matrix) for _, _, g in ws])
@@ -78,9 +79,27 @@ def gt_tables(rec, matrix: np.ndarray | None = None) -> dict[str, dict]:
         tables[t]["n_rows"] = max(r + rs for (r, _), (rs, _) in cells.items())
         tables[t]["n_cols"] = max(c + cs for (_, c), (_, cs) in cells.items())
         tables[t]["ruling"] = styles.get(t, "unspecified")
+        tables[t]["variety"] = _variety_tags(metas.get(t, {}))
         tables[t]["has_spans"] = any(rs > 1 or cs > 1 for rs, cs in cells.values())
         tables[t]["cells_complete"] = t in cell_regions  # else empty cells are unknown to the GT
     return dict(tables)
+
+
+UNRULED_STYLES = ("header", "none", "booktabs", "stripes")  # booktabs/stripes: T-047 varied unruled tables
+
+
+def _variety_tags(meta: dict) -> list[str]:
+    """Breakdown tags of a T-047 varied unruled table (absent from older datasets, so their reports are unchanged)."""
+    tags = []
+    if meta.get("multiline"):
+        tags.append("multiline")
+    if meta.get("ragged"):
+        tags.append("ragged")
+    if any(a != "left" for a in meta.get("align", [])):
+        tags.append("aligned")
+    if "gutter_body" in meta and float(meta["gutter_body"]) < 1.0:
+        tags.append("narrow_gap")
+    return tags
 
 
 _COUNTERS = (
@@ -150,12 +169,13 @@ def evaluate_table_structure(
         tabs = gt_tables(r, matrix)
         geometric = any(op in GEOMETRIC_OPS for op in (r.meta or {}).get("degradations", []))
         for tid, t in tabs.items():
-            unruled = t["ruling"] in ("header", "none")
+            unruled = t["ruling"] in UNRULED_STYLES
             keys = ["all", "ruled" if t["ruling"] == "full" else "unruled" if unruled else "unspecified_ruling"]
             keys.append("with_spans" if t["has_spans"] else "without_spans")
             keys.append("geometric" if geometric else "no_geometric")
             if unruled:
                 keys.append(f"unruled_{t['ruling']}")
+                keys += [f"unruled_{tag}" for tag in t.get("variety", [])]
             ks = [groups[k] for k in keys]
             row: dict = {"id": f"{r.id}/{tid}", "groups": [k for k in keys if k != "all"]}
             if rows is not None:  # per-table counts (report_version 2); filled by add() below
@@ -244,6 +264,12 @@ def evaluate_table_structure(
                     "unruled",
                     "unruled_header",
                     "unruled_none",
+                    "unruled_booktabs",
+                    "unruled_stripes",
+                    "unruled_multiline",
+                    "unruled_ragged",
+                    "unruled_aligned",
+                    "unruled_narrow_gap",
                     "unspecified_ruling",
                     "with_spans",
                     "without_spans",

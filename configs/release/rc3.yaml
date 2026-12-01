@@ -1,0 +1,52 @@
+# Release candidate 3 (prepared 2026-11-30, not yet built). Build only from a clean commit of the session-16 work:
+#   nohup .venv/bin/strataocr release build-rc --plan configs/release/rc3.yaml > artifacts/logs/rc3-build.log 2>&1 &
+# Changes vs RC2:
+# - replacement_rule prefer_traceable (ADR-0019 amendment 2026-11-30): a clean-commit model may replace an active model
+#   that is NOT traceable (smoke / unknown commit) when the paired CI95 worst case loses at most the stated margin.
+#   Margins are fixed here before the build (conventional 2 F points), not tuned to RC3 results.
+# - table model: the T-047 v3b recipe (varied unruled tables). Its primary comparison split is a NEW, separately
+#   seeded held-out set (seed 91347), because tables-v3-heldout (seed 91047) was already used for two evaluations.
+# Synthetic data only: release gates M5/P8 (real documents) remain blocking.
+name: rc3
+smoke_test: false
+activate_if_better: true
+block_on_collapse: true
+replacement_rule: prefer_traceable
+datasets:
+  - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
+  - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-multiscript-smoke.yaml, id: strata-synth-crops-v1-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-v2.yaml, id: strata-synth-crops-v2-r2, version: 0.2.0}
+  - {base: configs/synthetic/tables-v2.yaml, id: strata-synth-tables-v2-r2, version: 0.2.0}
+  - {base: configs/synthetic/tables-v3b.yaml, id: strata-synth-tables-v3b, version: 0.1.0}
+  - {base: configs/synthetic/tables-v3-heldout.yaml, id: strata-synth-tables-v3-heldout-rc3, version: 0.1.0,
+     overrides: {seed: 91347}}
+models:
+  - name: detector
+    base: configs/detection/smoke.yaml
+    non_inferiority_margin: 0.02
+    evaluate: [{dataset: strata-synth-pages-r2, split: test}]
+  - name: recognizer
+    base: configs/recognition/v3-crops.yaml
+    overrides: {model.stem_downsample: true}  # T-042: -39% CPU / -29% MPS latency, CER change within noise
+    evaluate:
+      - {dataset: strata-synth-crops-v2-r2, split: test}
+      - {dataset: strata-synth-crops-v1-r2, split: test}
+      - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
+  - name: layout
+    base: configs/layout/smoke.yaml
+    overrides: {data.loss_reduction: pixel_plus_class_mean, data.class_mean_mix: 0.2}  # T-052 recipe
+    non_inferiority_margin: 0.02
+    evaluate: [{dataset: strata-synth-layout-r2, split: test}]
+  - name: classifier
+    base: configs/document/classifier-smoke.yaml
+    evaluate: [{dataset: strata-synth-layout-r2, split: test}]
+  - name: table
+    base: configs/tables/learned-v3b.yaml
+    evaluate:
+      - {dataset: strata-synth-tables-v3-heldout-rc3, split: test}
+      - {dataset: strata-synth-tables-v2-r2, split: test}  # regression check on the RC2 split (reported)
+pipeline_evaluation:
+  layout_dataset: strata-synth-layout-r2
+  pages_dataset: strata-synth-pages-r2
+  tables_dataset: strata-synth-tables-v3-heldout-rc3

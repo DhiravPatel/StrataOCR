@@ -67,3 +67,33 @@ An edited plan or recipe therefore retrains. Re-registering the identical artifa
 under the same version fails loudly. The decision records `reused_training`.
 
 The order per stage is: reuse a completed run → resume an interrupted run → train fresh.
+
+## Amendment (2026-11-30): non-inferiority replacement of untraceable models
+**Problem.** The strict rule ("at least as good on aggregate") kept two smoke models trained before the first commit
+(`git_commit=unknown`, `smoke_test=true`) active for detection and layout. RC1 and RC2 trained clean-commit replacements, but they
+were a hair lower on aggregate, within noise in the paired test (ADR-0023). So the production path kept failing release gates M6
+and M8 forever, for a difference the evidence cannot distinguish from zero.
+
+**Decision.** A plan may set `replacement_rule: prefer_traceable` and a per-model `non_inferiority_margin` (metric units,
+at most 0.05). Under that rule an RC model also replaces the active model when all of these hold:
+1. the RC model is traceable (clean known commit, not smoke) and the active model is **not**;
+2. paired evidence exists, and the worst-case bound of the paired 95% CI of (RC − active) loses at most the margin
+   (`ci95[0] ≥ −margin` when higher is better, `ci95[1] ≤ margin` when lower is better);
+3. no breakdown group collapsed (the existing block still applies).
+
+The rule cannot replace a traceable model with a worse one, so repeated RCs cannot drift accuracy down step by step.
+`strict` stays the default. Every decision records `rule`, `reason` and both provenance summaries.
+
+`strataocr release decide --rc-dir <rc> --rule prefer_traceable --margin detector=0.02 [--apply]` re-applies a rule to
+a finished RC's recorded evidence without retraining. It skips a model whose active version changed since the comparison
+(stale evidence), writes `reports/redecide-<ts>.json`, and activates with the registry actor `release-decide`.
+
+**RC2 under this rule** (margins fixed at 0.02 F for detection and layout, a conventional round margin, not tuned to the
+evidence):
+- **Detector:** the RC2 detector qualifies (CI95 [−0.0069, +0.0026]).
+- **Layout:** the RC2 layout does not (worst case −0.0215).
+- **Recognizer:** stays (the active RC1 recognizer is already traceable).
+- **Classifier and table:** RC2 models are already active.
+
+Activating the detector is left to the owner: running it from an automated session was refused by the environment's
+permission policy, and choosing the serving model is an owner decision.

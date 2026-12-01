@@ -563,8 +563,10 @@ def test_retention_purge(tmp_path, tiny_pages_dataset):
 
 def test_schema_migration_table(tmp_path):
     st = Store(tmp_path / "var")
-    assert st.schema_version() == 3
-    assert Store(tmp_path / "var").migrate() == 3  # idempotent
+    from strataocr.api.storage import MIGRATIONS
+
+    assert st.schema_version() == len(MIGRATIONS)
+    assert Store(tmp_path / "var").migrate() == len(MIGRATIONS)  # idempotent
     with sqlite3.connect(st.db_path) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 

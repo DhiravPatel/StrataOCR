@@ -22,6 +22,9 @@ from strataocr.core.hashing import sha256_bytes, sha256_file
 
 MANIFEST = "BACKUP_MANIFEST.json"
 SKIP_SUFFIXES = (".sqlite-wal", ".sqlite-shm", ".tmp")
+# Top-level directories never written to a backup. ``keys`` holds the server secret key (ADR-0024): a backup must not
+# carry the key that decrypts the MFA seeds it also contains. Back the key up separately.
+SKIP_TOP_DIRS = ("experiments", "keys")
 
 
 def _sqlite_snapshot(src: Path) -> bytes:
@@ -53,7 +56,7 @@ def create_backup(roots: dict[str, Path], out_file: Path) -> dict:
             if not root.is_dir():
                 continue
             for path in sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink()):
-                if path.name.endswith(SKIP_SUFFIXES) or "experiments" in path.relative_to(root).parts[:1]:
+                if path.name.endswith(SKIP_SUFFIXES) or path.relative_to(root).parts[0] in SKIP_TOP_DIRS:
                     continue
                 arc = f"{name}/{path.relative_to(root).as_posix()}"
                 data = _sqlite_snapshot(path) if path.suffix == ".sqlite" else path.read_bytes()

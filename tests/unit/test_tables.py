@@ -253,3 +253,69 @@ def test_hybrid_reader_routes_ruled_grids_to_rules_and_the_rest_to_the_model():
     learned = model.recognize_hybrid(img, (30, 32, 310, 126), words, texts)
     assert {"learned_structure", "hybrid_unruled_route"} <= set(learned.warnings) and not learned.ruled
     assert sum(len(c.word_indices) for c in learned.cells) <= len(words)
+
+
+# --- T-047: varied unruled tables --------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def varied_unruled(tmp_path_factory):
+    out = tmp_path_factory.mktemp("tables") / "varied"
+    cfg = _pages_cfg(
+        out,
+        seed=47,
+        layouts={"table": 1, "invoice": 1},
+        languages={"en": 1, "hi": 1},
+        splits={"test": 6},
+        emit_blocks=True,
+        table_merge_probability=0.4,
+        table_unruled_probability=1.0,
+        table_unruled_variety=True,
+        degradation_probability=0.0,
+        geometric_probability=0.0,
+    )
+    return generate_pages(cfg, overwrite=True)
+
+
+def test_varied_unruled_ground_truth_is_consistent(varied_unruled):
+    from strataocr.tables.evaluate import UNRULED_STYLES
+
+    _, recs = load_page_records(varied_unruled, "test")
+    seen_styles, tags = set(), set()
+    for r in recs:
+        meta = {t["id"]: t for t in r.meta["tables"]}
+        for tid, t in gt_tables(r).items():
+            m = meta[tid]
+            seen_styles.add(m["ruling"])
+            assert m["ruling"] in UNRULED_STYLES and m["spans"] == 0
+            assert (t["n_rows"], t["n_cols"]) == (m["rows"], m["cols"])
+            assert len(t["cells"]) == m["rows"] * m["cols"] and all(v == (1, 1) for v in t["cells"].values())
+            rows_with_text = {row for row, _, _ in t["words"]}
+            cols_with_text = {col for _, col, _ in t["words"]}
+            assert rows_with_text == set(range(m["rows"])) and cols_with_text == set(range(m["cols"]))
+            boxes = gt_cell_boxes(r, tid)
+            for row, col, g in t["words"]:  # the gutter-midpoint cell box contains each of its words' centres
+                p = np.asarray(g.polygon)
+                cx, cy = p[:, 0].mean(), p[:, 1].mean()
+                x0, y0, x1, y1, _, _ = boxes[(row, col)]
+                assert x0 <= cx <= x1 and y0 <= cy <= y1
+            tags.update(t["variety"])
+    assert len(seen_styles) >= 3 and tags >= {"aligned"}
+
+
+def test_varied_unruled_oracle_maps_are_recoverable_and_reported(varied_unruled):
+    rep = evaluate_table_structure(varied_unruled, "test", structure_fn=_oracle)
+    assert rep["tables"] > 0 and rep["recognition_failures"] == 0
+    assert rep["table_structure_exact_accuracy"] == 1.0  # a perfect network could get every table right
+    assert rep["breakdown"]["unruled"]["tables"] == rep["tables"]
+    assert any(k.startswith("unruled_") and k not in ("unruled_header", "unruled_none") for k in rep["breakdown"])
+
+
+def test_variety_flag_needs_unruled_tables_to_change_output():
+    """``table_unruled_variety`` only changes tables that are drawn unruled."""
+    base = _pages_cfg("unused", seed=9, layouts={"table": 1}, splits={"train": 1}, table_merge_probability=0.5)
+    off = base.model_dump()
+    on = {**off, "table_unruled_variety": True}  # unruled probability is 0, so no table takes the new path
+    img_a, reg_a, meta_a = render_page(off, 0, 0)
+    img_b, reg_b, meta_b = render_page(on, 0, 0)
+    assert np.array_equal(img_a, img_b) and reg_a == reg_b and meta_a == meta_b

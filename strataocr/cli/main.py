@@ -677,6 +677,28 @@ def cmd_release_build_rc(args) -> int:
     return 0
 
 
+def cmd_release_decide(args) -> int:
+    from strataocr.release.candidate import redecide
+
+    margins = {}
+    for item in args.margin or []:
+        name, _, val = item.partition("=")
+        try:
+            margins[name.strip()] = float(val)
+        except ValueError as exc:
+            raise StrataError(f"--margin expects name=value, got {item!r}") from exc
+    rows = redecide(Path(args.rc_dir), Path(args.artifacts), rule=args.rule, margins=margins, apply=args.apply)
+    if args.json:
+        _print(rows, True)
+    else:
+        for r in rows:
+            verb = "ACTIVATED" if r.get("applied") else ("would activate" if r.get("activate") else "keep active")
+            print(f"{r['model']:<11} {verb:<15} {r['rc_version']}  ({r['reason']})")
+        if not args.apply:
+            print("dry run: pass --apply to activate")
+    return 0
+
+
 def cmd_release_check(args) -> int:
     from strataocr.release.gates import check_release
 
@@ -809,6 +831,37 @@ def cmd_admin_list_users(args) -> int:
         state = "disabled" if u["disabled_at"] else ("locked" if u["locked_until"] else "active")
         print(f"{u['id']}  {u['workspace']}  {u['role']:<8}  {u['username']}  [{state}]  "
               f"last login {u['last_login_at']}")
+    return 0
+
+
+def cmd_admin_reset_mfa(args) -> int:
+    """Local break-glass (ADR-0024): remove a user's MFA, e.g. the only admin lost their device."""
+    store, user = _store_user(args)
+    revoked = store.mfa_remove(user["workspace_id"], user["id"])
+    store.audit(user["workspace_id"], None, "user.mfa_reset", user["id"], None,
+                {"via": "cli", "sessions_revoked": revoked})
+    _print({"username": user["username"], "mfa_removed": True, "sessions_revoked": revoked}, args.json)
+    return 0
+
+
+def cmd_admin_mfa_policy(args) -> int:
+    from strataocr.api.storage import Store
+
+    store = Store(args.data_dir)
+    ws = store.ensure_workspace(args.workspace)
+    if args.set is not None:
+        before = store.set_mfa_policy(ws["id"], args.set)
+        if before != args.set:
+            store.audit(ws["id"], None, "workspace.mfa_policy", ws["id"], None,
+                        {"from": before, "to": args.set, "via": "cli"})
+    _print({"workspace": ws["name"], "require_mfa_for": store.mfa_policy(ws["id"])}, args.json)
+    return 0
+
+
+def cmd_admin_secret_keygen(args) -> int:
+    from strataocr.api.secretbox import ENV_KEY, generate_key
+
+    print(f"{ENV_KEY}={generate_key()}")
     return 0
 
 
@@ -1006,6 +1059,12 @@ def build_parser() -> argparse.ArgumentParser:
     rb = rel.add_parser("build-rc", help="reproducible release-candidate build from the clean HEAD commit")
     rb.add_argument("--plan", required=True)
     rb.set_defaults(fn=cmd_release_build_rc)
+    rd = rel.add_parser("decide", help="re-apply a replacement rule to a finished RC's recorded paired evidence")
+    rd.add_argument("--rc-dir", required=True, help="artifacts/rc/<name>-<commit>")
+    rd.add_argument("--rule", choices=["strict", "prefer_traceable"])
+    rd.add_argument("--margin", action="append", help="per-model non-inferiority margin, e.g. detector=0.01")
+    rd.add_argument("--apply", action="store_true", help="activate eligible RC models (audited)")
+    rd.set_defaults(fn=cmd_release_decide)
 
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
@@ -1046,6 +1105,17 @@ def build_parser() -> argparse.ArgumentParser:
     arp.add_argument("--data-dir", default="var")
     pw_opts(arp)
     arp.set_defaults(fn=cmd_admin_reset_password)
+    amr = ad.add_parser("reset-mfa", help="break-glass: remove a user's MFA and sign them out (audited)")
+    amr.add_argument("--username", required=True)
+    amr.add_argument("--data-dir", default="var")
+    amr.set_defaults(fn=cmd_admin_reset_mfa)
+    amp = ad.add_parser("mfa-policy", help="show or set which roles must use MFA in a workspace")
+    amp.add_argument("--workspace", required=True)
+    amp.add_argument("--set", choices=["none", "admin", "all"])
+    amp.add_argument("--data-dir", default="var")
+    amp.set_defaults(fn=cmd_admin_mfa_policy)
+    akg = ad.add_parser("secret-keygen", help="print a new STRATAOCR_SECRET_KEY (MFA seed encryption key)")
+    akg.set_defaults(fn=cmd_admin_secret_keygen)
     asu = ad.add_parser("set-user", help="change a user's role or disable/enable them (audited)")
     asu.add_argument("--username", required=True)
     asu.add_argument("--role", choices=["admin", "operator", "reviewer", "readonly"])

@@ -107,6 +107,40 @@ def test_activation_requires_the_aggregate_rule_and_no_significant_collapse():
     assert activation_decision(True, None, {"activate_if_better": False})[0] is False
 
 
+def test_prefer_traceable_rule_replaces_only_untraceable_models_within_margin():
+    from strataocr.release.candidate import replacement_decision, validate_replacement_settings
+
+    plan = {"replacement_rule": "prefer_traceable"}
+    det = {"name": "detector", "non_inferiority_margin": 0.01}
+    ev = {"test": "paired_bootstrap", "ci95": [-0.00692, 0.002643], "warnings": ["synthetic data: ..."]}
+
+    def dec(better=False, evidence=ev, model=det, higher=True, active_tr=False, rc_tr=True, p=plan):
+        return replacement_decision(better, evidence, p, model, higher=higher, active_traceable=active_tr,
+                                    rc_traceable=rc_tr)
+
+    assert dec()["activate"] is True  # RC2 detector vs the untraceable smoke detector
+    assert dec(active_tr=True)["activate"] is False  # never replaces a traceable model with a worse one
+    assert dec(rc_tr=False)["activate"] is False
+    assert dec(model={"name": "detector"})["activate"] is False  # no margin -> closed
+    assert dec(evidence={"test": "unpaired_normal_approx", "ci95": None})["activate"] is False
+    assert dec(model={"name": "d", "non_inferiority_margin": 0.005})["activate"] is False  # -0.0069 < -0.005
+    assert dec(p={"replacement_rule": "strict"})["activate"] is False
+    # lower-is-better metrics use the upper bound: CER +0.0066 worst case
+    cer = {"test": "paired_bootstrap", "ci95": [-7.3e-05, 0.006619], "warnings": []}
+    assert dec(evidence=cer, higher=False, model={"non_inferiority_margin": 0.01})["activate"] is True
+    assert dec(evidence=cer, higher=False, model={"non_inferiority_margin": 0.005})["activate"] is False
+    # a collapse blocks the non-inferiority path too
+    col = ev | {"warnings": ["per_class x: 0.9 -> 0.0 (significantly worse); the aggregate metric can hide this"]}
+    d = dec(evidence=col)
+    assert d["activate"] is False and d["blocked_by_collapse"] is True
+    # plan validation
+    validate_replacement_settings({"replacement_rule": "prefer_traceable", "models": [det]})
+    for bad in ({"replacement_rule": "lenient"}, {"models": [{"name": "x", "non_inferiority_margin": 0.5}]},
+                {"models": [{"name": "x", "non_inferiority_margin": True}]}):
+        with pytest.raises(ValidationFailed):
+            validate_replacement_settings(bad)
+
+
 def test_interrupted_training_stage_is_resumed_not_restarted(tmp_path):
     """RC builds take hours: an interrupted stage continues from its checkpoint (tracker status decides)."""
     import os

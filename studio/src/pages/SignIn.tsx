@@ -1,7 +1,10 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
+import type { MfaChallenge, MfaEnrolledSession } from "../api/types";
 import { useAuth } from "../lib/auth";
+import { formatTime } from "../lib/format";
 import { Button, ErrorNotice } from "../components/ui";
+import { CodeField, MfaEnrollmentPanel, RecoveryCodesPanel } from "../components/Mfa";
 
 type Method = "password" | "api_key";
 
@@ -20,7 +23,7 @@ function useCountdown(until: number | null): number {
   return until === null ? 0 : Math.max(0, Math.ceil((until - now) / 1000));
 }
 
-function PasswordForm() {
+function PasswordForm({ onMfa }: { onMfa: (c: MfaChallenge) => void }) {
   const { signInWithPassword } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -38,7 +41,8 @@ function PasswordForm() {
     const pw = password;
     setPassword(""); // never keep the password around longer than the request
     try {
-      await signInWithPassword(username, pw);
+      const r = await signInWithPassword(username, pw);
+      if (r.status === "mfa_required") onMfa(r.challenge);
     } catch (err) {
       setError(err);
       if (err instanceof ApiError && err.status === 429) {
@@ -90,6 +94,109 @@ function PasswordForm() {
       </p>
       <ErrorNotice error={error} title="Sign-in failed" />
     </form>
+  );
+}
+
+/** Remember 429 Retry-After as a deadline (same handling as the password step). */
+function useRateLimit() {
+  const [retryUntil, setRetryUntil] = useState<number | null>(null);
+  const wait = useCountdown(retryUntil);
+  const note = (err: unknown) => {
+    if (err instanceof ApiError && err.status === 429) setRetryUntil(Date.now() + (err.retryAfter ?? 30) * 1000);
+  };
+  return { wait, note };
+}
+
+function ChallengeDeadline({ challenge }: { challenge: MfaChallenge }) {
+  return <p className="text-xs text-slate-600">This sign-in step expires at {formatTime(challenge.expires_at)}; after that, sign in again.</p>;
+}
+
+/** Second step for accounts with MFA: one field for an authenticator code or a recovery code. */
+function MfaVerifyStep({ challenge, onBack }: { challenge: MfaChallenge; onBack: () => void }) {
+  const { verifyMfa } = useAuth();
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const { wait, note } = useRateLimit();
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    const c = code;
+    setCode(""); // a used or wrong code is useless; never keep it around
+    setBusy(true);
+    setError(null);
+    try {
+      await verifyMfa(challenge.challenge, c);
+    } catch (err) {
+      setError(err);
+      note(err);
+      setBusy(false);
+    }
+  }
+
+  const limited = wait > 0;
+  return (
+    <form className="mt-4 space-y-3" onSubmit={onSubmit} aria-label="Two-factor authentication" noValidate>
+      <h2 className="text-base font-semibold">Two-factor authentication</h2>
+      <p className="text-sm text-slate-700">Your password was accepted. Enter a code to finish signing in.</p>
+      <CodeField value={code} onChange={setCode} allowRecovery disabled={busy} />
+      <Button type="submit" variant="primary" disabled={busy || limited || !code.trim()} className="w-full">
+        {busy ? "Verifying…" : "Verify"}
+      </Button>
+      <p role="status" aria-live="polite" className={limited ? "text-sm text-amber-900" : "sr-only"}>
+        {busy ? "Verifying code" : limited ? `Too many attempts. Try again in ${wait} s.` : ""}
+      </p>
+      <ErrorNotice error={error} title="Verification failed" />
+      <ChallengeDeadline challenge={challenge} />
+      <Button variant="ghost" onClick={onBack} disabled={busy}>
+        Back to sign-in
+      </Button>
+    </form>
+  );
+}
+
+/** The workspace requires MFA and this account has none yet: enroll now, then show the recovery codes once. */
+function MfaEnrollStep({ challenge, onBack }: { challenge: MfaChallenge; onBack: () => void }) {
+  const { client, completeSignIn } = useAuth();
+  // The issued session (cookie already set; CSRF token in memory only) is adopted after the codes are saved.
+  const [issued, setIssued] = useState<MfaEnrolledSession | null>(null);
+
+  if (issued) {
+    const { recovery_codes, warning, ...session } = issued;
+    return (
+      <div className="mt-4">
+        <RecoveryCodesPanel
+          codes={recovery_codes}
+          warning={warning}
+          username={session.user.username}
+          doneLabel="Continue to Studio"
+          onDone={async () => {
+            await completeSignIn(session);
+          }}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4 space-y-3">
+      <h2 className="text-base font-semibold">Set up two-factor authentication</h2>
+      <MfaEnrollmentPanel
+        intro={
+          <p className="text-sm text-slate-700">
+            Your workspace requires two-factor authentication for your account. Your password was accepted; add an authenticator app to
+            finish signing in. You will need a code from it every time you sign in.
+          </p>
+        }
+        start={() => client.mfaEnrollStart(challenge.challenge)}
+        confirm={async (code) => {
+          setIssued(await client.mfaEnrollConfirm(code, challenge.challenge));
+        }}
+        onCancel={onBack}
+        startLabel="Begin setup"
+        cancelLabel="Back to sign-in"
+      />
+      <ChallengeDeadline challenge={challenge} />
+    </div>
   );
 }
 
@@ -154,24 +261,34 @@ function ApiKeyForm() {
 export function SignIn() {
   const { sessionExpired, expiredMode } = useAuth();
   const [method, setMethod] = useState<Method>(expiredMode === "api_key" ? "api_key" : "password");
+  // Pending second factor (memory only; dropped on "Back to sign-in" or when signed in).
+  const [mfa, setMfa] = useState<MfaChallenge | null>(null);
 
   return (
     <main id="main" className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
       <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow">
         <h1 className="text-xl font-semibold">Sign in to StrataOCR Studio</h1>
-        {sessionExpired ? (
+        {sessionExpired && !mfa ? (
           <p role="status" className="mt-3 rounded bg-amber-50 p-2 text-sm text-amber-900">
             {expiredMode === "api_key"
               ? "Your session ended: the server rejected the key (invalid or revoked). Sign in again."
               : "Your session ended (expired, signed out elsewhere, or your password changed). Sign in again."}
           </p>
         ) : null}
-        {method === "password" ? <PasswordForm /> : <ApiKeyForm />}
-        <div className="mt-4 border-t border-slate-200 pt-3 text-center">
-          <Button variant="ghost" onClick={() => setMethod(method === "password" ? "api_key" : "password")}>
-            {method === "password" ? "Use an API key instead" : "Use username and password instead"}
-          </Button>
-        </div>
+        {mfa?.next === "mfa_verify" ? (
+          <MfaVerifyStep challenge={mfa} onBack={() => setMfa(null)} />
+        ) : mfa?.next === "mfa_enroll" ? (
+          <MfaEnrollStep challenge={mfa} onBack={() => setMfa(null)} />
+        ) : (
+          <>
+            {method === "password" ? <PasswordForm onMfa={setMfa} /> : <ApiKeyForm />}
+            <div className="mt-4 border-t border-slate-200 pt-3 text-center">
+              <Button variant="ghost" onClick={() => setMethod(method === "password" ? "api_key" : "password")}>
+                {method === "password" ? "Use an API key instead" : "Use username and password instead"}
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     </main>
   );

@@ -26,8 +26,10 @@ The product contract is `docs/StrataOCR_Master_Engineering_Specification.md`. Re
 
 ## Environment facts (verified 2026-11-25)
 - Apple M4, 10 cores, 24 GB RAM, macOS; MPS available; no CUDA.
-- Docker (rechecked 2026-11-28): **not installed**. `/usr/local/bin/docker` is a dangling symlink to a removed Docker.app,
-  so `make docker-build` and gate P6 need a container runtime to be installed first.
+- Docker (2026-11-30): Docker Desktop is gone, so use **colima** (`brew install colima docker docker-buildx`). `~/.docker/config.json`
+  still names Docker Desktop's credsStore/context, so run docker with a separate config:
+  `DOCKER_CONFIG=<dir with {"cliPluginsExtraDirs":["/opt/homebrew/lib/docker/cli-plugins"]}> colima start --cpu 4 --memory 6`,
+  then `make docker-build` (about 33 min on this link). Stop it afterwards with `colima stop`: the VM holds 6 GB.
 - The machine is shared with heavy unrelated workloads (1-minute load averages of 50–300 have been seen). Long training must be
   resumable (`--resume <run dir>`; RC stages resume automatically), and latency is only comparable via
   `strataocr models latency-ab` on a quiet host.

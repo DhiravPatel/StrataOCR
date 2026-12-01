@@ -1,0 +1,877 @@
+{
+ "family": "strataocr-table-split",
+ "a": "0.1.0+rc2-table-20261128-150230",
+ "b": "0.1.0+table-split-v3b-20261130-164040",
+ "comparisons": [
+  {
+   "task": "table",
+   "dataset": {
+    "id": "strata-synth-tables-v2-r2",
+    "version": "0.2.0",
+    "origin": "synthetic",
+    "split": "test",
+    "split_annotations_sha256": "49a98334342f2fce65003d1621668d3710655084b2459123340327ab57961122",
+    "samples": 101
+   },
+   "evaluated_at": {
+    "a": "2026-11-29T05:23:39.484993+00:00",
+    "b": "2026-11-30T17:53:44.728339+00:00"
+   },
+   "comparable": true,
+   "reasons": [],
+   "warnings": [
+    "synthetic data: says nothing about accuracy on real documents",
+    "reports were produced by different evaluator code versions"
+   ],
+   "metrics": [
+    {
+     "metric": "hybrid_cell_structure_f1",
+     "a": 0.997173,
+     "b": 0.997173,
+     "delta": 0.0,
+     "higher_is_better": true,
+     "n_a": 1877,
+     "n_b": 1877,
+     "noise_95": 0.003397,
+     "change": "equal",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "p_value": 1.0,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 101
+     }
+    },
+    {
+     "metric": "hybrid_table_structure_exact_accuracy",
+     "a": 0.980198,
+     "b": 0.980198,
+     "delta": 0.0,
+     "higher_is_better": true,
+     "n_a": 101,
+     "n_b": 101,
+     "noise_95": 0.038426,
+     "change": "equal",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "p_value": 1.0,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 101
+     }
+    },
+    {
+     "metric": "hybrid_span_cell_recall",
+     "a": 1.0,
+     "b": 1.0,
+     "delta": 0.0,
+     "higher_is_better": true,
+     "n_a": 55,
+     "n_b": 55,
+     "noise_95": 0.0,
+     "change": "equal",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "p_value": 1.0,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 101
+     }
+    },
+    {
+     "metric": "learned_cell_structure_f1",
+     "a": 0.991042,
+     "b": 0.995122,
+     "delta": 0.00408,
+     "higher_is_better": true,
+     "n_a": 1877,
+     "n_b": 1877,
+     "noise_95": 0.005301,
+     "change": "within_noise",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.00408,
+      "ci95": [
+       -0.004403,
+       0.011835
+      ],
+      "p_value": 0.293,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 101
+     }
+    },
+    {
+     "metric": "learned_table_structure_exact_accuracy",
+     "a": 0.920792,
+     "b": 0.970297,
+     "delta": 0.049505,
+     "higher_is_better": true,
+     "n_a": 101,
+     "n_b": 101,
+     "noise_95": 0.062212,
+     "change": "within_noise",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.049505,
+      "ci95": [
+       -0.009901,
+       0.108911
+      ],
+      "p_value": 0.114,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 101
+     }
+    }
+   ],
+   "primary": {
+    "metric": "hybrid_cell_structure_f1",
+    "a": 0.997173,
+    "b": 0.997173,
+    "delta": 0.0,
+    "higher_is_better": true,
+    "n_a": 1877,
+    "n_b": 1877,
+    "noise_95": 0.003397,
+    "change": "equal",
+    "test": "paired_bootstrap",
+    "paired": {
+     "delta": 0.0,
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "p_value": 1.0,
+     "resamples": 2000,
+     "seed": 20261126,
+     "n": 101
+    },
+    "b_at_least_as_good": true,
+    "rule": "same rule as release-candidate replacement: at least as good, no tolerance"
+   },
+   "breakdown": {
+    "by": "breakdown",
+    "metric": "table_structure_exact_accuracy",
+    "rows": [
+     {
+      "group": "geometric",
+      "metric": "table_structure_exact_accuracy",
+      "a": 1.0,
+      "b": 1.0,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 13,
+      "n_b": 13,
+      "noise_95": 0.0,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     },
+     {
+      "group": "no_geometric",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.977273,
+      "b": 0.977273,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 88,
+      "n_b": 88,
+      "noise_95": 0.044036,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     },
+     {
+      "group": "ruled",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.986842,
+      "b": 0.986842,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 76,
+      "n_b": 76,
+      "noise_95": 0.036231,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     },
+     {
+      "group": "unruled",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.96,
+      "b": 0.96,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 25,
+      "n_b": 25,
+      "noise_95": 0.108634,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     },
+     {
+      "group": "unruled_header",
+      "metric": "table_structure_exact_accuracy",
+      "a": 1.0,
+      "b": 1.0,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 15,
+      "n_b": 15,
+      "noise_95": 0.0,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     },
+     {
+      "group": "unruled_none",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.9,
+      "b": 0.9,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 10,
+      "n_b": 10,
+      "noise_95": 0.262962,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     },
+     {
+      "group": "with_spans",
+      "metric": "table_structure_exact_accuracy",
+      "a": 1.0,
+      "b": 1.0,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 31,
+      "n_b": 31,
+      "noise_95": 0.0,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     },
+     {
+      "group": "without_spans",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.971429,
+      "b": 0.971429,
+      "delta": 0.0,
+      "higher_is_better": true,
+      "n_a": 70,
+      "n_b": 70,
+      "noise_95": 0.055194,
+      "change": "equal",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "p_value": 1.0,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 101
+      }
+     }
+    ]
+   },
+   "statistics": "paired bootstrap over per-sample results (same sample ids)"
+  },
+  {
+   "task": "table",
+   "dataset": {
+    "id": "strata-synth-tables-v3-heldout",
+    "version": "0.1.0",
+    "origin": "synthetic",
+    "split": "test",
+    "split_annotations_sha256": "f88261b55b15e189f14cf7368c1a5a6d6d0f56701dbb6e983ab8d9c6bab770e3",
+    "samples": 253
+   },
+   "evaluated_at": {
+    "a": "2026-11-30T16:38:49.894600+00:00",
+    "b": "2026-11-30T17:53:39.021507+00:00"
+   },
+   "comparable": true,
+   "reasons": [],
+   "warnings": [
+    "synthetic data: says nothing about accuracy on real documents"
+   ],
+   "metrics": [
+    {
+     "metric": "hybrid_cell_structure_f1",
+     "a": 0.667361,
+     "b": 0.98033,
+     "delta": 0.312969,
+     "higher_is_better": true,
+     "n_a": 4460,
+     "n_b": 4460,
+     "noise_95": 0.014416,
+     "change": "better",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.312969,
+      "ci95": [
+       0.265084,
+       0.361219
+      ],
+      "p_value": 0.0005,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 253
+     }
+    },
+    {
+     "metric": "hybrid_table_structure_exact_accuracy",
+     "a": 0.490119,
+     "b": 0.928854,
+     "delta": 0.438735,
+     "higher_is_better": true,
+     "n_a": 253,
+     "n_b": 253,
+     "noise_95": 0.069268,
+     "change": "better",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.438735,
+      "ci95": [
+       0.375494,
+       0.494071
+      ],
+      "p_value": 0.0005,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 253
+     }
+    },
+    {
+     "metric": "hybrid_span_cell_recall",
+     "a": 0.972222,
+     "b": 0.986111,
+     "delta": 0.013889,
+     "higher_is_better": true,
+     "n_a": 72,
+     "n_b": 72,
+     "noise_95": 0.046602,
+     "change": "within_noise",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.013889,
+      "ci95": [
+       0.0,
+       0.047619
+      ],
+      "p_value": 0.75,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 253
+     }
+    },
+    {
+     "metric": "learned_cell_structure_f1",
+     "a": 0.669928,
+     "b": 0.985829,
+     "delta": 0.315901,
+     "higher_is_better": true,
+     "n_a": 4460,
+     "n_b": 4460,
+     "noise_95": 0.01423,
+     "change": "better",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.315901,
+      "ci95": [
+       0.268197,
+       0.363082
+      ],
+      "p_value": 0.0005,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 253
+     }
+    },
+    {
+     "metric": "learned_table_structure_exact_accuracy",
+     "a": 0.458498,
+     "b": 0.932806,
+     "delta": 0.474308,
+     "higher_is_better": true,
+     "n_a": 253,
+     "n_b": 253,
+     "noise_95": 0.068714,
+     "change": "better",
+     "test": "paired_bootstrap",
+     "paired": {
+      "delta": 0.474308,
+      "ci95": [
+       0.407115,
+       0.533597
+      ],
+      "p_value": 0.0005,
+      "resamples": 2000,
+      "seed": 20261126,
+      "n": 253
+     }
+    }
+   ],
+   "primary": {
+    "metric": "hybrid_cell_structure_f1",
+    "a": 0.667361,
+    "b": 0.98033,
+    "delta": 0.312969,
+    "higher_is_better": true,
+    "n_a": 4460,
+    "n_b": 4460,
+    "noise_95": 0.014416,
+    "change": "better",
+    "test": "paired_bootstrap",
+    "paired": {
+     "delta": 0.312969,
+     "ci95": [
+      0.265084,
+      0.361219
+     ],
+     "p_value": 0.0005,
+     "resamples": 2000,
+     "seed": 20261126,
+     "n": 253
+    },
+    "b_at_least_as_good": true,
+    "rule": "same rule as release-candidate replacement: at least as good, no tolerance"
+   },
+   "breakdown": {
+    "by": "breakdown",
+    "metric": "table_structure_exact_accuracy",
+    "rows": [
+     {
+      "group": "geometric",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.56,
+      "b": 0.92,
+      "delta": 0.36,
+      "higher_is_better": true,
+      "n_a": 25,
+      "n_b": 25,
+      "noise_95": 0.221749,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.36,
+       "ci95": [
+        0.181818,
+        0.55
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "no_geometric",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.482456,
+      "b": 0.929825,
+      "delta": 0.447369,
+      "higher_is_better": true,
+      "n_a": 228,
+      "n_b": 228,
+      "noise_95": 0.072846,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.447368,
+       "ci95": [
+        0.382883,
+        0.508623
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "ruled",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.957983,
+      "b": 0.966387,
+      "delta": 0.008404,
+      "higher_is_better": true,
+      "n_a": 119,
+      "n_b": 119,
+      "noise_95": 0.048457,
+      "change": "within_noise",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.008403,
+       "ci95": [
+        0.0,
+        0.026792
+       ],
+       "p_value": 0.75,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.074627,
+      "b": 0.895522,
+      "delta": 0.820895,
+      "higher_is_better": true,
+      "n_a": 134,
+      "n_b": 134,
+      "noise_95": 0.06828,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.820896,
+       "ci95": [
+        0.747935,
+        0.882353
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_aligned",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.040323,
+      "b": 0.887097,
+      "delta": 0.846774,
+      "higher_is_better": true,
+      "n_a": 124,
+      "n_b": 124,
+      "noise_95": 0.065588,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.846774,
+       "ci95": [
+        0.774766,
+        0.905181
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_booktabs",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.0625,
+      "b": 0.875,
+      "delta": 0.8125,
+      "higher_is_better": true,
+      "n_a": 32,
+      "n_b": 32,
+      "noise_95": 0.142002,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.8125,
+       "ci95": [
+        0.657895,
+        0.9375
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_header",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.05,
+      "b": 0.825,
+      "delta": 0.775,
+      "higher_is_better": true,
+      "n_a": 40,
+      "n_b": 40,
+      "noise_95": 0.135749,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.775,
+       "ci95": [
+        0.61698,
+        0.909091
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_multiline",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.0,
+      "b": 0.881356,
+      "delta": 0.881356,
+      "higher_is_better": true,
+      "n_a": 59,
+      "n_b": 59,
+      "noise_95": 0.082514,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.881356,
+       "ci95": [
+        0.786885,
+        0.959204
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_narrow_gap",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.093023,
+      "b": 0.883721,
+      "delta": 0.790698,
+      "higher_is_better": true,
+      "n_a": 43,
+      "n_b": 43,
+      "noise_95": 0.129298,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.790698,
+       "ci95": [
+        0.653061,
+        0.904762
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_none",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.137931,
+      "b": 0.965517,
+      "delta": 0.827586,
+      "higher_is_better": true,
+      "n_a": 29,
+      "n_b": 29,
+      "noise_95": 0.141992,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.827586,
+       "ci95": [
+        0.666667,
+        0.961538
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_ragged",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.042254,
+      "b": 0.887324,
+      "delta": 0.84507,
+      "higher_is_better": true,
+      "n_a": 71,
+      "n_b": 71,
+      "noise_95": 0.087174,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.84507,
+       "ci95": [
+        0.749925,
+        0.925387
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "unruled_stripes",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.060606,
+      "b": 0.939394,
+      "delta": 0.878788,
+      "higher_is_better": true,
+      "n_a": 33,
+      "n_b": 33,
+      "noise_95": 0.115132,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.878788,
+       "ci95": [
+        0.75,
+        0.973684
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "with_spans",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.954545,
+      "b": 0.977273,
+      "delta": 0.022728,
+      "higher_is_better": true,
+      "n_a": 44,
+      "n_b": 44,
+      "noise_95": 0.07568,
+      "change": "within_noise",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.022727,
+       "ci95": [
+        0.0,
+        0.075
+       ],
+       "p_value": 0.75,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     },
+     {
+      "group": "without_spans",
+      "metric": "table_structure_exact_accuracy",
+      "a": 0.392344,
+      "b": 0.91866,
+      "delta": 0.526316,
+      "higher_is_better": true,
+      "n_a": 209,
+      "n_b": 209,
+      "noise_95": 0.075866,
+      "change": "better",
+      "test": "paired_bootstrap",
+      "paired": {
+       "delta": 0.526316,
+       "ci95": [
+        0.455814,
+        0.589372
+       ],
+       "p_value": 0.0005,
+       "resamples": 2000,
+       "seed": 20261126,
+       "n": 253
+      }
+     }
+    ]
+   },
+   "statistics": "paired bootstrap over per-sample results (same sample ids)"
+  }
+ ],
+ "only_a": [],
+ "only_b": [],
+ "methodology": "Reports are paired by identical split annotations (SHA-256). When both reports have per-sample results for the same samples (report_version 2), better/worse is decided by a paired percentile bootstrap (95% CI of the difference excludes 0; fixed seed). Otherwise noise_95 is an approximate, unpaired 95% band from the reported counts."
+}

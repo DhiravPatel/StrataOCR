@@ -95,6 +95,10 @@ class PagesConfig(_Cfg):
     table_unruled_probability: float = Field(
         0.0, ge=0, le=1, description="per-table chance of no ruling lines (or only a header underline)"
     )
+    # T-047: unruled tables with more variety (styles none/header/booktabs/stripes, narrow gutters, per-column
+    # alignment, multi-line cells, empty cells, cell boxes at the visible gutter midpoints). Off by default, which
+    # keeps every earlier dataset byte-identical (no extra RNG draws).
+    table_unruled_variety: bool = Field(False, description="varied unruled tables (T-047)")
     workers: int = Field(4, ge=1, le=32)
 
 
@@ -129,6 +133,7 @@ class _Composer:
     figures: list[dict] = field(default_factory=list)
     table_merge_prob: float = 0.0
     table_unruled_prob: float = 0.0
+    table_unruled_variety: bool = False
     table_cells: list[dict] = field(default_factory=list)  # per-cell GT (only when table variety is enabled)
     tables: list[dict] = field(default_factory=list)  # per-table meta (only when table variety is enabled)
     sequence: list[str] = field(default_factory=list)  # block keys in generation (= reading) order
@@ -424,6 +429,8 @@ def _table_v2(c: _Composer, x0: int, y0: int, width: int, rows: int, cols: int, 
     rng = c.rng
     row_h = int(body * 2.0)
     unruled = bool(rng.random() < c.table_unruled_prob)
+    if unruled and c.table_unruled_variety:
+        return _table_unruled_v3(c, x0, y0, width, rows, cols, body, tid)
     style = ("header" if rng.random() < 0.5 else "none") if unruled else "full"
     merges = _sample_merges(rng, rows, cols) if (not unruled and rng.random() < c.table_merge_prob) else []
     weights = rng.uniform(0.6, 1.6, size=cols)
@@ -478,6 +485,154 @@ def _table_v2(c: _Composer, x0: int, y0: int, width: int, rows: int, cols: int, 
             )
     c.tables.append({"id": f"t{tid}", "ruling": style, "rows": rows, "cols": cols, "spans": n_spans})
     return y0 + rows * row_h
+
+
+UNRULED_STYLES = ("none", "header", "booktabs", "stripes")
+ALIGNMENTS = ("left", "right", "center")
+
+
+def _cell_lines(c: _Composer, inner: int, body: int, bold: bool, n_lines: int, last_words: int,
+                numeric: bool) -> list[list[tuple[str, str, int]]]:
+    """Sample a cell's text as lines that each fit ``inner`` px: (text, lang, width) per word. All lines but the
+    last are filled to the width (a wrapped cell); the last holds at most ``last_words`` words."""
+    space = max(3, int(body * 0.33))
+    if numeric:
+        tok = c.sampler.numeric_token(c.lang, c.rng)
+        w = c.word_width(tok, body, bold)
+        return [[(tok, c.lang, w)]] if w <= inner else []
+    lines: list[list[tuple[str, str, int]]] = []
+    for i in range(n_lines):
+        cap = last_words if i == n_lines - 1 else 50
+        line: list[tuple[str, str, int]] = []
+        used = 0
+        while len(line) < cap:
+            text, lang = c.sample_word()
+            w = c.word_width(text, body, bold)
+            need = w + (space if line else 0)
+            if used + need > inner:
+                break
+            line.append((text, lang, w))
+            used += need
+        if not line:
+            break
+        lines.append(line)
+    return lines
+
+
+def _table_unruled_v3(c: _Composer, x0: int, y0: int, width: int, rows: int, cols: int, body: int, tid: int) -> int:
+    """Varied unruled table (T-047). No merged cells. Cell boxes follow the *visible* structure: column and row
+    boundaries sit at the midpoint of the whitespace gutter between neighbouring text, so the separator targets do
+    not depend on invisible layout parameters (e.g. where a right-aligned column's box starts)."""
+    rng = c.rng
+    space = max(3, int(body * 0.33))
+    style = UNRULED_STYLES[int(rng.integers(0, len(UNRULED_STYLES)))]
+    pad = max(2, int(round(body * rng.uniform(0.3, 0.9))))  # half gutter: 0.6-1.8 x body between columns
+    floor = 2 * pad + 3 * body  # every column can hold a few characters
+    cols = max(2, min(cols, width // floor))
+    floor = min(floor, width // cols)
+    weights = rng.uniform(0.6, 1.6, size=cols)
+    widths = (floor + (width - cols * floor) * weights / weights.sum()).astype(int)
+    xs = [x0, *list(x0 + np.cumsum(widths))]
+    align = []
+    for k in range(cols):
+        a = "left" if k == 0 and rng.random() < 0.8 else ALIGNMENTS[int(rng.integers(0, len(ALIGNMENTS)))]
+        align.append(a)
+    numeric_last = bool(rng.random() < 0.7)
+    multiline = bool(rng.random() < 0.5)
+    ragged = bool(rng.random() < 0.4)
+    blank_stub = bool(rng.random() < 0.2)  # empty top-left header cell
+    line_pitch = int(round(body * rng.uniform(1.15, 1.35)))
+    row_gap = int(round(body * rng.uniform(0.7, 1.2)))
+    # Plan the text of every cell first, then fit the table on the page, then draw.
+    plan: list[list[list[list[tuple[str, str, int]]]]] = []
+    for r in range(rows):
+        row_plan: list[list[list[tuple[str, str, int]]]] = []
+        for k in range(cols):
+            inner = widths[k] - 2 * pad
+            empty = (r == 0 and k == 0 and blank_stub) or (r > 0 and k > 0 and ragged and rng.random() < 0.18)
+            if empty:
+                row_plan.append([])
+                continue
+            n_lines = 1
+            if multiline and k < cols - 1 and rng.random() < (0.25 if r == 0 else 0.3):
+                n_lines = int(rng.integers(2, 4))
+            numeric = numeric_last and k == cols - 1 and r > 0
+            row_plan.append(_cell_lines(c, inner, body, r == 0, n_lines, int(rng.integers(1, 4)), numeric))
+        plan.append(row_plan)
+    for k in range(cols):  # a column with no text cannot be seen: give its first body row some text back
+        if not any(plan[r][k] for r in range(rows)):
+            plan[1 if rows > 1 else 0][k] = _cell_lines(c, widths[k] - 2 * pad, body, rows == 1, 1, 1, False)
+    for r in range(rows):  # a row with no text cannot be seen either
+        if not any(plan[r]):
+            plan[r][0] = _cell_lines(c, widths[0] - 2 * pad, body, r == 0, 1, 1, False)
+    avail = c.height - int(c.width * 0.05) - y0
+
+    def heights() -> list[int]:
+        return [max(1, *(len(cell) for cell in row)) * line_pitch + row_gap for row in plan]
+
+    while sum(heights()) > avail and len(plan) > 2:
+        plan.pop()
+    if sum(heights()) > avail:  # still too tall: unwrap every cell to its first line
+        plan = [[cell[:1] for cell in row] for row in plan]
+    rows = len(plan)
+    hs = heights()
+    ys = [y0]
+    for h_row in hs:  # plain ints (same values as a cumulative sum)
+        ys.append(ys[-1] + h_row)
+    if style == "stripes":  # light shading on alternate body rows (drawn first: text is max-combined on top)
+        shade = float(rng.uniform(0.08, 0.18))
+        for r in range(2, rows, 2):
+            c.ink[ys[r] : ys[r + 1], xs[0] : xs[-1]] = np.maximum(c.ink[ys[r] : ys[r + 1], xs[0] : xs[-1]], shade)
+    elif style in ("header", "booktabs"):
+        c.hline(x0, xs[-1], ys[1])
+        if style == "booktabs":
+            c.hline(x0, xs[-1], ys[0], 2)
+            c.hline(x0, xs[-1], ys[rows], 2)
+    word_boxes: dict[tuple[int, int], list[list[float]]] = {}
+    for r in range(rows):
+        for k in range(cols):
+            boxes: list[list[float]] = []
+            for li, line in enumerate(plan[r][k]):
+                line_w = sum(w for _, _, w in line) + space * (len(line) - 1)
+                if align[k] == "right":
+                    x = xs[k + 1] - pad - line_w
+                elif align[k] == "center":
+                    x = (xs[k] + xs[k + 1] - line_w) // 2
+                else:
+                    x = xs[k] + pad
+                baseline = ys[r] + row_gap // 2 + int(body * 0.95) + li * line_pitch
+                for text, lang, w in line:
+                    n = len(c.regions)
+                    end = c.place(text, lang, x, baseline, body, bold=(r == 0),
+                                  category="table_header" if r == 0 else "table_cell", group=f"t{tid}-r{r}-c{k}")
+                    if end is not None:
+                        poly = c.regions[n]["polygon"]
+                        boxes.append([poly[0][0], poly[0][1], poly[2][0], poly[2][1]])
+                    x += w + space
+            word_boxes[(r, k)] = boxes
+    # Boundaries at gutter midpoints of the visible text (fallback: the layout grid).
+    bx = [float(v) for v in xs]
+    for k in range(1, cols):
+        right = [b[2] for r in range(rows) for b in word_boxes[(r, k - 1)]]
+        left = [b[0] for r in range(rows) for b in word_boxes[(r, k)]]
+        if right and left and max(right) < min(left):
+            bx[k] = (max(right) + min(left)) / 2
+    by = [float(v) for v in ys]
+    for r in range(1, rows):
+        bottom = [b[3] for k in range(cols) for b in word_boxes[(r - 1, k)]]
+        top = [b[1] for k in range(cols) for b in word_boxes[(r, k)]]
+        if bottom and top and max(bottom) < min(top):
+            by[r] = (max(bottom) + min(top)) / 2
+    for r in range(rows):
+        for k in range(cols):
+            c.table_cells.append({"group": f"t{tid}-r{r}-c{k}-rs1-cs1", "box": (bx[k], by[r], bx[k + 1], by[r + 1])})
+    c.tables.append({
+        "id": f"t{tid}", "ruling": style, "rows": rows, "cols": cols, "spans": 0, "align": align,
+        "multiline": any(len(cell) > 1 for row in plan for cell in row),
+        "ragged": any(not cell for row in plan for cell in row),
+        "gutter_body": round(2 * pad / body, 3),
+    })
+    return int(ys[rows])
 
 
 def _layout_invoice(c: _Composer, body: int) -> None:
@@ -733,6 +888,7 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     comp.figure_prob = cfg.figure_probability
     comp.table_merge_prob = cfg.table_merge_probability
     comp.table_unruled_prob = cfg.table_unruled_probability
+    comp.table_unruled_variety = cfg.table_unruled_variety
     LAYOUT_FNS[layout](comp, body)
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)

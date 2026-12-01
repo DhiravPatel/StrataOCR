@@ -44,3 +44,58 @@ The hybrid is at least as good as the baseline on every subset. It is better on 
 - Unruled tables gain nothing yet, because the learned and alignment readers tie there. Improving unruled tables needs more varied unruled training data, not routing.
 - The test split was seen once before the postprocessing fix (see the report's disclosure). The next table model must be confirmed on a freshly generated test split or on real tables.
 - All evidence is synthetic, so this gives no real-document claim (M5/P8 unaffected).
+
+## Amendment (2026-11-30): varied unruled tables (T-047)
+
+### Change
+- **Generator.** New opt-in flag `table_unruled_variety` (`strataocr/synthetic/pages.py`, `_table_unruled_v3`). It is off by default and draws no extra random numbers when off. `tables-v2-r2` was regenerated from its recorded config and all three splits came out byte-identical to the manifest SHA-256. Unruled tables now vary in:
+  - **ruling style:** `none`, `header`, `booktabs` (top, header and bottom rules) or `stripes` (shaded alternate rows);
+  - **gutters:** 0.6–1.8 × body size;
+  - **per-column alignment:** left, right or centre;
+  - **cell content:** wrapped multi-line cells, and empty cells (ragged rows, a blank stub header).
+
+  Every row and column keeps visible text. Cell boxes now sit at the **midpoints of the visible whitespace gutters**, so separator targets no longer depend on invisible layout parameters. Page meta records `align`, `multiline`, `ragged` and `gutter_body` per table. Output is byte-reproducible across `PYTHONHASHSEED` (test added).
+- **Evaluator.** The unruled styles are now `header`, `none`, `booktabs` and `stripes`. The breakdown adds `unruled_{booktabs,stripes,multiline,ragged,aligned,narrow_gap}` where the page meta has those tags. Older datasets carry no tags, so their reports are unchanged.
+- **Datasets** (synthetic, validated, OFL fonts):
+  - `strata-synth-tables-v3` 0.1.0: train 600, validation 60, `configs/synthetic/tables-v3.yaml`.
+  - `strata-synth-tables-v3b` 0.1.0: train 900, validation 80, merge probability 0.8, `tables-v3b.yaml`.
+  - Held-out test `strata-synth-tables-v3-heldout` 0.1.0: **separate seed**, test split only (150 pages, 253 tables, 134 unruled), `tables-v3-heldout.yaml`. It is the same generator distribution as the training data, so the test is in-distribution for the new models and out-of-distribution for the active one.
+- **Postprocessing is unchanged** (thr 0.35, `present_thr` 0.5). A validation-only sweep found `present_thr` 0.3 gaining one of 48 unruled validation tables and nothing on v2-r2 validation. That is too little evidence to change a global default, which would also change the active model.
+
+### Results (`strataocr evaluate` / `strataocr models compare`; evidence in `benchmarks/reports/tables-learned/t047-*`)
+**Before training:** the active model `0.1.0+rc2-table-20261128-150230` collapses on varied unruled tables (v3 validation: hybrid unruled exact 0.042). The rule-based alignment reader does better (0.604), but it fails on multi-line rows (0.24).
+
+**Iteration 1** (`0.1.0+table-split-v3-20261130-154504`, `configs/tables/learned-v3.yaml`) is rejected:
+- v3-heldout: hybrid exact 0.490 → 0.937.
+- v2-r2 test: it **regressed**. Hybrid cell F1 went 0.9972 → 0.9908 (paired CI95 [−0.0133, −0.0015], p=0.006), and learned span recall went 0.84 → 0.38.
+- Cause: merged cells only occur in ruled tables, which became half the data. Span ability then swung between checkpoints (validation learned span recall 0.23 at the selected checkpoint, 0.68 at the last one).
+
+**Iteration 2** (`0.1.0+table-split-v3b-20261130-164040`, `configs/tables/learned-v3b.yaml`, 7120 steps, best validation cell F1 0.9945 at step 7120):
+
+| split | metric | active (RC2) | v3b | paired test |
+|---|---|---|---|---|
+| v3-heldout test (253 tables) | hybrid tables exact | 0.490 | **0.929** | better, CI95 [0.375, 0.494], p=0.0005 |
+| | hybrid cell F1 | 0.667 | 0.980 | better, CI95 [0.265, 0.361], p=0.0005 |
+| | unruled exact (134) | 0.075 | **0.896** | — |
+| | ruled exact (119) / with spans (44) | 0.958 / 0.955 | 0.966 / 0.977 | span recall within noise |
+| v2-r2 test (101 tables) | hybrid exact / cell F1 | 0.980 / 0.9972 | 0.980 / 0.9972 | equal |
+| | learned exact | 0.921 | 0.970 | within noise, p=0.114 |
+
+The v3b unruled subsets on the held-out test are:
+
+| subset | tables exact |
+|---|---|
+| none | 0.966 |
+| stripes | 0.939 |
+| aligned | 0.887 |
+| ragged | 0.887 |
+| narrow gap | 0.884 |
+| multiline | 0.881 |
+| booktabs | 0.875 |
+| header | 0.825 |
+
+### Consequences
+- **The T-047 target (unruled tables exact > 0.96 on a fresh split) is NOT met: 0.896.** v3b is better than the active model on the new distribution and not worse on the old one, so it is a reasonable recipe for the next RC. It stays `experimental` and is not activated. Production models come from a clean-commit RC build.
+- On validation, the remaining unruled errors were spurious column merges (a weak separator in one row). Possible fixes are a postprocessing rule for unruled tables (e.g. require evidence of a span before merging) or more training. Either must be **chosen on validation** and confirmed on a **newly seeded** held-out split, because `tables-v3-heldout` has now been used for two model evaluations.
+- Unruled tables with column-spanning headers are not generated, so a learned unruled span stays unmeasured.
+- All evidence is synthetic. This makes no real-document claim (M5/P8 unaffected).

@@ -56,6 +56,9 @@ class Settings:
     cookie_secure: bool = True
     login_max_failures: int = 5
     login_lockout_minutes: int = 15
+    # MFA (T-049, ADR-0024): lifetime and attempt budget of the sign-in challenge issued after a correct password.
+    mfa_challenge_ttl_s: int = 300
+    mfa_max_attempts: int = 5
     # Extra origins (scheme://host[:port]) allowed to send cookie-authenticated state-changing requests, e.g. a
     # TLS reverse proxy name. The API's own Host is always allowed; CORS origins are allowed too.
     trusted_origins: tuple[str, ...] = ()
@@ -97,6 +100,8 @@ class Settings:
             raise ValueError("session_idle_minutes must not exceed session_max_hours")
         if self.login_max_failures < 1 or self.login_lockout_minutes < 1:
             raise ValueError("login_max_failures and login_lockout_minutes must be >= 1")
+        if not 30 <= self.mfa_challenge_ttl_s <= 900 or not 1 <= self.mfa_max_attempts <= 10:
+            raise ValueError("mfa_challenge_ttl_s must be 30-900 and mfa_max_attempts 1-10")
         if "*" in self.cors_origins:
             raise ValueError("wildcard CORS origin is not allowed; list explicit origins")
 
@@ -159,5 +164,7 @@ class Settings:
             cookie_secure=(_env("COOKIE_SECURE", "1") or "1").strip().lower() not in ("0", "false", "no", "off"),
             login_max_failures=_env_int("LOGIN_MAX_FAILURES", 5),
             login_lockout_minutes=_env_int("LOGIN_LOCKOUT_MINUTES", 15),
+            mfa_challenge_ttl_s=_env_int("MFA_CHALLENGE_TTL_S", 300),
+            mfa_max_attempts=_env_int("MFA_MAX_ATTEMPTS", 5),
             trusted_origins=tuple(o.strip() for o in (_env("TRUSTED_ORIGINS", "") or "").split(",") if o.strip()),
         )

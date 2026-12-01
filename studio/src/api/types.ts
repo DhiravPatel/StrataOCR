@@ -55,6 +55,8 @@ export interface UserInfo {
   last_login_at: string | null;
   locked_until: string | null;
   active: boolean;
+  /** Two-factor authentication (TOTP) is enabled for this account. */
+  mfa_enabled: boolean;
 }
 
 /** Returned when the server generated a password: shown once, never stored by Studio. */
@@ -73,6 +75,54 @@ export interface SessionInfo {
   expires_at: string;
   idle_timeout_s: number;
 }
+
+// ------------------------------------------------------------------ two-factor authentication (TOTP)
+/** POST /auth/login when the password was right but a second factor is still owed: no cookie, no CSRF token. */
+export interface MfaChallenge {
+  mfa_required: true;
+  next: "mfa_verify" | "mfa_enroll";
+  /** Single-use, short-lived bearer for the next step. Kept in component memory only, never stored. */
+  challenge: string;
+  expires_at: string;
+}
+
+export type LoginResponse = SessionInfo | MfaChallenge;
+
+/** POST /auth/mfa/enroll/start. The secret is shown once and held only in component state. */
+export interface MfaEnrollment {
+  secret: string;
+  otpauth_uri: string;
+  digits: number;
+  period: number;
+  warning: string;
+}
+
+/** Single-use recovery codes, shown once. */
+export interface RecoveryCodes {
+  recovery_codes: string[];
+  warning: string;
+}
+
+/** POST /auth/mfa/enroll/confirm: a fresh session (new CSRF token) plus the recovery codes. */
+export type MfaEnrolledSession = SessionInfo & RecoveryCodes;
+
+/** GET /auth/mfa (browser sessions only). */
+export interface MfaStatus {
+  enabled: boolean;
+  enabled_at: string | null;
+  recovery_codes_left: number;
+  required_by_policy: boolean;
+}
+
+export type MfaPolicyValue = "none" | "admin" | "all";
+
+/** GET/PUT /admin/security/mfa-policy. */
+export interface MfaPolicy {
+  require_mfa_for: MfaPolicyValue;
+  choices: MfaPolicyValue[];
+}
+
+export type MfaResetResult = UserInfo & { sessions_revoked: number };
 
 export interface AuditEvent {
   id: number;

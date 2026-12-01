@@ -1,0 +1,23 @@
+# T-047 iteration 2: same recipe as learned-v3.yaml on tables-v3b (twice the merged-cell share; 900 training pages).
+# T-047: StrataTableNet trained on tables-v3 (tables-v2 recipe + varied unruled tables). Same architecture and optimizer
+# as learned-smoke.yaml; the budget is scaled to the larger split (969 train tables, about 121 steps/epoch at batch 8).
+# Model selection uses the tables-v3 VALIDATION split only. The held-out test is the separately seeded dataset
+# strata-synth-tables-v3-heldout. Experimental: production models come from a clean-commit RC build (ADR-0019).
+task: table
+experiment: {name: table-split-v3b, seed: 42, output_dir: artifacts/experiments, smoke_test: false}
+model: {family: strataocr-table-split, version: 0.1.0, input_long_side: 512, separator_px: 4.0}
+data:
+  train_manifest: datasets/synthetic/strata-synth-tables-v3b/manifest.yaml
+  validation_manifest: datasets/synthetic/strata-synth-tables-v3b/manifest.yaml
+  batch_size: 8
+  workers: 2
+training:
+  epochs: 40
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 363
+  checkpoint_interval_steps: 181
+  device: auto

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiClient, ApiError } from "../api/client";
-import type { AuthMode, Capabilities, Identity, SessionInfo } from "../api/types";
+import { ApiClient, ApiError, isMfaChallenge } from "../api/client";
+import type { AuthMode, Capabilities, Identity, MfaChallenge, RecoveryCodes, SessionInfo } from "../api/types";
 
 // Two sign-in modes:
 // - API key: the key lives in sessionStorage only (cleared when the tab closes or on sign-out) and is sent
@@ -8,7 +8,13 @@ import type { AuthMode, Capabilities, Identity, SessionInfo } from "../api/types
 // - Password (browser session): the server sets an HttpOnly, SameSite=Strict cookie the page cannot read.
 //   The CSRF token returned by /auth/login or /auth/session is kept in memory only (this module) and is
 //   re-fetched with GET /auth/session after a reload. Passwords are never stored.
+// - Two-factor authentication: when /auth/login answers with an MFA challenge, the challenge (a single-use,
+//   short-lived token) is held by the sign-in page's component state only and is never stored. TOTP secrets and
+//   recovery codes are likewise shown from component state only.
 export const SESSION_KEY = "strataocr.studio.apiKey";
+
+/** Outcome of the password step: signed in, or a second factor is owed (verify an existing one or enroll). */
+export type PasswordSignInResult = { status: "signed_in"; identity: Identity } | { status: "mfa_required"; challenge: MfaChallenge };
 
 function readStoredKey(): string | null {
   try {
@@ -33,8 +39,17 @@ interface AuthState {
   /** Mode that was active when the session expired (for the banner wording). */
   expiredMode: AuthMode | null;
   signIn: (key: string) => Promise<Identity>;
-  signInWithPassword: (username: string, password: string) => Promise<Identity>;
+  signInWithPassword: (username: string, password: string) => Promise<PasswordSignInResult>;
+  /** Second sign-in step with an authenticator or recovery code. */
+  verifyMfa: (challenge: string, code: string) => Promise<Identity>;
+  /** Finish a sign-in whose session the server already issued (enrollment at sign-in, after the codes were saved). */
+  completeSignIn: (s: SessionInfo) => Promise<Identity>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** Signed-in enrollment: activates the pending authenticator and adopts the new session (new CSRF token). */
+  confirmMfaEnrollment: (code: string) => Promise<RecoveryCodes>;
+  regenerateRecoveryCodes: (code: string) => Promise<RecoveryCodes>;
+  /** Turn off your own MFA; adopts the new session (new CSRF token). */
+  disableMfa: (currentPassword: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
   can: (permission: string) => boolean;
 }
@@ -175,7 +190,31 @@ export function AuthProvider({ children, fetchImpl }: { children: ReactNode; fet
       keyRef.current = null;
       signingInRef.current += 1;
       try {
-        const s = await client.login(u, password);
+        const r = await client.login(u, password);
+        if (isMfaChallenge(r)) {
+          // No cookie and no CSRF token yet: the caller runs the second step with this challenge.
+          clear();
+          return { status: "mfa_required", challenge: r } as const;
+        }
+        adoptSession(r);
+        const me = await validate();
+        setSessionExpired(false);
+        return { status: "signed_in", identity: me } as const;
+      } catch (e) {
+        clear();
+        throw e;
+      } finally {
+        signingInRef.current -= 1;
+      }
+    },
+    [client, validate, clear, adoptSession],
+  );
+
+  const completeSignIn = useCallback(
+    async (s: SessionInfo) => {
+      keyRef.current = null;
+      signingInRef.current += 1;
+      try {
         adoptSession(s);
         const me = await validate();
         setSessionExpired(false);
@@ -187,7 +226,62 @@ export function AuthProvider({ children, fetchImpl }: { children: ReactNode; fet
         signingInRef.current -= 1;
       }
     },
-    [client, validate, clear, adoptSession],
+    [validate, clear, adoptSession],
+  );
+
+  const verifyMfa = useCallback(
+    async (challenge: string, code: string) => {
+      const c = code.trim();
+      if (!c) throw new ApiError({ code: "validation_failed", message: "Enter your authentication code", status: 0 });
+      signingInRef.current += 1;
+      let s: SessionInfo;
+      try {
+        // A wrong code leaves the challenge usable (until it expires or runs out of attempts): nothing to clear.
+        s = await client.mfaVerify(challenge, c);
+      } finally {
+        signingInRef.current -= 1;
+      }
+      return completeSignIn(s);
+    },
+    [client, completeSignIn],
+  );
+
+  // Signed-in second-factor checks answer 401 for a wrong code while the session stays valid, so those requests do
+  // not end the session by themselves. Re-check it instead: if it really ended, this probe's 401 signs out as usual.
+  const recheckOn401 = useCallback(
+    async <T,>(fn: () => Promise<T>): Promise<T> => {
+      try {
+        return await fn();
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) void client.session().catch(() => undefined);
+        throw e;
+      }
+    },
+    [client],
+  );
+
+  const confirmMfaEnrollment = useCallback(
+    async (code: string) => {
+      const r = await recheckOn401(() => client.mfaEnrollConfirm(code.trim()));
+      // Every session of this user was signed out and a new one started here: use its new CSRF token.
+      const { recovery_codes, warning, ...s } = r;
+      adoptSession(s);
+      return { recovery_codes, warning };
+    },
+    [client, adoptSession, recheckOn401],
+  );
+
+  const regenerateRecoveryCodes = useCallback(
+    (code: string) => recheckOn401(() => client.mfaRegenerateRecoveryCodes(code.trim())),
+    [client, recheckOn401],
+  );
+
+  const disableMfa = useCallback(
+    async (currentPassword: string, code: string) => {
+      const s = await recheckOn401(() => client.mfaDisable(currentPassword, code.trim()));
+      adoptSession(s);
+    },
+    [client, adoptSession, recheckOn401],
   );
 
   const changePassword = useCallback(
@@ -225,11 +319,35 @@ export function AuthProvider({ children, fetchImpl }: { children: ReactNode; fet
       expiredMode,
       signIn,
       signInWithPassword,
+      verifyMfa,
+      completeSignIn,
       changePassword,
+      confirmMfaEnrollment,
+      regenerateRecoveryCodes,
+      disableMfa,
       signOut,
       can,
     }),
-    [client, identity, capabilities, mode, session, restoring, sessionExpired, expiredMode, signIn, signInWithPassword, changePassword, signOut, can],
+    [
+      client,
+      identity,
+      capabilities,
+      mode,
+      session,
+      restoring,
+      sessionExpired,
+      expiredMode,
+      signIn,
+      signInWithPassword,
+      verifyMfa,
+      completeSignIn,
+      changePassword,
+      confirmMfaEnrollment,
+      regenerateRecoveryCodes,
+      disableMfa,
+      signOut,
+      can,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

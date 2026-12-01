@@ -1,12 +1,15 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-11-27 (session 11). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-11-30 (session 16). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
-**Overall:** early research build. The first vertical slice (scratch recognizer) and the full detection →
-recognition → reading order pipeline exist, are tested and were trained for real. Everything was trained
-**only on synthetic data**. No accuracy on real documents has been measured, so **no language is "supported"**
-and **nothing is production-ready**. No model is past `experimental`. Artifacts record `git_commit: unknown`
-because the repository has no commits yet; see NEXT_SESSION.md.
+**Overall:** research build with a complete, tested product around scratch-trained models. All models are trained and
+evaluated **only on synthetic data**, so **no language is "supported"** and **nothing is production-ready**:
+`strataocr release check` reports **27/35** required gates. The remaining blockers:
+- **Real-document evaluation** (M5, P8): needs licensed data from the owner.
+- **Stable promotion** (M7): an owner decision.
+- **The active detector** (M6, M8): a pre-commit smoke model; replacing it awaits the owner (T-054).
+
+The repository has commits (`72bbf2b`…`9dd6b0b`), and RC builds record clean commits.
 
 ## Measured evidence (all on synthetic, seed-pinned data)
 
@@ -53,6 +56,24 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 16 (2026-11-30): MFA, replacement rule, latency A/B, unruled tables, container build
+
+| Item | Result | Evidence |
+|---|---|---|
+| **MFA (T-049)** | ADR-0024 Accepted. `cryptography` 50.0.2 pinned (lock: +cryptography/cffi/pycparser only; `pip-audit`: 38 deps, 0 vulnerable; SBOM updated).<br>AES-256-GCM sealed seeds; key from `STRATAOCR_SECRET_KEY` or `<data>/keys/secret.key` (0600), and `keys/` is excluded from backups.<br>Two-step sign-in with single-use, hashed, attempt-limited challenges; enrollment (signed in or forced by policy at login); HMAC-keyed recovery codes; atomic replay refusal.<br>Policy none/admin/all; admin reset (not self); CLI break-glass; fail-closed 503 `mfa_unavailable`.<br>Studio: verify/enroll sign-in steps, Settings two-factor section, Users MFA column/reset/policy | `tests/security/test_mfa.py` (14); Studio `Mfa.test.tsx` (8) + client (4) |
+| Bug found by the MFA tests | `ensure_workspace` inserted positionally, so migration 4 (new workspace column) broke it; now uses named columns | – |
+| **T-042 latency A/B** (quiet host, load ≈ 2–3) | RC2 recognizer (`stem_downsample`) vs RC1, same 20 batches × 32 lines, 5 interleaved rounds: **CPU ratio 0.613** [0.607, 0.618], **MPS 0.711** [0.699, 0.722], both `valid`. Accuracy (paired, crops-v2-r2 test): CER +0.0033, CI95 [−0.00007, +0.0066], p = 0.057 (within noise) | `benchmarks/reports/latency/rec-rc1-vs-rc2-stem-{cpu,mps}.json` |
+| **Replacement rule (T-054)** | `replacement_rule: prefer_traceable` + per-model `non_inferiority_margin` (≤ 0.05); `strataocr release decide`. RC2 re-decided with margins 0.02 fixed in advance: **detector eligible** (worst case −0.0069), layout not (−0.0215), recognizer stays (active already traceable). `--apply` was refused by the environment's permission policy, so activation is the owner's call | ADR-0019 amendment, `artifacts/rc/rc2-0e411aad/reports/redecide-*.json`, unit test |
+| **Unruled tables (T-047)** | Generator option for varied unruled tables; datasets tables-v3 (seed 47047), v3b (47147), held-out (91047, test only).<br>v3 iteration 1 rejected: v2-r2 cell F1 regressed, p = 0.006. v3b (experimental): held-out tables exact **0.929** vs active 0.490, unruled **0.896** vs 0.075; v2-r2 test equal.<br>Target > 0.96 unruled **not met**: spurious column merges, span precision 0.568 | ADR-0020 amendment, `benchmarks/reports/tables-learned/t047-*` |
+| **T-036 re-measured** | RC1, crops-v2-r2 test: bn 0.042, mr 0.054 (both < 0.10); **hi 0.153**, te 0.092, gu 0.076 | RC1 evaluation report |
+| **Container (T-026, gate P6)** | colima VM; `make docker-build` passed in 1960 s (image `sha256:733ad6a3…`, user `strata`). Run with `--read-only`: `/health/live` 200; `/health/ready` 503 `model_unavailable` on an empty volume (correct fail-visible); `cryptography` and CPU torch inside. **P6 PASS → 27/35** | `benchmarks/reports/docker-build.json` |
+| RC3 plan | `configs/release/rc3.yaml`: prefer_traceable with margins fixed in advance; v3b table recipe compared on a **new** held-out seed (91347); stem recognizer; T-052 layout recipe | plan tests (9 passed) |
+
+Tests:
+- `pytest -q -p no:cacheprovider` → **375 passed** (87 s), the final run after all changes.
+- `ruff check strataocr tests scripts` → clean. `mypy strataocr` → Success (104 files). `docs_check` → OK.
+- Studio: `npm run typecheck` clean, `npm test` **132 passed**, `npm run build` OK. Playwright e2e not run this session.
 
 ## Session 15 (2026-11-28): RC2 recovery, dataset incident, latency A/B tool
 
