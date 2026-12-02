@@ -1,0 +1,36 @@
+# Release candidate 4 (prepared 2026-12-02). Build only from a clean commit of the session-21 work:
+#   nohup .venv/bin/strataocr release build-rc --plan configs/release/rc4.yaml > artifacts/logs/rc4-build.log 2>&1 &
+# Recognizer only (T-062): the v4-book recipe = RC3's recipe + crops-v3 (serif/letterpress-style OFL fonts from
+# inventory-v2, print effects, book layouts). Experiment evidence (dirty tree, hence this clean RC):
+#   - real Wikisource VALIDATION (page CER, paired over 120 books): 0.489 -> 0.401, CI95 of change [-0.113, -0.065],
+#     every language better;
+#   - synthetic held-out test CER: crops-v2-r2 0.0471 -> 0.0357, crops-v1-r2 0.0458 -> 0.0344;
+#   - real TEST was used once to confirm (IMPLEMENTATION_STATUS session 21), never to choose.
+# New: real_evaluation. The RC recognizer is compared with the active one on the REAL validation split (served
+# pipeline, paired over books) and is not activated if it is significantly worse (ADR-0026 amendment).
+name: rc4
+smoke_test: false
+activate_if_better: true
+block_on_collapse: true
+replacement_rule: prefer_traceable
+real_evaluation: {manifest: datasets/real/strata-real-wikisource/manifest.yaml, split: validation}
+datasets:
+  - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
+  - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-multiscript-smoke.yaml, id: strata-synth-crops-v1-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-v2.yaml, id: strata-synth-crops-v2-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-v3.yaml, id: strata-synth-crops-v3-r4, version: 0.2.0}
+  - {base: configs/synthetic/tables-v3-heldout.yaml, id: strata-synth-tables-v3-heldout-rc3, version: 0.1.0,
+     overrides: {seed: 91347}}
+models:
+  - name: recognizer
+    base: configs/recognition/v4-book.yaml
+    evaluate:
+      - {dataset: strata-synth-crops-v2-r2, split: test}
+      - {dataset: strata-synth-crops-v1-r2, split: test}
+      - {dataset: strata-synth-crops-v3-r4, split: test}
+      - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
+pipeline_evaluation:
+  layout_dataset: strata-synth-layout-r2
+  pages_dataset: strata-synth-pages-r2
+  tables_dataset: strata-synth-tables-v3-heldout-rc3

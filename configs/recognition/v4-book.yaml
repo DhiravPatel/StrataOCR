@@ -1,0 +1,58 @@
+# T-062: recognizer v4. The RC3 recipe (lines + crops v1-r2 + crops v2-r2, stem_downsample) plus crops-v3: book print
+# (serif and letterpress-style OFL fonts from inventory-v2, ink/paper/bitonal effects, book layouts). Checkpoints are
+# selected on the crops-v3 validation split (synthetic). The decision to use it is made on the REAL Wikisource
+# validation split (ADR-0026), and is confirmed once on the real test split.
+task: recognition
+experiment:
+  name: rec-v4-book
+  seed: 42
+  output_dir: artifacts/experiments
+  smoke_test: false
+model:
+  family: strataocr-recognition-ctc
+  version: 0.1.0
+  track: strataocr-scratch
+  initialization: random
+  pretrained_weights: false
+  input_height: 48
+  max_width: 1024
+  channels: [32, 64, 128, 256]
+  hidden_size: 256
+  sequence_layers: 2
+  sequence_model: bilstm
+  dropout: 0.1
+  stem_downsample: true
+tokenizer:
+  type: unicode_codepoint
+  vocabulary: configs/recognition/vocab-v1.json
+data:
+  train_manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml
+  train_split: train
+  validation_manifest: datasets/synthetic/strata-synth-crops-v3/manifest.yaml
+  validation_split: validation
+  extra_train:
+    - {manifest: datasets/synthetic/strata-synth-crops-v1-r2/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v2-r2/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v3/manifest.yaml, split: train}
+  extra_validation:
+    - {manifest: datasets/synthetic/strata-synth-crops-v2-r2/manifest.yaml, split: validation, max_samples: 1000}
+    - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: validation, max_samples: 500}
+  license_purpose: training-commercial
+  workers: 4
+  batch_size: 32
+training:
+  epochs: 2
+  learning_rate: 0.001
+  optimizer: adamw
+  weight_decay: 0.0001
+  scheduler: cosine
+  warmup_steps: 200
+  gradient_clip_norm: 5.0
+  log_interval_steps: 50
+  eval_interval_steps: 2000
+  checkpoint_interval_steps: 500
+  device: auto
+  mixed_precision: false
+evaluation:
+  normalize_unicode: NFC
+  samples_to_log: 16

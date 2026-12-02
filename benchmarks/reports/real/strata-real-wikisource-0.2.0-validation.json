@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-01T16:47:01.749581+00:00",
+  "created_at": "2026-12-02T04:56:38.627830+00:00",
   "dataset": {
     "id": "strata-real-wikisource",
     "license": "CC-BY-SA-4.0",
@@ -8,7 +8,7 @@
     "split_annotations_sha256": "4981c6de2eb584e002966f640c3e3ea728a92a826d3c9ed69129017ac9ac36c3",
     "version": "0.2.0"
   },
-  "evaluator_git_commit": "eb7e7bb3f795224a4e84f9c940e15618207c5251-dirty",
+  "evaluator_git_commit": "4dcafde984d3b0f3c162986efc47d89a28203d54-dirty",
   "hardware": {
     "cpu_count": 10,
     "cuda_available": false,
@@ -36,24 +36,24 @@
   "metrics": {
     "by_language": {
       "bn": {
-        "cer": 0.476909,
+        "cer": 0.470837,
         "cer_ci95": [
-          0.412741,
-          0.576464
+          0.407526,
+          0.570096
         ],
         "chars": 16305,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.584682,
+        "ger": 0.58026,
         "ger_ci95": [
-          0.499276,
-          0.717486
+          0.496092,
+          0.711953
         ],
         "pages": 20,
         "pages_failed": 0,
-        "wer": 1.16144,
-        "word_precision": 0.095224,
-        "word_recall": 0.121177
+        "wer": 1.156794,
+        "word_precision": 0.097836,
+        "word_recall": 0.124274
       },
       "en": {
         "cer": 0.320658,
@@ -76,177 +76,181 @@
         "word_recall": 0.495042
       },
       "gu": {
-        "cer": 0.394609,
+        "cer": 0.390806,
         "cer_ci95": [
-          0.359386,
-          0.436108
+          0.355998,
+          0.432032
         ],
         "chars": 36023,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.470895,
+        "ger": 0.467633,
         "ger_ci95": [
-          0.434203,
-          0.513864
+          0.431863,
+          0.509897
         ],
         "pages": 24,
         "pages_failed": 0,
-        "wer": 0.90524,
-        "word_precision": 0.147117,
-        "word_recall": 0.152495
+        "wer": 0.903044,
+        "word_precision": 0.149894,
+        "word_recall": 0.155162
       },
       "hi": {
-        "cer": 0.446055,
+        "cer": 0.435776,
         "cer_ci95": [
-          0.320551,
-          0.573703
+          0.311529,
+          0.561106
         ],
         "chars": 23932,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.461867,
+        "ger": 0.455496,
         "ger_ci95": [
-          0.358743,
-          0.568558
+          0.352101,
+          0.561727
         ],
         "pages": 22,
         "pages_failed": 0,
-        "wer": 0.846999,
-        "word_precision": 0.251014,
-        "word_recall": 0.274514
+        "wer": 0.840871,
+        "word_precision": 0.254985,
+        "word_recall": 0.278318
       },
       "kn": {
-        "cer": 0.719967,
+        "cer": 0.714143,
         "cer_ci95": [
-          0.638343,
-          0.792845
+          0.629504,
+          0.787972
         ],
         "chars": 27986,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.769132,
+        "ger": 0.765554,
         "ger_ci95": [
-          0.717581,
-          0.812991
+          0.712075,
+          0.810588
         ],
         "pages": 24,
         "pages_failed": 0,
-        "wer": 1.766819,
-        "word_precision": 0.016378,
-        "word_recall": 0.029361
+        "wer": 1.761688,
+        "word_precision": 0.016741,
+        "word_recall": 0.029932
       },
       "ml": {
-        "cer": 0.79469,
+        "cer": 0.784768,
         "cer_ci95": [
-          0.641496,
-          0.972208
+          0.628741,
+          0.965652
         ],
         "chars": 18041,
         "clusters": 12,
         "comparable": true,
-        "ger": 1.119175,
+        "ger": 1.108454,
         "ger_ci95": [
-          0.80269,
-          1.507488
+          0.790838,
+          1.502805
         ],
         "pages": 22,
         "pages_failed": 0,
-        "wer": 2.571191,
-        "word_precision": 0.021702,
-        "word_recall": 0.05651
+        "wer": 2.557341,
+        "word_precision": 0.023087,
+        "word_recall": 0.059834
       },
       "mr": {
-        "cer": 0.28533,
+        "cer": 0.281664,
         "cer_ci95": [
-          0.208372,
-          0.394556
+          0.205758,
+          0.389356
         ],
         "chars": 29734,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.365551,
+        "ger": 0.362635,
         "ger_ci95": [
-          0.278512,
-          0.484816
+          0.276575,
+          0.480625
         ],
         "pages": 21,
         "pages_failed": 0,
-        "wer": 0.758516,
-        "word_precision": 0.270729,
-        "word_recall": 0.278815
+        "wer": 0.754316,
+        "word_precision": 0.274376,
+        "word_recall": 0.282315
       },
       "pa": {
-        "cer": 0.425105,
+        "cer": 0.396287,
         "cer_ci95": [
-          0.362729,
-          0.508846
+          0.337438,
+          0.484682
         ],
         "chars": 19120,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.481552,
+        "ger": 0.470843,
         "ger_ci95": [
-          0.419039,
-          0.564124
+          0.409915,
+          0.555036
         ],
         "pages": 23,
         "pages_failed": 0,
-        "wer": 0.898242,
-        "word_precision": 0.215347,
-        "word_recall": 0.240406
+        "wer": 0.886606,
+        "word_precision": 0.223188,
+        "word_recall": 0.247834
       },
       "ta": {
-        "cer": 0.586598,
+        "cer": 0.571332,
         "cer_ci95": [
-          0.495959,
-          0.684453
+          0.482078,
+          0.671601
         ],
         "chars": 25220,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.703917,
+        "ger": 0.695288,
         "ger_ci95": [
-          0.62497,
-          0.780242
+          0.618325,
+          0.771696
         ],
         "pages": 24,
         "pages_failed": 0,
-        "wer": 1.500174,
-        "word_precision": 0.03907,
-        "word_recall": 0.060132
+        "wer": 1.489051,
+        "word_precision": 0.041809,
+        "word_recall": 0.063956
       },
       "te": {
-        "cer": 0.655362,
+        "cer": 0.643747,
         "cer_ci95": [
-          0.563385,
-          0.77482
+          0.552366,
+          0.763326
         ],
         "chars": 21437,
         "clusters": 12,
         "comparable": true,
-        "ger": 0.79022,
+        "ger": 0.782017,
         "ger_ci95": [
-          0.681852,
-          0.938993
+          0.675414,
+          0.931252
         ],
         "pages": 22,
         "pages_failed": 0,
-        "wer": 1.754017,
-        "word_precision": 0.025947,
-        "word_recall": 0.04656
+        "wer": 1.746189,
+        "word_precision": 0.028992,
+        "word_recall": 0.051916
       }
     },
     "overall": {
-      "cer": 0.498184,
+      "cer": 0.489392,
       "chars": 240913,
       "clusters": 120,
-      "ger": 0.56544,
+      "ger": 0.560274,
       "pages": 220,
       "pages_failed": 0,
-      "wer": 1.138442,
-      "word_precision": 0.150308,
-      "word_recall": 0.19576
+      "wer": 1.132573,
+      "word_precision": 0.153248,
+      "word_recall": 0.199051
     }
+  },
+  "model_refs": {
+    "detector": null,
+    "recognizer": null
   },
   "models": {
     "detector": {
@@ -262,11 +266,11 @@
   },
   "per_page": [
     {
-      "char_err": 116,
+      "char_err": 115,
       "chars": 328,
       "cluster": "hi:अणिमा.djvu",
       "exact": 0,
-      "graph_err": 87,
+      "graph_err": 86,
       "graphs": 220,
       "hyp_words": 73,
       "id": "ws-hi-057e1db50e2989d8",
@@ -281,11 +285,11 @@
       "words_matched": 20
     },
     {
-      "char_err": 78,
+      "char_err": 73,
       "chars": 273,
       "cluster": "hi:अणिमा.djvu",
       "exact": 0,
-      "graph_err": 59,
+      "graph_err": 54,
       "graphs": 194,
       "hyp_words": 61,
       "id": "ws-hi-0c76b6cbee67453f",
@@ -295,18 +299,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 38,
+      "word_err": 36,
       "words": 58,
-      "words_matched": 23
+      "words_matched": 25
     },
     {
-      "char_err": 101,
+      "char_err": 95,
       "chars": 248,
       "cluster": "hi:अन्तस्तल.djvu",
       "exact": 0,
-      "graph_err": 75,
+      "graph_err": 73,
       "graphs": 172,
-      "hyp_words": 57,
+      "hyp_words": 56,
       "id": "ws-hi-36432bec3f2681fc",
       "language": "hi",
       "page_error": null,
@@ -314,7 +318,7 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 45,
+      "word_err": 44,
       "words": 53,
       "words_matched": 12
     },
@@ -338,11 +342,11 @@
       "words_matched": 14
     },
     {
-      "char_err": 417,
+      "char_err": 395,
       "chars": 1084,
       "cluster": "hi:HinduDharmaBySwamiVivekananda.djvu",
       "exact": 0,
-      "graph_err": 278,
+      "graph_err": 274,
       "graphs": 678,
       "hyp_words": 218,
       "id": "ws-hi-822928f4d7c155a1",
@@ -357,11 +361,11 @@
       "words_matched": 51
     },
     {
-      "char_err": 626,
+      "char_err": 581,
       "chars": 1306,
       "cluster": "hi:कलम, तलवार और त्याग.pdf",
       "exact": 0,
-      "graph_err": 451,
+      "graph_err": 437,
       "graphs": 872,
       "hyp_words": 260,
       "id": "ws-hi-0485dedc59e1d374",
@@ -371,9 +375,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 217,
+      "word_err": 214,
       "words": 251,
-      "words_matched": 48
+      "words_matched": 51
     },
     {
       "char_err": 1312,
@@ -416,11 +420,11 @@
       "words_matched": 0
     },
     {
-      "char_err": 828,
+      "char_err": 815,
       "chars": 2156,
       "cluster": "hi:कायाकल्प.djvu",
       "exact": 0,
-      "graph_err": 597,
+      "graph_err": 595,
       "graphs": 1495,
       "hyp_words": 485,
       "id": "ws-hi-3667a6afbe2a021b",
@@ -430,9 +434,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 382,
+      "word_err": 380,
       "words": 441,
-      "words_matched": 108
+      "words_matched": 110
     },
     {
       "char_err": 96,
@@ -454,13 +458,13 @@
       "words_matched": 10
     },
     {
-      "char_err": 698,
+      "char_err": 661,
       "chars": 1653,
       "cluster": "hi:कर्बला.djvu",
       "exact": 0,
-      "graph_err": 516,
+      "graph_err": 498,
       "graphs": 1093,
-      "hyp_words": 346,
+      "hyp_words": 345,
       "id": "ws-hi-0b0657e894e9e1ef",
       "language": "hi",
       "page_error": null,
@@ -468,16 +472,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 276,
+      "word_err": 272,
       "words": 313,
-      "words_matched": 73
+      "words_matched": 75
     },
     {
-      "char_err": 430,
+      "char_err": 416,
       "chars": 1224,
       "cluster": "hi:कर्बला.djvu",
       "exact": 0,
-      "graph_err": 325,
+      "graph_err": 319,
       "graphs": 816,
       "hyp_words": 253,
       "id": "ws-hi-52fbbcb3ceec5490",
@@ -487,16 +491,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 198,
+      "word_err": 196,
       "words": 224,
-      "words_matched": 58
+      "words_matched": 60
     },
     {
-      "char_err": 417,
+      "char_err": 410,
       "chars": 2215,
       "cluster": "hi:चंद्रकांता संतति भाग 4.djvu",
       "exact": 0,
-      "graph_err": 358,
+      "graph_err": 354,
       "graphs": 1555,
       "hyp_words": 511,
       "id": "ws-hi-0b6f29de672198a9",
@@ -506,16 +510,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 248,
+      "word_err": 246,
       "words": 481,
-      "words_matched": 271
+      "words_matched": 273
     },
     {
-      "char_err": 485,
+      "char_err": 477,
       "chars": 2113,
       "cluster": "hi:चंद्रकांता संतति भाग 4.djvu",
       "exact": 0,
-      "graph_err": 419,
+      "graph_err": 415,
       "graphs": 1434,
       "hyp_words": 456,
       "id": "ws-hi-4d8ed9bf73eab0be",
@@ -525,16 +529,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 260,
+      "word_err": 259,
       "words": 422,
-      "words_matched": 202
+      "words_matched": 203
     },
     {
-      "char_err": 393,
+      "char_err": 372,
       "chars": 1107,
       "cluster": "hi:कवि-प्रिया.djvu",
       "exact": 0,
-      "graph_err": 307,
+      "graph_err": 297,
       "graphs": 752,
       "hyp_words": 224,
       "id": "ws-hi-07fb1a7ab950edb0",
@@ -544,16 +548,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 167,
+      "word_err": 166,
       "words": 203,
-      "words_matched": 58
+      "words_matched": 59
     },
     {
-      "char_err": 125,
+      "char_err": 120,
       "chars": 315,
       "cluster": "hi:कवि-प्रिया.djvu",
       "exact": 0,
-      "graph_err": 95,
+      "graph_err": 93,
       "graphs": 203,
       "hyp_words": 50,
       "id": "ws-hi-37b725e3634d193f",
@@ -588,13 +592,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 392,
+      "char_err": 351,
       "chars": 420,
       "cluster": "hi:खग्रास.djvu",
       "exact": 0,
-      "graph_err": 325,
+      "graph_err": 302,
       "graphs": 274,
-      "hyp_words": 193,
+      "hyp_words": 185,
       "id": "ws-hi-5cba132b47a83653",
       "language": "hi",
       "page_error": null,
@@ -602,9 +606,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 170,
+      "word_err": 161,
       "words": 81,
-      "words_matched": 23
+      "words_matched": 24
     },
     {
       "char_err": 36,
@@ -627,11 +631,11 @@
       "words_matched": 2
     },
     {
-      "char_err": 691,
+      "char_err": 682,
       "chars": 2069,
       "cluster": "hi:गो-दान.djvu",
       "exact": 0,
-      "graph_err": 519,
+      "graph_err": 518,
       "graphs": 1432,
       "hyp_words": 467,
       "id": "ws-hi-6befc9a980fb3c75",
@@ -641,16 +645,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 332,
+      "word_err": 330,
       "words": 439,
-      "words_matched": 139
+      "words_matched": 141
     },
     {
-      "char_err": 441,
+      "char_err": 429,
       "chars": 1668,
       "cluster": "hi:कला और आधुनिक प्रवृत्तियाँ.djvu",
       "exact": 0,
-      "graph_err": 325,
+      "graph_err": 318,
       "graphs": 1114,
       "hyp_words": 367,
       "id": "ws-hi-311649f91e873bdf",
@@ -684,7 +688,7 @@
       "words_matched": 7
     },
     {
-      "char_err": 176,
+      "char_err": 175,
       "chars": 429,
       "cluster": "mr:आलेख.pdf",
       "exact": 0,
@@ -703,13 +707,13 @@
       "words_matched": 9
     },
     {
-      "char_err": 495,
+      "char_err": 481,
       "chars": 700,
       "cluster": "mr:आलेख.pdf",
       "exact": 0,
-      "graph_err": 453,
+      "graph_err": 444,
       "graphs": 574,
-      "hyp_words": 57,
+      "hyp_words": 56,
       "id": "ws-mr-93c79ed42964e1e3",
       "language": "mr",
       "page_error": null,
@@ -717,7 +721,7 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 53,
+      "word_err": 52,
       "words": 51,
       "words_matched": 5
     },
@@ -741,11 +745,11 @@
       "words_matched": 105
     },
     {
-      "char_err": 289,
+      "char_err": 288,
       "chars": 1523,
       "cluster": "mr:खुल्या व्यवस्थेकडे खुल्या मनाने (Khulya Vyavasthekade Khulya Manane).pdf",
       "exact": 0,
-      "graph_err": 229,
+      "graph_err": 228,
       "graphs": 917,
       "hyp_words": 213,
       "id": "ws-mr-0f2f1f78392cdefb",
@@ -755,16 +759,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 133,
+      "word_err": 132,
       "words": 210,
-      "words_matched": 83
+      "words_matched": 84
     },
     {
-      "char_err": 1218,
+      "char_err": 1208,
       "chars": 1976,
       "cluster": "mr:आपले आभाळ पेलताना.pdf",
       "exact": 0,
-      "graph_err": 862,
+      "graph_err": 858,
       "graphs": 1224,
       "hyp_words": 288,
       "id": "ws-mr-00ad0c7a21c4ef94",
@@ -774,16 +778,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 290,
+      "word_err": 289,
       "words": 292,
-      "words_matched": 3
+      "words_matched": 4
     },
     {
-      "char_err": 1078,
+      "char_err": 1059,
       "chars": 1837,
       "cluster": "mr:आपले आभाळ पेलताना.pdf",
       "exact": 0,
-      "graph_err": 787,
+      "graph_err": 776,
       "graphs": 1191,
       "hyp_words": 305,
       "id": "ws-mr-012ce66f8a1da91b",
@@ -798,11 +802,11 @@
       "words_matched": 10
     },
     {
-      "char_err": 113,
+      "char_err": 112,
       "chars": 574,
       "cluster": "mr:कार्यशैली.pdf",
       "exact": 0,
-      "graph_err": 90,
+      "graph_err": 89,
       "graphs": 353,
       "hyp_words": 85,
       "id": "ws-mr-5f726c5aa80e4232",
@@ -812,12 +816,12 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 54,
+      "word_err": 53,
       "words": 86,
-      "words_matched": 33
+      "words_matched": 34
     },
     {
-      "char_err": 199,
+      "char_err": 198,
       "chars": 1056,
       "cluster": "mr:कार्यशैली.pdf",
       "exact": 0,
@@ -831,16 +835,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 95,
+      "word_err": 94,
       "words": 149,
-      "words_matched": 59
+      "words_matched": 60
     },
     {
-      "char_err": 488,
+      "char_err": 487,
       "chars": 1738,
       "cluster": "mr:आरसा - आदिवासी जीवन शैलीचा.pdf",
       "exact": 0,
-      "graph_err": 409,
+      "graph_err": 407,
       "graphs": 1040,
       "hyp_words": 235,
       "id": "ws-mr-e81634440c0d0c9c",
@@ -855,11 +859,11 @@
       "words_matched": 39
     },
     {
-      "char_err": 374,
+      "char_err": 370,
       "chars": 2081,
       "cluster": "mr:एकविसाव्या शतकातील सामाजिक प्रश्न (Eakavisavya Shatakatil Samajik Prashna).pdf",
       "exact": 0,
-      "graph_err": 299,
+      "graph_err": 295,
       "graphs": 1307,
       "hyp_words": 311,
       "id": "ws-mr-0072c39739d615f0",
@@ -869,18 +873,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 186,
+      "word_err": 185,
       "words": 308,
-      "words_matched": 125
+      "words_matched": 126
     },
     {
-      "char_err": 319,
+      "char_err": 316,
       "chars": 1716,
       "cluster": "mr:एकविसाव्या शतकातील सामाजिक प्रश्न (Eakavisavya Shatakatil Samajik Prashna).pdf",
       "exact": 0,
-      "graph_err": 268,
+      "graph_err": 265,
       "graphs": 1051,
-      "hyp_words": 238,
+      "hyp_words": 236,
       "id": "ws-mr-01433b12989bd44b",
       "language": "mr",
       "page_error": null,
@@ -888,12 +892,12 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 158,
+      "word_err": 155,
       "words": 238,
-      "words_matched": 82
+      "words_matched": 84
     },
     {
-      "char_err": 770,
+      "char_err": 758,
       "chars": 1774,
       "cluster": "mr:तीन तत्वज्ञानी.pdf",
       "exact": 0,
@@ -912,13 +916,13 @@
       "words_matched": 29
     },
     {
-      "char_err": 387,
+      "char_err": 376,
       "chars": 1617,
       "cluster": "mr:कमळाची पानं (Kamalachi pan).pdf",
       "exact": 0,
-      "graph_err": 354,
+      "graph_err": 350,
       "graphs": 1051,
-      "hyp_words": 275,
+      "hyp_words": 274,
       "id": "ws-mr-0036e03a546fb07a",
       "language": "mr",
       "page_error": null,
@@ -926,16 +930,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 196,
+      "word_err": 195,
       "words": 256,
       "words_matched": 82
     },
     {
-      "char_err": 350,
+      "char_err": 340,
       "chars": 1538,
       "cluster": "mr:कमळाची पानं (Kamalachi pan).pdf",
       "exact": 0,
-      "graph_err": 318,
+      "graph_err": 314,
       "graphs": 1004,
       "hyp_words": 272,
       "id": "ws-mr-0125822107f3541d",
@@ -950,11 +954,11 @@
       "words_matched": 88
     },
     {
-      "char_err": 34,
+      "char_err": 32,
       "chars": 123,
       "cluster": "mr:इंटरसेक्स - एक प्राथमिक ओळख(Marathi).pdf",
       "exact": 0,
-      "graph_err": 25,
+      "graph_err": 24,
       "graphs": 77,
       "hyp_words": 20,
       "id": "ws-mr-17038bed1191461a",
@@ -969,11 +973,11 @@
       "words_matched": 5
     },
     {
-      "char_err": 120,
+      "char_err": 119,
       "chars": 463,
       "cluster": "mr:इंटरसेक्स - एक प्राथमिक ओळख(Marathi).pdf",
       "exact": 0,
-      "graph_err": 109,
+      "graph_err": 108,
       "graphs": 332,
       "hyp_words": 76,
       "id": "ws-mr-a8f4464d6debc98f",
@@ -988,11 +992,11 @@
       "words_matched": 23
     },
     {
-      "char_err": 401,
+      "char_err": 394,
       "chars": 2180,
       "cluster": "mr:अर्थाच्या अवती-भवती.pdf",
       "exact": 0,
-      "graph_err": 315,
+      "graph_err": 310,
       "graphs": 1337,
       "hyp_words": 312,
       "id": "ws-mr-25f6714921d11ae9",
@@ -1002,16 +1006,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 212,
+      "word_err": 208,
       "words": 310,
-      "words_matched": 100
+      "words_matched": 104
     },
     {
-      "char_err": 479,
+      "char_err": 471,
       "chars": 2238,
       "cluster": "mr:अर्थाच्या अवती-भवती.pdf",
       "exact": 0,
-      "graph_err": 368,
+      "graph_err": 363,
       "graphs": 1332,
       "hyp_words": 293,
       "id": "ws-mr-6136fe629eaf5187",
@@ -1021,16 +1025,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 216,
+      "word_err": 212,
       "words": 295,
-      "words_matched": 82
+      "words_matched": 86
     },
     {
-      "char_err": 218,
+      "char_err": 215,
       "chars": 1150,
       "cluster": "mr:'चैतन्य'चे प्रेरणादायी व्यक्तिमत्त्व शशीताई राजगोपालन (Shashitai Rajgopalan).pdf",
       "exact": 0,
-      "graph_err": 169,
+      "graph_err": 170,
       "graphs": 700,
       "hyp_words": 156,
       "id": "ws-mr-7b05136e78b929a4",
@@ -1103,13 +1107,13 @@
       "words_matched": 1
     },
     {
-      "char_err": 424,
+      "char_err": 421,
       "chars": 1164,
       "cluster": "bn:জীবন-স্মৃতি - রবীন্দ্রনাথ ঠাকুর (১৩৪৮).pdf",
       "exact": 0,
-      "graph_err": 357,
+      "graph_err": 355,
       "graphs": 751,
-      "hyp_words": 186,
+      "hyp_words": 185,
       "id": "ws-bn-934d4e6f5daa1541",
       "language": "bn",
       "page_error": null,
@@ -1117,16 +1121,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 172,
+      "word_err": 171,
       "words": 174,
       "words_matched": 14
     },
     {
-      "char_err": 673,
+      "char_err": 665,
       "chars": 1231,
       "cluster": "bn:আনন্দমঠ - বঙ্কিমচন্দ্র চট্টোপাধ্যায়.djvu",
       "exact": 0,
-      "graph_err": 486,
+      "graph_err": 485,
       "graphs": 771,
       "hyp_words": 197,
       "id": "ws-bn-007e44344a2cfced",
@@ -1141,13 +1145,13 @@
       "words_matched": 13
     },
     {
-      "char_err": 660,
+      "char_err": 656,
       "chars": 1940,
       "cluster": "bn:আনন্দমঠ - বঙ্কিমচন্দ্র চট্টোপাধ্যায়.djvu",
       "exact": 0,
-      "graph_err": 561,
+      "graph_err": 558,
       "graphs": 1268,
-      "hyp_words": 339,
+      "hyp_words": 338,
       "id": "ws-bn-011c39ed42874835",
       "language": "bn",
       "page_error": null,
@@ -1155,16 +1159,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 293,
+      "word_err": 292,
       "words": 303,
       "words_matched": 49
     },
     {
-      "char_err": 180,
+      "char_err": 177,
       "chars": 504,
       "cluster": "bn:কোরান-কণিকা - মীর ফজলে আলী.pdf",
       "exact": 0,
-      "graph_err": 154,
+      "graph_err": 152,
       "graphs": 348,
       "hyp_words": 115,
       "id": "ws-bn-da019908c9f19047",
@@ -1179,11 +1183,11 @@
       "words_matched": 17
     },
     {
-      "char_err": 395,
+      "char_err": 386,
       "chars": 801,
       "cluster": "bn:কবিতা ও গান.djvu",
       "exact": 0,
-      "graph_err": 293,
+      "graph_err": 289,
       "graphs": 533,
       "hyp_words": 160,
       "id": "ws-bn-449cbd029f8fef42",
@@ -1198,13 +1202,13 @@
       "words_matched": 15
     },
     {
-      "char_err": 399,
+      "char_err": 390,
       "chars": 840,
       "cluster": "bn:কবিতা ও গান.djvu",
       "exact": 0,
-      "graph_err": 299,
+      "graph_err": 293,
       "graphs": 510,
-      "hyp_words": 159,
+      "hyp_words": 157,
       "id": "ws-bn-d48b1e5b481042d2",
       "language": "bn",
       "page_error": null,
@@ -1212,18 +1216,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 146,
+      "word_err": 143,
       "words": 122,
-      "words_matched": 14
+      "words_matched": 15
     },
     {
-      "char_err": 352,
+      "char_err": 340,
       "chars": 798,
       "cluster": "bn:কমলাকান্ত - বঙ্কিমচন্দ্র চট্টোপাধ্যায়.djvu",
       "exact": 0,
-      "graph_err": 284,
+      "graph_err": 276,
       "graphs": 513,
-      "hyp_words": 160,
+      "hyp_words": 158,
       "id": "ws-bn-15eac5aa8060b2aa",
       "language": "bn",
       "page_error": null,
@@ -1231,9 +1235,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 148,
+      "word_err": 145,
       "words": 130,
-      "words_matched": 12
+      "words_matched": 13
     },
     {
       "char_err": 415,
@@ -1275,7 +1279,7 @@
       "words_matched": 3
     },
     {
-      "char_err": 355,
+      "char_err": 348,
       "chars": 780,
       "cluster": "bn:অন্নদামঙ্গল.djvu",
       "exact": 0,
@@ -1294,11 +1298,11 @@
       "words_matched": 18
     },
     {
-      "char_err": 467,
+      "char_err": 455,
       "chars": 759,
       "cluster": "bn:অন্নদামঙ্গল.djvu",
       "exact": 0,
-      "graph_err": 335,
+      "graph_err": 328,
       "graphs": 456,
       "hyp_words": 165,
       "id": "ws-bn-04d50c680a35b9d5",
@@ -1351,11 +1355,11 @@
       "words_matched": 6
     },
     {
-      "char_err": 377,
+      "char_err": 375,
       "chars": 896,
       "cluster": "bn:গল্প-দশক - রবীন্দ্রনাথ ঠাকুর.pdf",
       "exact": 0,
-      "graph_err": 280,
+      "graph_err": 277,
       "graphs": 556,
       "hyp_words": 136,
       "id": "ws-bn-01a10d8302b4eb0a",
@@ -1365,16 +1369,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 121,
+      "word_err": 120,
       "words": 123,
-      "words_matched": 15
+      "words_matched": 16
     },
     {
-      "char_err": 436,
+      "char_err": 426,
       "chars": 1010,
       "cluster": "bn:গল্প-দশক - রবীন্দ্রনাথ ঠাকুর.pdf",
       "exact": 0,
-      "graph_err": 331,
+      "graph_err": 327,
       "graphs": 655,
       "hyp_words": 171,
       "id": "ws-bn-062a48ba4ee329aa",
@@ -1384,16 +1388,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 158,
+      "word_err": 157,
       "words": 159,
-      "words_matched": 14
+      "words_matched": 16
     },
     {
-      "char_err": 442,
+      "char_err": 439,
       "chars": 1221,
       "cluster": "bn:গোরা-রবীন্দ্রনাথ ঠাকুর.pdf",
       "exact": 0,
-      "graph_err": 368,
+      "graph_err": 369,
       "graphs": 827,
       "hyp_words": 227,
       "id": "ws-bn-00ebbffd04e75375",
@@ -1408,7 +1412,7 @@
       "words_matched": 35
     },
     {
-      "char_err": 468,
+      "char_err": 463,
       "chars": 1361,
       "cluster": "bn:গোরা-রবীন্দ্রনাথ ঠাকুর.pdf",
       "exact": 0,
@@ -1422,16 +1426,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 201,
+      "word_err": 200,
       "words": 233,
-      "words_matched": 43
+      "words_matched": 44
     },
     {
-      "char_err": 188,
+      "char_err": 186,
       "chars": 388,
       "cluster": "bn:চাণক্যশ্লোক.pdf",
       "exact": 0,
-      "graph_err": 159,
+      "graph_err": 156,
       "graphs": 253,
       "hyp_words": 76,
       "id": "ws-bn-00a7b36da408970c",
@@ -1446,11 +1450,11 @@
       "words_matched": 8
     },
     {
-      "char_err": 503,
+      "char_err": 493,
       "chars": 981,
       "cluster": "bn:চাণক্যশ্লোক.pdf",
       "exact": 0,
-      "graph_err": 382,
+      "graph_err": 377,
       "graphs": 610,
       "hyp_words": 188,
       "id": "ws-bn-f1f602c7aa7dc4ae",
@@ -1460,16 +1464,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 177,
+      "word_err": 176,
       "words": 147,
-      "words_matched": 12
+      "words_matched": 14
     },
     {
-      "char_err": 730,
+      "char_err": 701,
       "chars": 1428,
       "cluster": "ta:அக்டோபர் புரட்சியும் தமிழ் இலக்கியமும்.pdf",
       "exact": 0,
-      "graph_err": 605,
+      "graph_err": 596,
       "graphs": 923,
       "hyp_words": 205,
       "id": "ws-ta-0365c238e9e00574",
@@ -1484,13 +1488,13 @@
       "words_matched": 2
     },
     {
-      "char_err": 904,
+      "char_err": 870,
       "chars": 1552,
       "cluster": "ta:அக்டோபர் புரட்சியும் தமிழ் இலக்கியமும்.pdf",
       "exact": 0,
-      "graph_err": 682,
+      "graph_err": 675,
       "graphs": 979,
-      "hyp_words": 214,
+      "hyp_words": 210,
       "id": "ws-ta-0d7eb67d4bf3cf42",
       "language": "ta",
       "page_error": null,
@@ -1498,16 +1502,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 211,
+      "word_err": 207,
       "words": 165,
       "words_matched": 3
     },
     {
-      "char_err": 523,
+      "char_err": 515,
       "chars": 1431,
       "cluster": "ta:அகநானூறு 3, புலியூர்க் கேசிகன்.pdf",
       "exact": 0,
-      "graph_err": 450,
+      "graph_err": 448,
       "graphs": 916,
       "hyp_words": 169,
       "id": "ws-ta-01a834e3226bfa0c",
@@ -1522,11 +1526,11 @@
       "words_matched": 17
     },
     {
-      "char_err": 503,
+      "char_err": 491,
       "chars": 1420,
       "cluster": "ta:அகநானூறு 3, புலியூர்க் கேசிகன்.pdf",
       "exact": 0,
-      "graph_err": 442,
+      "graph_err": 437,
       "graphs": 930,
       "hyp_words": 178,
       "id": "ws-ta-0355e968607c0fc2",
@@ -1538,7 +1542,7 @@
       ],
       "word_err": 163,
       "words": 182,
-      "words_matched": 22
+      "words_matched": 23
     },
     {
       "char_err": 802,
@@ -1579,11 +1583,11 @@
       "words_matched": 0
     },
     {
-      "char_err": 440,
+      "char_err": 437,
       "chars": 1259,
       "cluster": "ta:அ.ச.ஞா.பதில்கள்.pdf",
       "exact": 0,
-      "graph_err": 403,
+      "graph_err": 404,
       "graphs": 820,
       "hyp_words": 158,
       "id": "ws-ta-0fb478d781864870",
@@ -1598,11 +1602,11 @@
       "words_matched": 14
     },
     {
-      "char_err": 469,
+      "char_err": 460,
       "chars": 1206,
       "cluster": "ta:அ.ச.ஞா.பதில்கள்.pdf",
       "exact": 0,
-      "graph_err": 418,
+      "graph_err": 416,
       "graphs": 768,
       "hyp_words": 147,
       "id": "ws-ta-10e06d7ec54b9863",
@@ -1636,7 +1640,7 @@
       "words_matched": 0
     },
     {
-      "char_err": 229,
+      "char_err": 227,
       "chars": 552,
       "cluster": "ta:அண்ணாவின் பொன்மொழிகள்.pdf",
       "exact": 0,
@@ -1675,11 +1679,11 @@
       "words_matched": 0
     },
     {
-      "char_err": 862,
+      "char_err": 827,
       "chars": 1266,
       "cluster": "ta:அதிகமான் நெடுமான் அஞ்சி.pdf",
       "exact": 0,
-      "graph_err": 604,
+      "graph_err": 596,
       "graphs": 812,
       "hyp_words": 196,
       "id": "ws-ta-02b68dda09d9111c",
@@ -1691,16 +1695,16 @@
       ],
       "word_err": 193,
       "words": 136,
-      "words_matched": 3
+      "words_matched": 4
     },
     {
-      "char_err": 573,
+      "char_err": 529,
       "chars": 918,
       "cluster": "ta:அண்ணாவின் ஆறு கதைகள்.pdf",
       "exact": 0,
-      "graph_err": 508,
+      "graph_err": 482,
       "graphs": 581,
-      "hyp_words": 236,
+      "hyp_words": 231,
       "id": "ws-ta-08d57e0ca7c11c1e",
       "language": "ta",
       "page_error": null,
@@ -1708,18 +1712,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 234,
+      "word_err": 229,
       "words": 97,
       "words_matched": 2
     },
     {
-      "char_err": 785,
+      "char_err": 754,
       "chars": 1448,
       "cluster": "ta:அண்ணாவின் ஆறு கதைகள்.pdf",
       "exact": 0,
-      "graph_err": 713,
+      "graph_err": 696,
       "graphs": 922,
-      "hyp_words": 339,
+      "hyp_words": 336,
       "id": "ws-ta-0a46e408ee71193f",
       "language": "ta",
       "page_error": null,
@@ -1727,18 +1731,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 332,
+      "word_err": 329,
       "words": 157,
       "words_matched": 7
     },
     {
-      "char_err": 739,
+      "char_err": 728,
       "chars": 1345,
       "cluster": "ta:அண்ணா காவியம்.pdf",
       "exact": 0,
-      "graph_err": 584,
+      "graph_err": 580,
       "graphs": 861,
-      "hyp_words": 241,
+      "hyp_words": 238,
       "id": "ws-ta-1c1f9e57baaaa37d",
       "language": "ta",
       "page_error": null,
@@ -1746,18 +1750,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 236,
+      "word_err": 233,
       "words": 151,
       "words_matched": 5
     },
     {
-      "char_err": 795,
+      "char_err": 750,
       "chars": 1288,
       "cluster": "ta:அண்ணா காவியம்.pdf",
       "exact": 0,
-      "graph_err": 623,
+      "graph_err": 607,
       "graphs": 832,
-      "hyp_words": 246,
+      "hyp_words": 241,
       "id": "ws-ta-2b04129fb82c05a3",
       "language": "ta",
       "page_error": null,
@@ -1765,16 +1769,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 239,
+      "word_err": 233,
       "words": 141,
-      "words_matched": 8
+      "words_matched": 9
     },
     {
-      "char_err": 223,
+      "char_err": 219,
       "chars": 315,
       "cluster": "ta:அண்டார்க்டிக் பெருங்கடல்.pdf",
       "exact": 0,
-      "graph_err": 170,
+      "graph_err": 167,
       "graphs": 229,
       "hyp_words": 57,
       "id": "ws-ta-0981f154778cd890",
@@ -1789,13 +1793,13 @@
       "words_matched": 24
     },
     {
-      "char_err": 586,
+      "char_err": 568,
       "chars": 963,
       "cluster": "ta:அண்டார்க்டிக் பெருங்கடல்.pdf",
       "exact": 0,
-      "graph_err": 485,
+      "graph_err": 475,
       "graphs": 710,
-      "hyp_words": 209,
+      "hyp_words": 205,
       "id": "ws-ta-0b029d6daaefa2fc",
       "language": "ta",
       "page_error": null,
@@ -1803,9 +1807,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 188,
+      "word_err": 181,
       "words": 176,
-      "words_matched": 45
+      "words_matched": 52
     },
     {
       "char_err": 724,
@@ -1848,11 +1852,11 @@
       "words_matched": 0
     },
     {
-      "char_err": 594,
+      "char_err": 578,
       "chars": 1023,
       "cluster": "ta:1915 AD-மெய்யறிவு, வ உ சி.pdf",
       "exact": 0,
-      "graph_err": 496,
+      "graph_err": 493,
       "graphs": 661,
       "hyp_words": 176,
       "id": "ws-ta-001464d75c3ebc31",
@@ -1867,13 +1871,13 @@
       "words_matched": 1
     },
     {
-      "char_err": 786,
+      "char_err": 745,
       "chars": 1095,
       "cluster": "ta:1915 AD-மெய்யறிவு, வ உ சி.pdf",
       "exact": 0,
-      "graph_err": 650,
+      "graph_err": 634,
       "graphs": 700,
-      "hyp_words": 225,
+      "hyp_words": 223,
       "id": "ws-ta-0a30d386f6d47a3a",
       "language": "ta",
       "page_error": null,
@@ -1881,18 +1885,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 225,
+      "word_err": 222,
       "words": 114,
-      "words_matched": 0
+      "words_matched": 1
     },
     {
-      "char_err": 517,
+      "char_err": 505,
       "chars": 933,
       "cluster": "ta:அறப்போர், அண்ணாதுரை.pdf",
       "exact": 0,
-      "graph_err": 418,
+      "graph_err": 413,
       "graphs": 593,
-      "hyp_words": 132,
+      "hyp_words": 131,
       "id": "ws-ta-063c53541a1f4038",
       "language": "ta",
       "page_error": null,
@@ -1900,16 +1904,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 131,
+      "word_err": 130,
       "words": 102,
       "words_matched": 1
     },
     {
-      "char_err": 634,
+      "char_err": 603,
       "chars": 1231,
       "cluster": "ta:அறப்போர், அண்ணாதுரை.pdf",
       "exact": 0,
-      "graph_err": 511,
+      "graph_err": 502,
       "graphs": 796,
       "hyp_words": 155,
       "id": "ws-ta-0b9ca565a0978469",
@@ -1963,11 +1967,11 @@
       "words_matched": 0
     },
     {
-      "char_err": 733,
+      "char_err": 704,
       "chars": 1029,
       "cluster": "te:2015.497290.chinnayasuuri-jiivitamu.pdf",
       "exact": 0,
-      "graph_err": 485,
+      "graph_err": 471,
       "graphs": 583,
       "hyp_words": 174,
       "id": "ws-te-01f51185db0bb317",
@@ -1982,13 +1986,13 @@
       "words_matched": 1
     },
     {
-      "char_err": 658,
+      "char_err": 632,
       "chars": 1048,
       "cluster": "te:2015.497290.chinnayasuuri-jiivitamu.pdf",
       "exact": 0,
-      "graph_err": 487,
+      "graph_err": 476,
       "graphs": 606,
-      "hyp_words": 187,
+      "hyp_words": 186,
       "id": "ws-te-041879854d9009f4",
       "language": "te",
       "page_error": null,
@@ -1996,16 +2000,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 186,
+      "word_err": 184,
       "words": 104,
-      "words_matched": 2
+      "words_matched": 3
     },
     {
-      "char_err": 557,
+      "char_err": 544,
       "chars": 794,
       "cluster": "te:2015.373276.Rangaraya-Charitramu.pdf",
       "exact": 0,
-      "graph_err": 358,
+      "graph_err": 355,
       "graphs": 457,
       "hyp_words": 133,
       "id": "ws-te-00667f07d71d0c5e",
@@ -2060,11 +2064,11 @@
       "words_matched": 0
     },
     {
-      "char_err": 1088,
+      "char_err": 1074,
       "chars": 2404,
       "cluster": "te:2016-17 లో ఆంధ్రప్రదేశ్ రాష్ట్ర ఆర్ధిక స్థితిగతులపై సిఎజి నివేదిక.pdf",
       "exact": 0,
-      "graph_err": 726,
+      "graph_err": 720,
       "graphs": 1447,
       "hyp_words": 278,
       "id": "ws-te-e8031e352e294380",
@@ -2117,11 +2121,11 @@
       "words_matched": 1
     },
     {
-      "char_err": 537,
+      "char_err": 514,
       "chars": 820,
       "cluster": "te:2015.392383.Kavi-Kokila.pdf",
       "exact": 0,
-      "graph_err": 372,
+      "graph_err": 365,
       "graphs": 482,
       "hyp_words": 135,
       "id": "ws-te-01d4ec64cb13c8eb",
@@ -2136,13 +2140,13 @@
       "words_matched": 1
     },
     {
-      "char_err": 762,
+      "char_err": 738,
       "chars": 1189,
       "cluster": "te:2015.392383.Kavi-Kokila.pdf",
       "exact": 0,
-      "graph_err": 539,
+      "graph_err": 526,
       "graphs": 721,
-      "hyp_words": 193,
+      "hyp_words": 190,
       "id": "ws-te-01df053f4b367214",
       "language": "te",
       "page_error": null,
@@ -2150,16 +2154,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 191,
+      "word_err": 188,
       "words": 141,
       "words_matched": 2
     },
     {
-      "char_err": 789,
+      "char_err": 779,
       "chars": 2073,
       "cluster": "te:Adavi Bapiraju Rachanalu-8 Kathalu, Visalandhra.pdf",
       "exact": 0,
-      "graph_err": 602,
+      "graph_err": 601,
       "graphs": 1198,
       "hyp_words": 228,
       "id": "ws-te-2cf0f73ba7862524",
@@ -2171,14 +2175,14 @@
       ],
       "word_err": 207,
       "words": 225,
-      "words_matched": 24
+      "words_matched": 25
     },
     {
-      "char_err": 642,
+      "char_err": 629,
       "chars": 1585,
       "cluster": "te:Adavi Bapiraju Rachanalu-8 Kathalu, Visalandhra.pdf",
       "exact": 0,
-      "graph_err": 494,
+      "graph_err": 490,
       "graphs": 932,
       "hyp_words": 195,
       "id": "ws-te-5b2a57ea8eda9c9f",
@@ -2188,16 +2192,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 180,
+      "word_err": 178,
       "words": 192,
-      "words_matched": 16
+      "words_matched": 18
     },
     {
-      "char_err": 404,
+      "char_err": 376,
       "chars": 673,
       "cluster": "te:2015.393685.Umar-Kayyam.pdf",
       "exact": 0,
-      "graph_err": 305,
+      "graph_err": 298,
       "graphs": 389,
       "hyp_words": 159,
       "id": "ws-te-09858f03c834fbd4",
@@ -2207,9 +2211,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 154,
+      "word_err": 152,
       "words": 98,
-      "words_matched": 5
+      "words_matched": 7
     },
     {
       "char_err": 462,
@@ -2231,11 +2235,11 @@
       "words_matched": 3
     },
     {
-      "char_err": 149,
+      "char_err": 144,
       "chars": 198,
       "cluster": "te:Alankara Tattva Vicharamu.pdf",
       "exact": 0,
-      "graph_err": 101,
+      "graph_err": 99,
       "graphs": 114,
       "hyp_words": 42,
       "id": "ws-te-6be0fb5c09ec9608",
@@ -2270,13 +2274,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 775,
+      "char_err": 754,
       "chars": 1252,
       "cluster": "te:.Kalidasa-Charitra by chilakamarthi lakshminarasimham.pdf",
       "exact": 0,
-      "graph_err": 550,
+      "graph_err": 539,
       "graphs": 736,
-      "hyp_words": 214,
+      "hyp_words": 213,
       "id": "ws-te-70b6a6b77ec3f656",
       "language": "te",
       "page_error": null,
@@ -2284,18 +2288,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 210,
+      "word_err": 206,
       "words": 128,
-      "words_matched": 4
+      "words_matched": 7
     },
     {
-      "char_err": 480,
+      "char_err": 465,
       "chars": 676,
       "cluster": "te:.Kalidasa-Charitra by chilakamarthi lakshminarasimham.pdf",
       "exact": 0,
-      "graph_err": 326,
+      "graph_err": 313,
       "graphs": 400,
-      "hyp_words": 116,
+      "hyp_words": 114,
       "id": "ws-te-73e965b8385016cc",
       "language": "te",
       "page_error": null,
@@ -2303,18 +2307,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 115,
+      "word_err": 113,
       "words": 67,
-      "words_matched": 1
+      "words_matched": 2
     },
     {
-      "char_err": 761,
+      "char_err": 733,
       "chars": 1128,
       "cluster": "te:2015.385293.Paarijaata-Paharanamu.pdf",
       "exact": 0,
-      "graph_err": 544,
+      "graph_err": 533,
       "graphs": 681,
-      "hyp_words": 207,
+      "hyp_words": 205,
       "id": "ws-te-01b0f8be80805ee0",
       "language": "te",
       "page_error": null,
@@ -2322,9 +2326,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 202,
+      "word_err": 198,
       "words": 118,
-      "words_matched": 5
+      "words_matched": 8
     },
     {
       "char_err": 746,
@@ -2367,13 +2371,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 846,
+      "char_err": 841,
       "chars": 1504,
       "cluster": "kn:ಅಕ್ಬರ್ ಬೀರಬಲ ಚಾತುರ್ಯವಾದ ವಿನೋದ ಕಥೆಗಳು.djvu",
       "exact": 0,
-      "graph_err": 716,
+      "graph_err": 714,
       "graphs": 1025,
-      "hyp_words": 244,
+      "hyp_words": 243,
       "id": "ws-kn-0032e4e1d090e1e0",
       "language": "kn",
       "page_error": null,
@@ -2381,9 +2385,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 240,
+      "word_err": 238,
       "words": 193,
-      "words_matched": 5
+      "words_matched": 7
     },
     {
       "char_err": 1055,
@@ -2426,11 +2430,11 @@
       "words_matched": 4
     },
     {
-      "char_err": 658,
+      "char_err": 653,
       "chars": 1399,
       "cluster": "kn:Rangammana Vathara.pdf",
       "exact": 0,
-      "graph_err": 558,
+      "graph_err": 555,
       "graphs": 937,
       "hyp_words": 192,
       "id": "ws-kn-03365574d42f0e87",
@@ -2465,13 +2469,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 443,
+      "char_err": 435,
       "chars": 913,
       "cluster": "kn:Katha sangraha or Canarese selections prose Part VI Proverbs.djvu",
       "exact": 0,
-      "graph_err": 384,
+      "graph_err": 381,
       "graphs": 614,
-      "hyp_words": 149,
+      "hyp_words": 147,
       "id": "ws-kn-2bd4c7873b8f369a",
       "language": "kn",
       "page_error": null,
@@ -2479,16 +2483,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 140,
+      "word_err": 138,
       "words": 133,
       "words_matched": 10
     },
     {
-      "char_err": 522,
+      "char_err": 503,
       "chars": 952,
       "cluster": "kn:Katha sangraha or Canarese selections prose Part VI Proverbs.djvu",
       "exact": 0,
-      "graph_err": 424,
+      "graph_err": 413,
       "graphs": 622,
       "hyp_words": 158,
       "id": "ws-kn-4b435b92f51e0d19",
@@ -2503,13 +2507,13 @@
       "words_matched": 6
     },
     {
-      "char_err": 723,
+      "char_err": 710,
       "chars": 1232,
       "cluster": "kn:ಕಂಬನಿ-ಗೌರಮ್ಮ.pdf",
       "exact": 0,
-      "graph_err": 573,
+      "graph_err": 564,
       "graphs": 822,
-      "hyp_words": 183,
+      "hyp_words": 178,
       "id": "ws-kn-00d70243fb2d5b4d",
       "language": "kn",
       "page_error": null,
@@ -2517,18 +2521,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 180,
+      "word_err": 175,
       "words": 148,
       "words_matched": 3
     },
     {
-      "char_err": 506,
+      "char_err": 494,
       "chars": 820,
       "cluster": "kn:ಕಂಬನಿ-ಗೌರಮ್ಮ.pdf",
       "exact": 0,
-      "graph_err": 393,
+      "graph_err": 389,
       "graphs": 555,
-      "hyp_words": 126,
+      "hyp_words": 124,
       "id": "ws-kn-01a42be5c3f21720",
       "language": "kn",
       "page_error": null,
@@ -2536,7 +2540,7 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 120,
+      "word_err": 118,
       "words": 99,
       "words_matched": 7
     },
@@ -2581,11 +2585,11 @@
       "words_matched": 1
     },
     {
-      "char_err": 519,
+      "char_err": 507,
       "chars": 1011,
       "cluster": "kn:ಕನ್ನಡದ ಬಾವುಟ.djvu",
       "exact": 0,
-      "graph_err": 427,
+      "graph_err": 423,
       "graphs": 669,
       "hyp_words": 177,
       "id": "ws-kn-046a2f2ecb358bf0",
@@ -2600,13 +2604,13 @@
       "words_matched": 6
     },
     {
-      "char_err": 410,
+      "char_err": 401,
       "chars": 839,
       "cluster": "kn:ಕನ್ನಡದ ಬಾವುಟ.djvu",
       "exact": 0,
-      "graph_err": 349,
+      "graph_err": 345,
       "graphs": 572,
-      "hyp_words": 150,
+      "hyp_words": 148,
       "id": "ws-kn-050403aebb770ee4",
       "language": "kn",
       "page_error": null,
@@ -2614,18 +2618,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 146,
+      "word_err": 144,
       "words": 108,
       "words_matched": 4
     },
     {
-      "char_err": 580,
+      "char_err": 558,
       "chars": 1069,
       "cluster": "kn:Vimoochane.pdf",
       "exact": 0,
-      "graph_err": 488,
+      "graph_err": 477,
       "graphs": 723,
-      "hyp_words": 189,
+      "hyp_words": 188,
       "id": "ws-kn-000d3fa8381599f3",
       "language": "kn",
       "page_error": null,
@@ -2633,16 +2637,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 186,
+      "word_err": 185,
       "words": 132,
       "words_matched": 3
     },
     {
-      "char_err": 553,
+      "char_err": 547,
       "chars": 1019,
       "cluster": "kn:Vimoochane.pdf",
       "exact": 0,
-      "graph_err": 446,
+      "graph_err": 442,
       "graphs": 684,
       "hyp_words": 160,
       "id": "ws-kn-002a0718bda0309d",
@@ -2677,13 +2681,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 698,
+      "char_err": 655,
       "chars": 1076,
       "cluster": "kn:Naavu manushyare - Niranjana.pdf",
       "exact": 0,
-      "graph_err": 572,
+      "graph_err": 560,
       "graphs": 737,
-      "hyp_words": 194,
+      "hyp_words": 193,
       "id": "ws-kn-22208ab8ce0d16ed",
       "language": "kn",
       "page_error": null,
@@ -2691,7 +2695,7 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 184,
+      "word_err": 183,
       "words": 137,
       "words_matched": 11
     },
@@ -2716,13 +2720,13 @@
       "words_matched": 1
     },
     {
-      "char_err": 553,
+      "char_err": 550,
       "chars": 1099,
       "cluster": "kn:ಕರ್ನಾಟಕ ಕವಿಚರಿತೆ ದ್ವಿತೀಯ ಸಂಪುಟ.djvu",
       "exact": 0,
-      "graph_err": 452,
+      "graph_err": 453,
       "graphs": 737,
-      "hyp_words": 149,
+      "hyp_words": 147,
       "id": "ws-kn-08e4e881db9ebc1c",
       "language": "kn",
       "page_error": null,
@@ -2730,7 +2734,7 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 139,
+      "word_err": 137,
       "words": 142,
       "words_matched": 14
     },
@@ -2795,13 +2799,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 140,
+      "char_err": 134,
       "chars": 232,
       "cluster": "kn:ಉಲ್ಲಾಸಿನಿ.djvu",
       "exact": 0,
-      "graph_err": 114,
+      "graph_err": 113,
       "graphs": 156,
-      "hyp_words": 33,
+      "hyp_words": 32,
       "id": "ws-kn-a92a56397fb9c04e",
       "language": "kn",
       "page_error": null,
@@ -2809,18 +2813,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 32,
+      "word_err": 31,
       "words": 28,
       "words_matched": 1
     },
     {
-      "char_err": 529,
+      "char_err": 511,
       "chars": 816,
       "cluster": "ml:Malabhari 1920.pdf",
       "exact": 0,
-      "graph_err": 317,
+      "graph_err": 311,
       "graphs": 436,
-      "hyp_words": 103,
+      "hyp_words": 101,
       "id": "ws-ml-e84b3f854ce2e291",
       "language": "ml",
       "page_error": null,
@@ -2828,9 +2832,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 99,
+      "word_err": 97,
       "words": 76,
-      "words_matched": 4
+      "words_matched": 5
     },
     {
       "char_err": 860,
@@ -2853,13 +2857,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 605,
+      "char_err": 581,
       "chars": 933,
       "cluster": "ml:Puranakadhakal Part 1 1949.pdf",
       "exact": 0,
-      "graph_err": 438,
+      "graph_err": 423,
       "graphs": 466,
-      "hyp_words": 218,
+      "hyp_words": 213,
       "id": "ws-ml-017abea2285d94ef",
       "language": "ml",
       "page_error": null,
@@ -2867,18 +2871,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 212,
+      "word_err": 207,
       "words": 90,
       "words_matched": 7
     },
     {
-      "char_err": 735,
+      "char_err": 707,
       "chars": 1077,
       "cluster": "ml:Puranakadhakal Part 1 1949.pdf",
       "exact": 0,
-      "graph_err": 531,
+      "graph_err": 513,
       "graphs": 523,
-      "hyp_words": 256,
+      "hyp_words": 251,
       "id": "ws-ml-040e17aed4503cd7",
       "language": "ml",
       "page_error": null,
@@ -2886,7 +2890,7 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 253,
+      "word_err": 248,
       "words": 92,
       "words_matched": 3
     },
@@ -2951,13 +2955,13 @@
       "words_matched": 0
     },
     {
-      "char_err": 1008,
+      "char_err": 986,
       "chars": 1801,
       "cluster": "ml:Yukthibhasha1948.pdf",
       "exact": 0,
-      "graph_err": 604,
+      "graph_err": 594,
       "graphs": 986,
-      "hyp_words": 220,
+      "hyp_words": 218,
       "id": "ws-ml-0a98aa51a747ad39",
       "language": "ml",
       "page_error": null,
@@ -2965,18 +2969,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 206,
+      "word_err": 203,
       "words": 167,
-      "words_matched": 16
+      "words_matched": 17
     },
     {
-      "char_err": 168,
+      "char_err": 165,
       "chars": 272,
       "cluster": "ml:Padyatharavali - Bhagam 3 Nalam Pathipp.pdf",
       "exact": 0,
-      "graph_err": 107,
+      "graph_err": 104,
       "graphs": 143,
-      "hyp_words": 32,
+      "hyp_words": 31,
       "id": "ws-ml-19a1f8df1e0abb67",
       "language": "ml",
       "page_error": null,
@@ -2985,16 +2989,16 @@
         "low_confidence_lines",
         "low_contrast"
       ],
-      "word_err": 32,
+      "word_err": 31,
       "words": 25,
       "words_matched": 0
     },
     {
-      "char_err": 253,
+      "char_err": 247,
       "chars": 401,
       "cluster": "ml:Padyatharavali - Bhagam 3 Nalam Pathipp.pdf",
       "exact": 0,
-      "graph_err": 180,
+      "graph_err": 174,
       "graphs": 236,
       "hyp_words": 46,
       "id": "ws-ml-1ec1490cb13e4641",
@@ -3087,13 +3091,13 @@
       "words_matched": 8
     },
     {
-      "char_err": 730,
+      "char_err": 712,
       "chars": 1196,
       "cluster": "ml:Indiayile Ithihasa Kadhakal.pdf",
       "exact": 0,
-      "graph_err": 432,
+      "graph_err": 418,
       "graphs": 600,
-      "hyp_words": 144,
+      "hyp_words": 143,
       "id": "ws-ml-03bb6942a81aadf7",
       "language": "ml",
       "page_error": null,
@@ -3101,18 +3105,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 140,
+      "word_err": 137,
       "words": 126,
-      "words_matched": 4
+      "words_matched": 6
     },
     {
-      "char_err": 820,
+      "char_err": 786,
       "chars": 1222,
       "cluster": "ml:Indiayile Ithihasa Kadhakal.pdf",
       "exact": 0,
-      "graph_err": 497,
+      "graph_err": 487,
       "graphs": 633,
-      "hyp_words": 166,
+      "hyp_words": 165,
       "id": "ws-ml-1f6d9836cc9c1330",
       "language": "ml",
       "page_error": null,
@@ -3120,7 +3124,7 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 164,
+      "word_err": 163,
       "words": 136,
       "words_matched": 2
     },
@@ -3163,13 +3167,13 @@
       "words_matched": 1
     },
     {
-      "char_err": 453,
+      "char_err": 438,
       "chars": 591,
       "cluster": "ml:Kathakali-1957.pdf",
       "exact": 0,
-      "graph_err": 290,
+      "graph_err": 277,
       "graphs": 305,
-      "hyp_words": 95,
+      "hyp_words": 92,
       "id": "ws-ml-11dc46b850c57655",
       "language": "ml",
       "page_error": null,
@@ -3177,16 +3181,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 94,
+      "word_err": 91,
       "words": 58,
       "words_matched": 3
     },
     {
-      "char_err": 308,
+      "char_err": 305,
       "chars": 532,
       "cluster": "ml:Kathakali-1957.pdf",
       "exact": 0,
-      "graph_err": 210,
+      "graph_err": 209,
       "graphs": 296,
       "hyp_words": 59,
       "id": "ws-ml-84072989cb0a5964",
@@ -3198,14 +3202,14 @@
       ],
       "word_err": 57,
       "words": 52,
-      "words_matched": 2
+      "words_matched": 3
     },
     {
-      "char_err": 217,
+      "char_err": 215,
       "chars": 311,
       "cluster": "ml:MalProverbs 1902.pdf",
       "exact": 0,
-      "graph_err": 170,
+      "graph_err": 169,
       "graphs": 230,
       "hyp_words": 60,
       "id": "ws-ml-22fc47c197468d36",
@@ -3220,13 +3224,13 @@
       "words_matched": 12
     },
     {
-      "char_err": 736,
+      "char_err": 730,
       "chars": 900,
       "cluster": "ml:MalProverbs 1902.pdf",
       "exact": 0,
-      "graph_err": 580,
+      "graph_err": 573,
       "graphs": 676,
-      "hyp_words": 167,
+      "hyp_words": 165,
       "id": "ws-ml-241c79d2d1e2a2f6",
       "language": "ml",
       "page_error": null,
@@ -3234,12 +3238,12 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 165,
+      "word_err": 163,
       "words": 137,
-      "words_matched": 30
+      "words_matched": 31
     },
     {
-      "char_err": 599,
+      "char_err": 595,
       "chars": 1693,
       "cluster": "gu:Atmakatha-gandhiji.pdf",
       "exact": 0,
@@ -3258,13 +3262,13 @@
       "words_matched": 62
     },
     {
-      "char_err": 592,
+      "char_err": 579,
       "chars": 1541,
       "cluster": "gu:Atmakatha-gandhiji.pdf",
       "exact": 0,
-      "graph_err": 441,
+      "graph_err": 433,
       "graphs": 1006,
-      "hyp_words": 311,
+      "hyp_words": 310,
       "id": "ws-gu-13857414a2f0d6cf",
       "language": "gu",
       "page_error": null,
@@ -3272,12 +3276,12 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 247,
+      "word_err": 244,
       "words": 295,
       "words_matched": 76
     },
     {
-      "char_err": 527,
+      "char_err": 526,
       "chars": 1440,
       "cluster": "gu:Ganga Ek Gurjar Varta.pdf",
       "exact": 0,
@@ -3296,11 +3300,11 @@
       "words_matched": 45
     },
     {
-      "char_err": 646,
+      "char_err": 640,
       "chars": 1495,
       "cluster": "gu:Ganga Ek Gurjar Varta.pdf",
       "exact": 0,
-      "graph_err": 491,
+      "graph_err": 486,
       "graphs": 970,
       "hyp_words": 265,
       "id": "ws-gu-047a6ffad60d5274",
@@ -3315,11 +3319,11 @@
       "words_matched": 23
     },
     {
-      "char_err": 291,
+      "char_err": 288,
       "chars": 505,
       "cluster": "gu:Bapuna-Parna.pdf",
       "exact": 0,
-      "graph_err": 225,
+      "graph_err": 224,
       "graphs": 353,
       "hyp_words": 99,
       "id": "ws-gu-0163497dff51ac48",
@@ -3334,13 +3338,13 @@
       "words_matched": 1
     },
     {
-      "char_err": 840,
+      "char_err": 823,
       "chars": 1434,
       "cluster": "gu:Bapuna-Parna.pdf",
       "exact": 0,
-      "graph_err": 604,
+      "graph_err": 594,
       "graphs": 936,
-      "hyp_words": 271,
+      "hyp_words": 270,
       "id": "ws-gu-0177b99b1acc2aea",
       "language": "gu",
       "page_error": null,
@@ -3348,16 +3352,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 265,
+      "word_err": 263,
       "words": 257,
-      "words_matched": 11
+      "words_matched": 13
     },
     {
-      "char_err": 464,
+      "char_err": 461,
       "chars": 987,
       "cluster": "gu:Egypt-No Uddhark.pdf",
       "exact": 0,
-      "graph_err": 363,
+      "graph_err": 361,
       "graphs": 641,
       "hyp_words": 213,
       "id": "ws-gu-05aaf116606b3433",
@@ -3372,11 +3376,11 @@
       "words_matched": 24
     },
     {
-      "char_err": 424,
+      "char_err": 425,
       "chars": 1016,
       "cluster": "gu:Egypt-No Uddhark.pdf",
       "exact": 0,
-      "graph_err": 320,
+      "graph_err": 321,
       "graphs": 642,
       "hyp_words": 169,
       "id": "ws-gu-121a4c59fe2f107f",
@@ -3391,13 +3395,13 @@
       "words_matched": 10
     },
     {
-      "char_err": 452,
+      "char_err": 443,
       "chars": 1482,
       "cluster": "gu:Gandhiji No Akshar Deh Vol.1B.pdf",
       "exact": 0,
-      "graph_err": 385,
+      "graph_err": 382,
       "graphs": 999,
-      "hyp_words": 260,
+      "hyp_words": 259,
       "id": "ws-gu-0cf60d8b4d9d340d",
       "language": "gu",
       "page_error": null,
@@ -3405,18 +3409,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 208,
+      "word_err": 207,
       "words": 256,
-      "words_matched": 59
+      "words_matched": 60
     },
     {
-      "char_err": 760,
+      "char_err": 756,
       "chars": 2657,
       "cluster": "gu:Gandhiji No Akshar Deh Vol.1B.pdf",
       "exact": 0,
-      "graph_err": 611,
+      "graph_err": 612,
       "graphs": 1732,
-      "hyp_words": 462,
+      "hyp_words": 460,
       "id": "ws-gu-19b2e0840770a588",
       "language": "gu",
       "page_error": null,
@@ -3424,18 +3428,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 357,
+      "word_err": 356,
       "words": 463,
-      "words_matched": 110
+      "words_matched": 116
     },
     {
-      "char_err": 601,
+      "char_err": 596,
       "chars": 1426,
       "cluster": "gu:Akbar.pdf",
       "exact": 0,
-      "graph_err": 503,
+      "graph_err": 499,
       "graphs": 923,
-      "hyp_words": 268,
+      "hyp_words": 267,
       "id": "ws-gu-0259349c561d8b46",
       "language": "gu",
       "page_error": null,
@@ -3443,9 +3447,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 232,
+      "word_err": 231,
       "words": 241,
-      "words_matched": 40
+      "words_matched": 41
     },
     {
       "char_err": 765,
@@ -3467,7 +3471,7 @@
       "words_matched": 36
     },
     {
-      "char_err": 743,
+      "char_err": 741,
       "chars": 2286,
       "cluster": "gu:Dariyaparna Baharvatiya.pdf",
       "exact": 0,
@@ -3481,18 +3485,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 336,
+      "word_err": 335,
       "words": 421,
-      "words_matched": 94
+      "words_matched": 95
     },
     {
-      "char_err": 669,
+      "char_err": 663,
       "chars": 2055,
       "cluster": "gu:Dariyaparna Baharvatiya.pdf",
       "exact": 0,
-      "graph_err": 575,
+      "graph_err": 573,
       "graphs": 1390,
-      "hyp_words": 375,
+      "hyp_words": 374,
       "id": "ws-gu-1064f19ebe193670",
       "language": "gu",
       "page_error": null,
@@ -3500,18 +3504,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 322,
+      "word_err": 321,
       "words": 389,
       "words_matched": 77
     },
     {
-      "char_err": 683,
+      "char_err": 673,
       "chars": 1798,
       "cluster": "gu:Ghasiram Kotarval.pdf",
       "exact": 0,
-      "graph_err": 575,
+      "graph_err": 565,
       "graphs": 1236,
-      "hyp_words": 374,
+      "hyp_words": 373,
       "id": "ws-gu-01237dc76fd4b559",
       "language": "gu",
       "page_error": null,
@@ -3519,18 +3523,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 338,
+      "word_err": 337,
       "words": 344,
       "words_matched": 43
     },
     {
-      "char_err": 554,
+      "char_err": 549,
       "chars": 1559,
       "cluster": "gu:Ghasiram Kotarval.pdf",
       "exact": 0,
-      "graph_err": 460,
+      "graph_err": 456,
       "graphs": 1069,
-      "hyp_words": 291,
+      "hyp_words": 290,
       "id": "ws-gu-03126c504f09310a",
       "language": "gu",
       "page_error": null,
@@ -3538,16 +3542,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 253,
+      "word_err": 252,
       "words": 278,
       "words_matched": 42
     },
     {
-      "char_err": 455,
+      "char_err": 449,
       "chars": 1175,
       "cluster": "gu:Gadhya Lekhan Sangrah.pdf",
       "exact": 0,
-      "graph_err": 349,
+      "graph_err": 345,
       "graphs": 763,
       "hyp_words": 200,
       "id": "ws-gu-2131abb2b5841c86",
@@ -3562,11 +3566,11 @@
       "words_matched": 32
     },
     {
-      "char_err": 607,
+      "char_err": 605,
       "chars": 1816,
       "cluster": "gu:Gadhya Lekhan Sangrah.pdf",
       "exact": 0,
-      "graph_err": 475,
+      "graph_err": 474,
       "graphs": 1125,
       "hyp_words": 251,
       "id": "ws-gu-63fdc560f0652451",
@@ -3581,11 +3585,11 @@
       "words_matched": 34
     },
     {
-      "char_err": 427,
+      "char_err": 417,
       "chars": 952,
       "cluster": "gu:Dvirefni Vato Part 2.pdf",
       "exact": 0,
-      "graph_err": 345,
+      "graph_err": 341,
       "graphs": 635,
       "hyp_words": 202,
       "id": "ws-gu-000b764d18f090a1",
@@ -3600,7 +3604,7 @@
       "words_matched": 20
     },
     {
-      "char_err": 563,
+      "char_err": 561,
       "chars": 1270,
       "cluster": "gu:Dvirefni Vato Part 2.pdf",
       "exact": 0,
@@ -3614,16 +3618,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 224,
+      "word_err": 223,
       "words": 241,
-      "words_matched": 30
+      "words_matched": 32
     },
     {
-      "char_err": 828,
+      "char_err": 819,
       "chars": 1993,
       "cluster": "gu:2500 Varsh Purvenu Hindustan.pdf",
       "exact": 0,
-      "graph_err": 661,
+      "graph_err": 653,
       "graphs": 1294,
       "hyp_words": 350,
       "id": "ws-gu-005c7a4cd545901b",
@@ -3633,16 +3637,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 329,
+      "word_err": 328,
       "words": 356,
-      "words_matched": 35
+      "words_matched": 37
     },
     {
-      "char_err": 877,
+      "char_err": 872,
       "chars": 1880,
       "cluster": "gu:2500 Varsh Purvenu Hindustan.pdf",
       "exact": 0,
-      "graph_err": 634,
+      "graph_err": 630,
       "graphs": 1227,
       "hyp_words": 343,
       "id": "ws-gu-03293346c500bba6",
@@ -3657,11 +3661,11 @@
       "words_matched": 24
     },
     {
-      "char_err": 148,
+      "char_err": 137,
       "chars": 254,
       "cluster": "gu:Balvilas 8th ed. 1929.pdf",
       "exact": 0,
-      "graph_err": 112,
+      "graph_err": 105,
       "graphs": 173,
       "hyp_words": 46,
       "id": "ws-gu-75ed9a621c4062ef",
@@ -3676,11 +3680,11 @@
       "words_matched": 3
     },
     {
-      "char_err": 700,
+      "char_err": 695,
       "chars": 1640,
       "cluster": "gu:Balvilas 8th ed. 1929.pdf",
       "exact": 0,
-      "graph_err": 497,
+      "graph_err": 495,
       "graphs": 1048,
       "hyp_words": 306,
       "id": "ws-gu-ba2a0f8d611f26c7",
@@ -3692,10 +3696,10 @@
       ],
       "word_err": 266,
       "words": 296,
-      "words_matched": 41
+      "words_matched": 43
     },
     {
-      "char_err": 364,
+      "char_err": 340,
       "chars": 1033,
       "cluster": "pa:ਚੁਲ੍ਹੇ ਦੁਆਲੇ.pdf",
       "exact": 0,
@@ -3709,12 +3713,12 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 188,
+      "word_err": 187,
       "words": 226,
-      "words_matched": 55
+      "words_matched": 56
     },
     {
-      "char_err": 406,
+      "char_err": 402,
       "chars": 1176,
       "cluster": "pa:ਚੁਲ੍ਹੇ ਦੁਆਲੇ.pdf",
       "exact": 0,
@@ -3771,7 +3775,7 @@
       "words_matched": 2
     },
     {
-      "char_err": 198,
+      "char_err": 189,
       "chars": 577,
       "cluster": "pa:ਚੰਦ੍ਰ ਗੁਪਤ ਮੌਰਯਾ.pdf",
       "exact": 0,
@@ -3790,11 +3794,11 @@
       "words_matched": 25
     },
     {
-      "char_err": 355,
+      "char_err": 342,
       "chars": 934,
       "cluster": "pa:ਚੰਦ੍ਰ ਗੁਪਤ ਮੌਰਯਾ.pdf",
       "exact": 0,
-      "graph_err": 293,
+      "graph_err": 291,
       "graphs": 661,
       "hyp_words": 216,
       "id": "ws-pa-076abc4a51e6ac21",
@@ -3809,11 +3813,11 @@
       "words_matched": 39
     },
     {
-      "char_err": 131,
+      "char_err": 127,
       "chars": 591,
       "cluster": "pa:ਗਾਉਂਦਾ ਪੰਜਾਬ – ਸੁਖਦੇਵ ਮਾਦਪੁਰੀ.pdf",
       "exact": 0,
-      "graph_err": 91,
+      "graph_err": 90,
       "graphs": 403,
       "hyp_words": 127,
       "id": "ws-pa-021e3c0d2fbf17d2",
@@ -3828,11 +3832,11 @@
       "words_matched": 58
     },
     {
-      "char_err": 49,
+      "char_err": 45,
       "chars": 261,
       "cluster": "pa:ਗਾਉਂਦਾ ਪੰਜਾਬ – ਸੁਖਦੇਵ ਮਾਦਪੁਰੀ.pdf",
       "exact": 0,
-      "graph_err": 39,
+      "graph_err": 37,
       "graphs": 178,
       "hyp_words": 56,
       "id": "ws-pa-02c358c5fa1e8761",
@@ -3842,9 +3846,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 31,
+      "word_err": 30,
       "words": 55,
-      "words_matched": 25
+      "words_matched": 26
     },
     {
       "char_err": 463,
@@ -3866,13 +3870,13 @@
       "words_matched": 21
     },
     {
-      "char_err": 338,
+      "char_err": 313,
       "chars": 649,
       "cluster": "pa:ਅੰਧੇਰੇ ਵਿਚ.pdf",
       "exact": 0,
-      "graph_err": 262,
+      "graph_err": 251,
       "graphs": 456,
-      "hyp_words": 160,
+      "hyp_words": 158,
       "id": "ws-pa-1c0e0846067b9c75",
       "language": "pa",
       "page_error": null,
@@ -3880,18 +3884,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 148,
+      "word_err": 145,
       "words": 140,
-      "words_matched": 12
+      "words_matched": 13
     },
     {
-      "char_err": 564,
+      "char_err": 555,
       "chars": 705,
       "cluster": "pa:ਏਕ ਬਾਰ ਕੀ ਬਾਤ ਹੈ - ਚਰਨ ਪੁਆਧੀ.pdf",
       "exact": 0,
-      "graph_err": 452,
+      "graph_err": 448,
       "graphs": 569,
-      "hyp_words": 142,
+      "hyp_words": 141,
       "id": "ws-pa-0231bc6cbf92241c",
       "language": "pa",
       "page_error": null,
@@ -3899,18 +3903,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 133,
+      "word_err": 132,
       "words": 107,
-      "words_matched": 18
+      "words_matched": 19
     },
     {
-      "char_err": 171,
+      "char_err": 157,
       "chars": 597,
       "cluster": "pa:ਏਕ ਬਾਰ ਕੀ ਬਾਤ ਹੈ - ਚਰਨ ਪੁਆਧੀ.pdf",
       "exact": 0,
-      "graph_err": 137,
+      "graph_err": 130,
       "graphs": 438,
-      "hyp_words": 143,
+      "hyp_words": 142,
       "id": "ws-pa-05a12bb784dcf1e9",
       "language": "pa",
       "page_error": null,
@@ -3918,18 +3922,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 96,
+      "word_err": 92,
       "words": 138,
-      "words_matched": 51
+      "words_matched": 55
     },
     {
-      "char_err": 605,
+      "char_err": 544,
       "chars": 1358,
       "cluster": "pa:ਕੂਕਿਆਂ ਦੀ ਵਿਥਿਆ.pdf",
       "exact": 0,
-      "graph_err": 477,
+      "graph_err": 454,
       "graphs": 973,
-      "hyp_words": 321,
+      "hyp_words": 315,
       "id": "ws-pa-005016ac766b81cc",
       "language": "pa",
       "page_error": null,
@@ -3937,18 +3941,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 283,
+      "word_err": 273,
       "words": 294,
-      "words_matched": 40
+      "words_matched": 44
     },
     {
-      "char_err": 518,
+      "char_err": 475,
       "chars": 982,
       "cluster": "pa:ਕੂਕਿਆਂ ਦੀ ਵਿਥਿਆ.pdf",
       "exact": 0,
-      "graph_err": 420,
+      "graph_err": 411,
       "graphs": 669,
-      "hyp_words": 235,
+      "hyp_words": 231,
       "id": "ws-pa-00d53d2d946e205e",
       "language": "pa",
       "page_error": null,
@@ -3956,16 +3960,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 204,
+      "word_err": 199,
       "words": 203,
-      "words_matched": 34
+      "words_matched": 36
     },
     {
-      "char_err": 264,
+      "char_err": 250,
       "chars": 739,
       "cluster": "pa:ਅਨੰਦਪੁਰੀ ਦੀ ਕਹਾਣੀ.pdf",
       "exact": 0,
-      "graph_err": 228,
+      "graph_err": 223,
       "graphs": 529,
       "hyp_words": 177,
       "id": "ws-pa-9ce999fb23cae311",
@@ -3975,16 +3979,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 141,
+      "word_err": 140,
       "words": 157,
-      "words_matched": 39
+      "words_matched": 40
     },
     {
-      "char_err": 156,
+      "char_err": 149,
       "chars": 282,
       "cluster": "pa:ਅਨੰਦਪੁਰੀ ਦੀ ਕਹਾਣੀ.pdf",
       "exact": 0,
-      "graph_err": 136,
+      "graph_err": 134,
       "graphs": 204,
       "hyp_words": 76,
       "id": "ws-pa-e641e39472660fc9",
@@ -3999,11 +4003,11 @@
       "words_matched": 7
     },
     {
-      "char_err": 605,
+      "char_err": 505,
       "chars": 1562,
       "cluster": "pa:Guru Granth Sahib Ji.pdf",
       "exact": 0,
-      "graph_err": 489,
+      "graph_err": 477,
       "graphs": 1140,
       "hyp_words": 414,
       "id": "ws-pa-2a58cd2811806cb6",
@@ -4013,16 +4017,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 318,
+      "word_err": 316,
       "words": 366,
-      "words_matched": 97
+      "words_matched": 98
     },
     {
-      "char_err": 622,
+      "char_err": 506,
       "chars": 1544,
       "cluster": "pa:Guru Granth Sahib Ji.pdf",
       "exact": 0,
-      "graph_err": 495,
+      "graph_err": 477,
       "graphs": 1134,
       "hyp_words": 385,
       "id": "ws-pa-7e590a8342a133cb",
@@ -4037,11 +4041,11 @@
       "words_matched": 101
     },
     {
-      "char_err": 315,
+      "char_err": 299,
       "chars": 1305,
       "cluster": "pa:ਕਾਫ਼ੀਆਂ ਬੁੱਲ੍ਹੇ ਸ਼ਾਹ - ਚਰਨ ਪਪਰਾਲਵੀ.pdf",
       "exact": 0,
-      "graph_err": 272,
+      "graph_err": 268,
       "graphs": 913,
       "hyp_words": 264,
       "id": "ws-pa-02cc5f139918d8ff",
@@ -4051,16 +4055,16 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 171,
+      "word_err": 169,
       "words": 263,
-      "words_matched": 94
+      "words_matched": 96
     },
     {
-      "char_err": 171,
+      "char_err": 166,
       "chars": 648,
       "cluster": "pa:ਕਾਫ਼ੀਆਂ ਬੁੱਲ੍ਹੇ ਸ਼ਾਹ - ਚਰਨ ਪਪਰਾਲਵੀ.pdf",
       "exact": 0,
-      "graph_err": 134,
+      "graph_err": 133,
       "graphs": 433,
       "hyp_words": 133,
       "id": "ws-pa-04eca25f0ecc8cf5",
@@ -4075,13 +4079,13 @@
       "words_matched": 58
     },
     {
-      "char_err": 317,
+      "char_err": 303,
       "chars": 779,
       "cluster": "pa:ਗ਼ੁਮਨਾਮ ਕੁੜੀ ਦੇ ਖ਼ਤ.pdf",
       "exact": 0,
-      "graph_err": 258,
+      "graph_err": 256,
       "graphs": 543,
-      "hyp_words": 186,
+      "hyp_words": 184,
       "id": "ws-pa-00773cf72ca4f9da",
       "language": "pa",
       "page_error": null,
@@ -4089,18 +4093,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 159,
+      "word_err": 158,
       "words": 168,
-      "words_matched": 30
+      "words_matched": 31
     },
     {
-      "char_err": 447,
+      "char_err": 408,
       "chars": 1014,
       "cluster": "pa:ਗ਼ੁਮਨਾਮ ਕੁੜੀ ਦੇ ਖ਼ਤ.pdf",
       "exact": 0,
-      "graph_err": 354,
+      "graph_err": 336,
       "graphs": 702,
-      "hyp_words": 249,
+      "hyp_words": 242,
       "id": "ws-pa-012b6abc0cf156ae",
       "language": "pa",
       "page_error": null,
@@ -4108,18 +4112,18 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 209,
+      "word_err": 201,
       "words": 221,
-      "words_matched": 42
+      "words_matched": 43
     },
     {
-      "char_err": 498,
+      "char_err": 468,
       "chars": 1137,
       "cluster": "pa:Alochana Magazine February 1963.pdf",
       "exact": 0,
-      "graph_err": 425,
+      "graph_err": 400,
       "graphs": 884,
-      "hyp_words": 232,
+      "hyp_words": 231,
       "id": "ws-pa-5b97fbddc7ccc8d0",
       "language": "pa",
       "page_error": null,
@@ -4127,9 +4131,9 @@
       "warnings": [
         "low_confidence_lines"
       ],
-      "word_err": 199,
+      "word_err": 191,
       "words": 231,
-      "words_matched": 64
+      "words_matched": 74
     },
     {
       "char_err": 163,
@@ -4481,8 +4485,8 @@
     }
   ],
   "performance": {
-    "seconds_per_page_p50": 0.806,
-    "total_seconds": 195.3
+    "seconds_per_page_p50": 0.98,
+    "total_seconds": 231.3
   },
   "report_version": "e2e-page-1",
   "runtime": {

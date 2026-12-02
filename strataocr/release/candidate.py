@@ -40,6 +40,7 @@ PRIMARY_METRIC = {  # task -> (path into the evaluation report, higher_is_better
     "classification": (("metrics", "accuracy"), True),
     "table": (("hybrid", "metrics", "cell_structure_f1"), True),  # the pipeline runs the hybrid reader
 }
+DET_FAMILY_NAME, REC_FAMILY_NAME = "strataocr-detection-seg", "strataocr-recognition-ctc"
 FAMILY_TASK = {
     "strataocr-detection-seg": "detection",
     "strataocr-recognition-ctc": "recognition",
@@ -146,6 +147,12 @@ def worst_case_bound(evidence: dict | None, higher: bool) -> float | None:
 
 
 def validate_replacement_settings(plan: dict) -> None:
+    real = plan.get("real_evaluation")
+    if real is not None:
+        if not isinstance(real, dict) or not real.get("manifest"):
+            raise ValidationFailed("real_evaluation needs a manifest")
+        if real.get("split", "validation") == "test":
+            raise ValidationFailed("real_evaluation must not use a test split: it drives an activation decision")
     rule = plan.get("replacement_rule", "strict")
     if rule not in REPLACEMENT_RULES:
         raise ValidationFailed(f"replacement_rule must be one of {', '.join(REPLACEMENT_RULES)}")
@@ -288,7 +295,10 @@ def _same_generator_config(manifest: Path, cfg: dict) -> bool:
         from strataocr.synthetic.crops import CropsConfig as C  # type: ignore[assignment]
     else:
         from strataocr.synthetic.lines import LinesConfig as C  # type: ignore[assignment]
-    resolved = sha256_json(C.model_validate(cfg).model_dump(mode="json"))
+    from strataocr.synthetic.pages import config_dict
+
+    model = C.model_validate(cfg)
+    resolved = sha256_json(config_dict(model) if gen in ("pages", "crops") else model.model_dump(mode="json"))
     return load_manifest(manifest).origin.generator_config_sha256 == resolved
 
 
@@ -593,6 +603,11 @@ class RCBuild:
             dec = replacement_decision(better, evidence, self.plan, m, higher=higher, active_traceable=cur_tr,
                                        rc_traceable=rc_tr)
             activate, blocked, collapses = dec["activate"], dec["blocked_by_collapse"], dec["collapses"]
+            real = self.real_check(m["name"], rc, cur) if activate else None
+            if real is not None and real.get("verdict") == "worse":
+                activate = False
+                dec = {**dec, "reason": dec["reason"] + "; blocked: significantly worse on real "
+                       f"{real['split']} (CER {real['cer']['delta']:+.4f}, CI95 {real['cer']['ci95']})"}
             self.log(f"{m['name']}: {'activate' if activate else 'keep active'} ({dec['reason']})")
             if blocked:
                 self.log(f"{m['name']}: not activated despite the aggregate rule: {'; '.join(collapses)}")
@@ -616,9 +631,43 @@ class RCBuild:
                     "reason": dec["reason"],
                     "rc_provenance": rc_why,
                     "active_provenance": cur_why,
+                    "real_evaluation": real,
                 }
             )
         self.mark("compare", decisions)
+
+    def real_check(self, name: str, rc: dict, cur: dict | None) -> dict | None:
+        """Real-data non-regression check (ADR-0026): the served pipeline with the RC model swapped in vs the active
+        pipeline on the plan's ``real_evaluation`` split (never a test split), paired over books. Detector and
+        recognizer only; None when not configured or not applicable."""
+        spec = self.plan.get("real_evaluation")
+        if not spec or cur is None or rc["family"] not in (DET_FAMILY_NAME, REC_FAMILY_NAME):
+            return None
+        if spec.get("split", "validation") == "test":
+            raise ValidationFailed("real_evaluation must not use a test split (it drives a decision)")
+        manifest = str((self.repo / spec["manifest"]).resolve())
+        out = self.rc_dir / "reports" / "real"
+        flag = "--recognizer" if rc["family"] == REC_FAMILY_NAME else "--detector"
+        split = spec.get("split", "validation")
+        reports = {}
+        for arm, extra in (("active", []), ("rc", [flag, rc["artifact"]])):
+            label = f"{name}-{arm}"
+            self.cli("--json", "evaluate-pages", "--manifest", manifest, "--split", split, "--label", label,
+                     "--out-dir", str(out), *extra, log_name=f"real-{name}-{arm}")
+            found = sorted(out.glob(f"*-{split}-{label}.json"))
+            if not found:
+                raise ValidationFailed(f"real evaluation report for {label} not written")
+            reports[arm] = json.loads(found[-1].read_text(encoding="utf-8"))
+        from strataocr.evaluation.pagetext_eval import compare_page_reports
+
+        cmp = compare_page_reports(reports["active"], reports["rc"])
+        o = cmp["groups"]["overall"]
+        res = {"split": f"{cmp['dataset']}:{split}", "books": o["books"], "cer": o["cer"],
+               "word_recall": o["word_recall"], "verdict": o["verdict"],
+               "per_language": {g: v["verdict"] for g, v in cmp["groups"].items() if g != "overall"}}
+        atomic_write_json(out / f"compare-{name}.json", cmp)
+        self.log(f"{name}: real {split} CER {o['cer']['delta']:+.4f} CI95 {o['cer']['ci95']} ({o['verdict']})")
+        return res
 
     def pipeline_eval(self) -> None:
         if self.done("pipeline"):

@@ -111,3 +111,17 @@ low-contrast scans, and layouts the synthetic data lacks (posters, verse, tables
 - Coverage is older books: no forms, receipts, invoices or handwriting.
 - Licence metadata on Commons can be wrong. It is recorded per page, so a page can be removed later and the result
   re-evaluated.
+
+## Amendment (2026-12-02): candidates, paired comparison and the RC real-data check
+- **Candidates:** `strataocr evaluate-pages --recognizer|--detector <version or artifact dir> --label <name>
+  --out-dir <dir>` evaluates a candidate inside the served pipeline. Reports for unregistered models never go into
+  any artifact's `evaluations/`.
+- **Paired comparison:** `strataocr compare-pages A.json B.json` sums each book's pages, then runs a percentile
+  bootstrap over books. It reports B − A for page CER and word recall, overall and per language, with a verdict
+  (`better`, `worse` or `within_noise`). It refuses reports on different datasets, splits or page sets.
+- **Release candidates:** a plan's optional `real_evaluation: {manifest, split}` makes the builder evaluate the
+  served pipeline with the RC detector or recognizer swapped in against the active pipeline on that real split.
+  - An RC that is significantly **worse** (CER CI95 entirely above 0) is not activated, whatever the synthetic rule
+    says.
+  - The split must not be `test`, because it drives a decision; plan validation refuses it.
+  - The evidence is in the decision record (`real_evaluation`) and in `reports/real/compare-<model>.json`.

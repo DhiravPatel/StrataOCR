@@ -43,7 +43,14 @@ from strataocr.data.manifest import (
     dump_manifest,
 )
 from strataocr.synthetic.corpus import CORPUS_VERSION, TextSampler
-from strataocr.synthetic.degrade import DegradationConfig, apply_homography, degrade
+from strataocr.synthetic.degrade import (
+    DegradationConfig,
+    apply_homography,
+    bitonal_scan,
+    degrade,
+    paper_texture,
+    print_realism,
+)
 from strataocr.synthetic.fonts import DEFAULT_FONT_DIR, DEFAULT_INVENTORY, FontRegistry, require_complex_shaping
 from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, to_uint8
 
@@ -99,21 +106,40 @@ class PagesConfig(_Cfg):
     # alignment, multi-line cells, empty cells, cell boxes at the visible gutter midpoints). Off by default, which
     # keeps every earlier dataset byte-identical (no extra RNG draws).
     table_unruled_variety: bool = Field(False, description="varied unruled tables (T-047)")
+    # T-062: a font inventory other than configs/fonts/inventory.yaml (e.g. inventory-v2.yaml with serif and
+    # traditional typefaces). Unset = the default inventory; then the field is left out of the recorded config.
+    font_inventory: str | None = None
+    # T-062: per-page probability of letterpress print effects (ink spread/starve, aged paper, bitonal scanning),
+    # drawn from a separate RNG stream. Unset (= 0) leaves every earlier dataset byte-identical.
+    print_realism: float | None = Field(None, ge=0, le=1)
     workers: int = Field(4, ge=1, le=32)
+
+
+# Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
+# datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
+_ADDED_OPTIONAL = ("font_inventory", "print_realism")
+
+
+def config_dict(cfg: BaseModel) -> dict:
+    d = cfg.model_dump(mode="json")
+    for k in _ADDED_OPTIONAL:
+        if k in d and d[k] is None:
+            del d[k]
+    return d
 
 
 def load_pages_config(path: str | Path) -> PagesConfig:
     return PagesConfig.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
 
-_REGISTRY: FontRegistry | None = None
+_REGISTRIES: dict[str, FontRegistry] = {}
 
 
-def _registry() -> FontRegistry:
-    global _REGISTRY
-    if _REGISTRY is None:
-        _REGISTRY = FontRegistry.load(DEFAULT_INVENTORY, DEFAULT_FONT_DIR)
-    return _REGISTRY
+def _registry(inventory: str | None = None) -> FontRegistry:
+    key = str(inventory or DEFAULT_INVENTORY)
+    if key not in _REGISTRIES:
+        _REGISTRIES[key] = FontRegistry.load(key, DEFAULT_FONT_DIR)
+    return _REGISTRIES[key]
 
 
 @dataclass
@@ -163,7 +189,8 @@ class _Composer:
             LANGUAGE_SCRIPTS[self.lang], self.reg.by_id[self.fonts[(LANGUAGE_SCRIPTS[self.lang], weight)]]
         )
         fallback = self.reg.by_id[self.fonts[("Latin", weight)]]
-        return render_mask_with_baseline(segment_runs(text, primary, fallback), size)
+        last = tuple(f for f in sorted(self.reg.fonts, key=lambda f: f.id) if f.weight == weight)
+        return render_mask_with_baseline(segment_runs(text, primary, fallback, last), size)
 
     def word_width(self, text: str, size: int, bold: bool = False) -> int:
         return self._render(text, size, bold)[0].shape[1]
@@ -872,7 +899,7 @@ def _block_regions(comp: _Composer, matrix: np.ndarray, w: int, h: int) -> list[
 def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray, list[dict], dict]:
     cfg = PagesConfig.model_validate(cfg_dict)
     rng = np.random.default_rng([cfg.seed, split_idx, index])
-    reg = _registry()
+    reg = _registry(cfg.font_inventory)
     langs = sorted(cfg.languages)
     p = np.array([cfg.languages[k] for k in langs], float)
     lang = langs[int(rng.choice(len(langs), p=p / p.sum()))]
@@ -892,7 +919,17 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     LAYOUT_FNS[layout](comp, body)
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)
+    print_ops: list[str] = []
+    if cfg.print_realism:
+        prng = np.random.default_rng([cfg.seed, split_idx, index, 11])  # own stream: main draws unchanged
+        if prng.random() < cfg.print_realism:
+            comp.ink, print_ops = print_realism(comp.ink, prng)
     img = bg + (ink_level - bg) * comp.ink
+    if cfg.print_realism:
+        if prng.random() < 0.5 * cfg.print_realism:
+            img, print_ops = paper_texture(img, prng), [*print_ops, "paper_texture"]
+        if prng.random() < 0.3 * cfg.print_realism:
+            img, print_ops = bitonal_scan(img, prng), [*print_ops, "bitonal_scan"]
     deg = DegradationConfig(probability=cfg.degradation_probability, max_ops=3)
     allow_geo = bool(rng.random() < cfg.geometric_probability)
     if allow_geo:
@@ -926,7 +963,7 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         "layout": layout,
         "language": lang,
         "body_font_size": body,
-        "degradations": ops,
+        "degradations": [*print_ops, *ops],
         "fonts": {f"{s}/{wt}": fid for (s, wt), fid in comp.fonts.items()},
         "text_source": CORPUS_VERSION,
     }
@@ -965,7 +1002,7 @@ def generate_pages(cfg: PagesConfig, *, overwrite: bool = False, repo_root: Path
     final_out, out = out, out.parent / f".{out.name}.partial"
     if out.exists():
         shutil.rmtree(out)
-    cfg_dict = cfg.model_dump(mode="json")
+    cfg_dict = config_dict(cfg)
     jobs = []
     for split in SPLIT_ORDER:
         (out / "images" / split).mkdir(parents=True, exist_ok=True)
@@ -1013,7 +1050,8 @@ def generate_pages(cfg: PagesConfig, *, overwrite: bool = False, repo_root: Path
             derivatives=Permission.allowed,
             model_weights_redistribution=Permission.allowed,
             attribution_required=False,
-            components=["OFL-1.1: Noto fonts (configs/fonts/inventory.yaml)", "CC0-1.0: StrataOCR lexicons"],
+            components=[f"OFL-1.1: {'Noto fonts' if not cfg.font_inventory else 'fonts'} "
+                        f"({cfg.font_inventory or 'configs/fonts/inventory.yaml'})", "CC0-1.0: StrataOCR lexicons"],
         ),
         privacy=Privacy(
             contains_personal_data=False,

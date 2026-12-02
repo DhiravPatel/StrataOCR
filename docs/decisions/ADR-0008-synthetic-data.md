@@ -52,3 +52,36 @@ this.
 tables-v2) have correct labels but are not byte-reproducible from config. Trained models stay reproducible
 because their provenance pins the on-disk manifests by SHA-256. Keep those dataset directories, or regenerate
 with r2 and retrain. Line datasets were unaffected (`_pick_fonts` already sorted).
+
+## Amendment (2026-12-02): book-print fonts and print realism (T-062)
+
+**Why.** The first real evaluation (ADR-0026) showed recognition, not detection, dominating the error. Inventory v1
+has only Noto Sans (2 faces per script), while real books are mostly serif letterpress.
+
+**What changed.**
+- **`configs/fonts/inventory-v2.yaml`:** a pinned superset of v1, 48 OFL-1.1 fonts with 4–7 faces per script.
+  - It adds Noto Serif (regular and bold) for every script, the Tiro Indic faces (letterpress-style; Devanagari
+    Hindi/Marathi, Bangla, Tamil, Telugu, Kannada, Gurmukhi), Old Standard (19th-century Latin) and Manjari (Malayalam
+    with traditional stacked conjuncts).
+  - Each font's own name table states the OFL.
+  - `scripts/fetch_fonts.py` fetches every inventory and refuses conflicting pins.
+- **Page and crop configs:** they take `font_inventory` and `print_realism` (the per-page probability of ink
+  spread/starvation, aged paper and bitonal scanning).
+  - Print effects use their own RNG stream (`[seed, split, index, 11]`).
+  - Both settings are left out of the recorded and hashed config while unset.
+- **Rendering:** a grapheme no chosen font covers is drawn with the first approved font of the same weight that covers
+  it, by font id (no RNG). Before, it raised; it never drew tofu.
+
+**Reproducibility, checked.**
+- Pages rendered from `crops-v2`, `pages-smoke` and `tables-v3b` hash identically with HEAD code and with this code
+  (image, regions, meta).
+- Every dataset whose recorded generator-config hash matched before still matches.
+
+**Result (`crops-v3` → recognizer `rec-v4-book`).** Real Wikisource page CER with the served pipeline:
+
+| split | before | after | role |
+|---|---|---|---|
+| validation | 0.489 | 0.401 | decision |
+| test | 0.535 | 0.473 | confirmation, paired CI95 [−0.090, −0.039] |
+
+Synthetic held-out CER also improved (crops-v2-r2 0.047 → 0.036).

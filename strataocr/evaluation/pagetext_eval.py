@@ -43,7 +43,11 @@ def _word_overlap(ref: str, hyp: str) -> tuple[int, int, int]:
 
 def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts: str | Path = "artifacts",
                    device: str = "auto", max_pages: int | None = None, write_report: bool = True,
-                   out_dir: str | Path = "benchmarks/reports/real") -> dict:
+                   out_dir: str | Path = "benchmarks/reports/real", recognizer_ref: str | None = None,
+                   detector_ref: str | None = None, label: str | None = None) -> dict:
+    """Evaluate the served pipeline (active models, or ``recognizer_ref``/``detector_ref``: a registered version or an
+    artifact directory) on a page-text split. With a ``label`` the report name gets ``-<label>``; reports for models
+    that are not registered are written only to ``out_dir`` (never into an artifact's evaluations)."""
     from strataocr.core.device import detect_device
     from strataocr.core.env import git_commit, runtime_versions
     from strataocr.core.hashing import sha256_file
@@ -68,7 +72,8 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     if max_pages:
         recs = recs[:max_pages]
 
-    pipe = OCRPipeline.from_registry(artifacts, device=device)
+    pipe = OCRPipeline.from_registry(artifacts, device=device, recognizer_ref=recognizer_ref,
+                                     detector_ref=detector_ref)
     rows: list[dict[str, Any]] = []
     per_page: list[dict[str, Any]] = []
     timings: list[float] = []
@@ -108,6 +113,7 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     report = {
         "report_version": REPORT_VERSION, "task": "e2e_page", "created_at": datetime.now(UTC).isoformat(),
         "models": models,
+        "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref},  # None = the active model
         "dataset": {"id": manifest.dataset.id, "version": manifest.dataset.version,
                     "origin": manifest.origin.type.value, "license": manifest.license.spdx,
                     "manifest_sha256": sha256_file(manifest_path),
@@ -138,15 +144,67 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         "per_page": per_page,
     }
     if write_report:
-        name = f"{manifest.dataset.id}-{manifest.dataset.version}-{split}"
+        name = f"{manifest.dataset.id}-{manifest.dataset.version}-{split}" + (f"-{label}" if label else "")
         atomic_write_json(Path(out_dir) / f"{name}.json", report)
         from strataocr.registry.registry import ModelRegistry
 
         reg = ModelRegistry(artifacts)
         for fam_ref in (pipe.det_ref, pipe.rec_ref):
-            if fam_ref is None:
+            if fam_ref is None or fam_ref.status == "unregistered":
                 continue
-            art = Path(reg.get(fam_ref.family, fam_ref.version)["artifact_dir"])
+            entry = reg.get(fam_ref.family, fam_ref.version)
+            if entry is None:
+                continue
+            art = Path(entry["artifact_dir"])
             atomic_write_json(art / "evaluations" / "e2e" / f"{name}.json",
                               {k: v for k, v in report.items() if k != "per_page"})
     return report
+
+
+def _book_rows(report: dict, language: str | None) -> dict[str, dict[str, int]]:
+    rows: dict[str, dict[str, int]] = {}
+    for p in report["per_page"]:
+        if language is not None and p["language"] != language:
+            continue
+        r = rows.setdefault(p["cluster"], {"char_err": 0, "chars": 0, "words_matched": 0, "ref_words": 0})
+        for k in r:
+            r[k] += int(p[k])
+    return rows
+
+
+def compare_page_reports(ra: dict, rb: dict) -> dict:
+    """Paired, book-clustered comparison of two page-level reports on the same pages: B minus A for page CER and word
+    recall, overall and per language (percentile bootstrap over books, 95%). Lower CER / higher recall is better."""
+    import numpy as np
+
+    from strataocr.evaluation.samples import paired_bootstrap
+
+    for key in ("id", "version"):
+        if ra["dataset"][key] != rb["dataset"][key]:
+            raise ValidationFailed(f"reports are on different datasets ({ra['dataset'][key]} vs {rb['dataset'][key]})")
+    if ra["split"] != rb["split"] or {p["id"] for p in ra["per_page"]} != {p["id"] for p in rb["per_page"]}:
+        raise ValidationFailed("reports do not cover the same pages of the same split")
+
+    def cer(s: dict) -> np.ndarray:
+        return s["char_err"] / np.maximum(s["chars"], 1)
+
+    def recall(s: dict) -> np.ndarray:
+        return s["words_matched"] / np.maximum(s["ref_words"], 1)
+
+    out: dict[str, Any] = {"dataset": ra["dataset"]["id"] + "-" + ra["dataset"]["version"], "split": ra["split"],
+                           "a": ra.get("models", {}), "b": rb.get("models", {}),
+                           "method": "paired percentile bootstrap over books (meta.cluster), 95%; delta = B - A",
+                           "groups": {}}
+    langs = sorted({p["language"] for p in ra["per_page"]})
+    for group in (None, *langs):
+        a, b = _book_rows(ra, group), _book_rows(rb, group)
+        books = sorted(a)
+        rows_a, rows_b = [a[k] for k in books], [b[k] for k in books]
+        res: dict[str, Any] = {"books": len(books)}
+        for name, stat in (("cer", cer), ("word_recall", recall)):
+            res[name] = paired_bootstrap(stat, rows_a, rows_b)
+        c = res["cer"]
+        res["verdict"] = (None if c is None else "better" if c["ci95"][1] < 0 else "worse" if c["ci95"][0] > 0
+                          else "within_noise")
+        out["groups"][group or "overall"] = res
+    return out

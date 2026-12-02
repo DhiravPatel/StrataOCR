@@ -1,0 +1,30 @@
+# v3 (T-062): page word crops closer to real printed books. Changes vs v2, from the real-data error analysis on the
+# Wikisource VALIDATION split (ADR-0026; the test split was not used):
+# - fonts: inventory-v2 (adds Noto Serif for every script, Tiro letterpress-style Indic faces, Old Standard, Manjari).
+#   v1 had only Noto Sans, while real books are mostly serif letterpress;
+# - print_realism: ink spread/starvation, aged paper, bitonal scanning;
+# - more weight on the scripts with the worst real recall (kn, te, ml, ta), and on book/paragraph layouts.
+# A different seed from every earlier dataset.
+generator: crops
+seed: 6262
+dataset:
+  id: strata-synth-crops-v3
+  name: StrataOCR synthetic page word crops v3 (book print)
+  version: 0.1.0
+  description: Word crops from synthetic pages rendered with serif/letterpress-style OFL fonts and print effects, 10 languages.
+output_dir: datasets/synthetic/strata-synth-crops-v3
+font_inventory: configs/fonts/inventory-v2.yaml
+print_realism: 0.6
+languages: {en: 1.5, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.5, ta: 1.5, te: 2.0, kn: 2.0, ml: 2.0, pa: 1.0}
+layouts: {book: 3.0, paragraphs: 3.0, letter: 1.0, invoice: 0.5, receipt: 0.5, form: 0.5, table: 0.5}
+mix_language: en
+mix_prob: 0.1
+pages: {train: 3000, validation: 60, test: 60}
+body_font_size: [12, 26]
+words_per_page: 40
+degradation_probability: 0.7
+geometric_probability: 0.3
+crop_pad: 0.25
+crop_pad_x: 0.0
+jitter: 0.08
+workers: 8

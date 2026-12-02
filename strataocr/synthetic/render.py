@@ -23,7 +23,10 @@ class Run:
     font: FontSpec
 
 
-def segment_runs(text: str, primary: dict[str, FontSpec], fallback: FontSpec) -> list[Run]:
+def segment_runs(text: str, primary: dict[str, FontSpec], fallback: FontSpec,
+                 last_resort: tuple[FontSpec, ...] = ()) -> list[Run]:
+    """Split text into runs by font. A grapheme no candidate covers is drawn with the first ``last_resort`` font that
+    covers it (deterministic, no RNG); without one it raises, so missing glyphs never become silent tofu."""
     runs: list[Run] = []
     cur: FontSpec | None = None
     buf = ""
@@ -38,6 +41,8 @@ def segment_runs(text: str, primary: dict[str, FontSpec], fallback: FontSpec) ->
         else:
             candidates = [fallback, *primary.values()]
             font = next((f for f in candidates if f.covers(g)), fallback)
+        if not font.covers(g):
+            font = next((f for f in last_resort if f.covers(g)), font)
         if not font.covers(g):
             raise ValidationFailed(f"font {font.id} does not cover grapheme {g!r}")
         if font is cur:

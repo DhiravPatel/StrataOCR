@@ -443,7 +443,8 @@ def cmd_evaluate_pages(args) -> int:
     from strataocr.evaluation.pagetext_eval import evaluate_pages
 
     r = evaluate_pages(args.manifest, args.split, artifacts=args.artifacts, device=args.device,
-                       max_pages=args.max_pages, write_report=not args.no_report)
+                       max_pages=args.max_pages, write_report=not args.no_report, out_dir=args.out_dir,
+                       recognizer_ref=args.recognizer, detector_ref=args.detector, label=args.label)
     if args.json:
         _print({k: v for k, v in r.items() if k != "per_page"}, True)
         return 0
@@ -454,6 +455,28 @@ def cmd_evaluate_pages(args) -> int:
         flag = "" if m["comparable"] else "  (too few books to compare)"
         print(f"  {lang}: CER {m['cer']} CI95 {m['cer_ci95']}  word recall {m['word_recall']}  "
               f"pages {m['pages']} books {m['clusters']}{flag}")
+    return 0
+
+
+def cmd_compare_pages(args) -> int:
+    from strataocr.core.io import atomic_write_json
+    from strataocr.evaluation.pagetext_eval import compare_page_reports
+
+    res = compare_page_reports(json.loads(Path(args.report_a).read_text(encoding="utf-8")),
+                               json.loads(Path(args.report_b).read_text(encoding="utf-8")))
+    if args.out:
+        atomic_write_json(Path(args.out), res)
+    if args.json:
+        _print(res, True)
+        return 0
+    print(f"{res['dataset']}:{res['split']}  delta = B - A  ({res['method']})")
+    for g, r in res["groups"].items():
+        c, w = r["cer"], r["word_recall"]
+        if c is None or w is None:
+            print(f"  {g}: not comparable")
+            continue
+        print(f"  {g:8s} books {r['books']:3d}  CER {c['delta']:+.4f} [{c['ci95'][0]:+.4f}, {c['ci95'][1]:+.4f}] "
+              f"p={c['p_value']}  recall {w['delta']:+.4f} [{w['ci95'][0]:+.4f}, {w['ci95'][1]:+.4f}]  {r['verdict']}")
     return 0
 
 
@@ -1016,6 +1039,16 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--device", default="auto")
     ep.add_argument("--max-pages", type=int)
     ep.add_argument("--no-report", action="store_true", help="do not write reports (exploration)")
+    ep.add_argument("--recognizer", help="recognizer version or artifact directory (default: the active model)")
+    ep.add_argument("--detector", help="detector version or artifact directory (default: the active model)")
+    ep.add_argument("--label", help="suffix for the report name (e.g. a candidate's name)")
+    ep.add_argument("--out-dir", default="benchmarks/reports/real")
+    cp = sub.add_parser("compare-pages", help="paired book-clustered comparison of two evaluate-pages reports")
+    cp.add_argument("report_a")
+    cp.add_argument("report_b")
+    cp.add_argument("--json", action="store_true")
+    cp.add_argument("--out", help="write the comparison as JSON here")
+    cp.set_defaults(fn=cmd_compare_pages)
     ep.set_defaults(fn=cmd_evaluate_pages)
     iw = ds.add_parser("import-wikisource",
                        help="import validated Wikisource pages as a REAL evaluation-only dataset (network; ADR-0026)")

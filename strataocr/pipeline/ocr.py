@@ -70,6 +70,13 @@ class PipelineConfig:
     # validation (max 0-degree score of a rotated page 0.737). Skipping 180 as well failed 1/84 held-out trials.
     orientation_accept: float = 0.80
     rec_batch_size: int = 64
+    # Page-level script prior (ADR-0005 amendment 2). Real pages are written in one Indic script plus Latin. When one
+    # non-Latin script holds >= page_script_min_share of the page's recognised non-Latin letters (and there are at
+    # least page_script_min_letters of them), words containing letters of another non-Latin script are re-read with
+    # the output restricted to {that script, Latin}. Bilingual pages fall under the share and are left alone.
+    page_script_prior: bool = True
+    page_script_min_share: float = 0.75
+    page_script_min_letters: int = 20
     # Table structure reader when a learned table model is active: "rules" (ADR-0016 baseline), "learned", or
     # "hybrid" (rules when a full ruling grid is found, else learned). Without an active model: always "rules".
     table_reader: str = "hybrid"
@@ -392,6 +399,42 @@ class OCRPipeline:
             error=Warning_(code=code, message=msg),
         )
 
+    def page_script(self, texts: list[str]) -> str | None:
+        """The page's dominant non-Latin script, if it clearly dominates (see ``PipelineConfig.page_script_prior``)."""
+        from collections import Counter
+
+        from strataocr.core.unicode import script_histogram
+
+        hist: Counter[str] = Counter()
+        for text in texts:
+            hist.update(script_histogram(text))
+        hist.pop("Latin", None)
+        hist.pop("Unknown", None)
+        total = sum(hist.values())
+        if total < self.cfg.page_script_min_letters:
+            return None
+        script, n = hist.most_common(1)[0]
+        return script if n / total >= self.cfg.page_script_min_share else None
+
+    def _page_script_prior(self, crops: list[np.ndarray], recs: list) -> list:
+        if not self.cfg.page_script_prior or not recs:
+            return recs
+        from strataocr.core.unicode import script_histogram
+
+        script = self.page_script([r.text for r in recs])
+        if script is None:
+            return recs
+        allowed = frozenset({script, "Latin"})
+        redo = [i for i, r in enumerate(recs) if set(script_histogram(r.text)) - allowed]
+        if not redo:
+            return recs
+        again = self.recognizer.recognize([crops[i] for i in redo], batch_size=self.cfg.rec_batch_size,
+                                          allowed_scripts=allowed)
+        out = list(recs)
+        for i, r in zip(redo, again, strict=True):
+            out[i] = r
+        return out
+
     def _detect(self, gray: np.ndarray):
         c = self.cfg
         return self.detector.detect(
@@ -522,6 +565,7 @@ class OCRPipeline:
         crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x) for b in boxes]
         with self._lock:
             recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size) if crops else []
+            recs = self._page_script_prior(crops, recs)
         timings["recognize"] = (time.perf_counter() - t) * 1000
 
         words: list[Word] = []

@@ -1,42 +1,41 @@
 # NEXT_SESSION
 
-## Last completed (session 20, 2026-12-01)
-- **Real held-out evaluation exists** (T-016/T-061, ADR-0026): `strata-real-wikisource` v0.2.0 covers all 10
-  languages with 12 books per split. It is evaluation-only: the licence policy refuses training on it.
-  - Test page CER **0.544**, word recall 0.164.
-  - Per language: mr 0.347 … ml 0.805 (book-clustered CIs in the report).
-  - Gates M5 and P8 now pass.
-- **New required gate P10**: real CER must meet the owner's per-language targets. `release check --run-tests` is
-  **34/37**; failing: M7 ×2 (stable promotion) and P10 (no targets declared).
-- **RC3 done:** detector, classifier and table activated (table cell-structure F1 0.706 → 0.982). The recognizer
-  and layout RCs stayed inactive. The RC plan test no longer requires gitignored datasets, so the next RC's P1
-  should pass.
-- Ground-truth defects in the import were found and fixed before reporting:
-  - contest banners inside the page text;
-  - the per-line script rule;
-  - 4 handwritten or translated books, found by a blind review of 441 pages;
-  - an illegible scan.
+## Last completed (session 21, 2026-12-02): first real-data improvements (T-062)
+- **Page-level script prior** (on by default): real test page CER 0.544 → **0.535**, paired CI95 [−0.011, −0.007].
+- **Book-print synthetic data and a v4 recognizer.**
+  - Serif and letterpress-style OFL fonts (`inventory-v2`), plus print effects (`crops-v3`).
+  - The recognizer `rec-v4-book` reaches real test CER **0.473** (vs 0.535, CI95 [−0.090, −0.039]): 7 languages
+    better, none worse.
+  - Synthetic CER improved too.
+  - It is an **experiment** artifact (dirty tree, not registered): RC4 rebuilds it cleanly.
+- New tools:
+  - `evaluate-pages --recognizer/--detector/--label/--out-dir`;
+  - `compare-pages` (paired over books);
+  - RC plan `real_evaluation`: no activation if significantly worse on the real validation split.
 
 ## Branch / working tree
-`master` @ `eb7e7bb` plus **uncommitted** session-19 and session-20 changes. The user commits; do not commit or push.
-Data under `datasets/real/` is gitignored. Rebuild it without network from the cache:
-`strataocr dataset import-wikisource --offline --out datasets/real/strata-real-wikisource --version 0.2.0 --books-per-split 12 --pages-per-book 2`.
+`master` @ `4dcafde` plus **uncommitted** session-21 changes. The user commits; do not commit or push.
+Large local data (gitignored):
+- `datasets/synthetic/strata-synth-crops-v3`;
+- `artifacts/models/strataocr-recognition-ctc/0.1.0+rec-v4-book-20261201-174934` (experiment, unregistered);
+- the new fonts in `assets/fonts` (`make fonts` fetches every inventory).
 
 ## Next three actions
-1. **T-062: real-data error analysis on the validation split only.** Never tune on `test`.
-   - Use `benchmarks/reports/real/strata-real-wikisource-0.2.0-validation.json` → `per_page`.
-   - Split the errors into detection misses (word recall vs detected boxes), recognition errors and reading order.
-     Start with ml/kn/te/ta (recall < 0.06).
-   - Likely causes: old orthography and conjunct forms, low contrast, verse/TOC layouts.
-   - Turn the findings into synthetic recipe changes and build RC4. Accept only with a paired, book-clustered
-     improvement on the real **test** split, and keep synthetic results non-inferior.
-2. **Rebuild bundles from a committed tree** (`make model-bundle`, `make offline-bundle`, `scripts/deploy_smoke.py`)
-   so that P9 evidence ships the RC3 models.
-3. T-047, model-side (unruled tables).
+1. **T-064 RC4**, after the user commits:
+   `nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc4.yaml > artifacts/logs/rc4-build.log 2>&1 &`
+   - It takes about 1.5–2 h: crops-v3-r4 generation plus 19k steps.
+   - Check `artifacts/rc/rc4-<commit>/report.md`: the `real_evaluation` verdict, then the synthetic decisions.
+   - If activated, run `evaluate-pages --split test` once to refresh the official reports (used by P8/P10), then
+     `release check --run-tests`.
+2. **T-062, continued, on validation only.**
+   - The remaining errors are ml/ta/te/en.
+   - en: posters and display type; ta/ml: old orthography and conjunct forms.
+   - Detector-side checks have not been done yet: word recall on dense pages, verse and tables of contents.
+3. Rebuild the bundles from a committed tree (`make model-bundle offline-bundle`, `scripts/deploy_smoke.py`), so P9
+   ships the current models.
 
 ## Outstanding decisions / inputs for the user
-- Commit the session-19 and session-20 work.
-- **T-063: quality targets for P10** (`configs/release/quality-targets.yaml`, `max_page_cer` per language or
-  `default`). Today's real CER (0.35–0.81) would fail any useful target.
-- Stable promotion (M7): only after P10 can pass.
-- Modern real documents (forms, receipts, invoices, photos) for evaluation; Wikisource covers printed books only.
+- Commit the session-21 work, then RC4.
+- **T-063: quality targets for P10** (`configs/release/quality-targets.yaml`); still blocks readiness on purpose.
+- Stable promotion (M7) only after P10 can pass.
+- Modern real documents (forms, receipts, invoices, photos) for evaluation.

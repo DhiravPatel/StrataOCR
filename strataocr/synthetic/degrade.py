@@ -165,6 +165,57 @@ def bleed_through(img, rng):
     return np.minimum(img, 1 - alpha * (1 - ghost))
 
 
+# --- Print realism (T-062): letterpress-era book scans, applied only when a config opts in -------------------------
+# These act on the ink layer (before compositing) or on the composited page, with their own RNG stream, so configs
+# that do not opt in draw exactly the same random numbers as before.
+
+
+def ink_spread(ink: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Heavy ink: strokes thicken and small counters fill in."""
+    k = 2 if rng.random() < 0.8 else 3
+    grown = cv2.dilate(ink, np.ones((k, k), np.uint8))
+    return np.maximum(ink, grown * float(rng.uniform(0.75, 1.0)))
+
+
+def ink_starve(ink: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Light or worn type: blotchy gaps break thin strokes."""
+    noise = cv2.GaussianBlur(rng.random(ink.shape).astype(np.float32), (0, 0), float(rng.uniform(0.7, 1.8)))
+    noise = (noise - noise.mean()) / (noise.std() + 1e-6)
+    keep = (noise > rng.uniform(-1.7, -0.9)).astype(np.float32)
+    return ink * np.maximum(keep, float(rng.uniform(0.0, 0.35)))
+
+
+def paper_texture(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Aged paper: low-frequency tone plus fine fibre noise, darkening the background more than the ink."""
+    h, w = img.shape
+    low = cv2.resize(rng.random((max(2, h // 64), max(2, w // 64))).astype(np.float32), (w, h),
+                     interpolation=cv2.INTER_CUBIC)
+    fibre = cv2.GaussianBlur(rng.normal(0, 1, (h, w)).astype(np.float32), (0, 0), 0.8)
+    tex = 1.0 - float(rng.uniform(0.03, 0.12)) * low - float(rng.uniform(0.01, 0.04)) * fibre
+    return img * np.clip(tex, 0.6, 1.05)
+
+
+def bitonal_scan(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Black-and-white scanning: a global threshold snaps strokes; thin ones break or merge."""
+    blurred = cv2.GaussianBlur(img, (0, 0), float(rng.uniform(0.3, 0.9)))
+    thr = float(rng.uniform(0.45, 0.7))
+    lo, hi = float(rng.uniform(0.0, 0.15)), float(rng.uniform(0.9, 1.0))
+    return np.where(blurred < thr, lo, hi).astype(np.float32)
+
+
+def print_realism(ink: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, list[str]]:
+    """Ink-layer effects (one of spread/starve, sometimes both). Returns (ink, applied)."""
+    applied: list[str] = []
+    r = rng.random()
+    if r < 0.45:
+        ink, applied = ink_spread(ink, rng), ["ink_spread"]
+    elif r < 0.9:
+        ink, applied = ink_starve(ink, rng), ["ink_starve"]
+    else:
+        ink, applied = ink_starve(ink_spread(ink, rng), rng), ["ink_spread", "ink_starve"]
+    return np.clip(ink, 0, 1), applied
+
+
 PHOTOMETRIC: dict[str, Degradation] = {
     "gaussian_blur": gaussian_blur,
     "motion_blur": motion_blur,

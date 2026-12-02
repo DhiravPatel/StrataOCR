@@ -66,3 +66,33 @@ Evidence: `benchmarks/reports/recognition/script-consistent-decoding-confirmatio
 
 **Risk.** A genuine mixed-script token with no space inside it, such as a brand name mixing scripts, would be forced into
 one script. No such token occurs in the synthetic data. Real documents must be checked once they are available (T-016).
+
+## Amendment 2 (2026-12-01): page-level script prior (T-062)
+
+**Finding.** On the real Wikisource validation pages (ADR-0026), whole words are often read in a *wrong* script:
+Bengali or Tamil inside Hindi pages, Telugu inside Kannada, Gujarati inside Malayalam. Word-level script consistency
+cannot catch these, because the wrong word is consistent with itself. Real pages are written in one Indic script
+plus Latin and digits.
+
+**Decision.** After the page's words are recognised, the pipeline computes the share of each non-Latin script among
+recognised letters (`OCRPipeline.page_script`).
+- **Trigger:** one script holds at least 75% of them, and there are at least 20.
+- **Action:** only the words containing letters of *another* non-Latin script are recognised again, with the
+  output restricted to that script plus Latin and neutral characters (`allowed_scripts` in
+  `script_consistent_decode`).
+- **Left alone:** bilingual pages (below the share) and Latin-only pages.
+- **Cost:** a second forward pass for the affected crops only.
+- **Settings:** `PipelineConfig.page_script_prior` (default on), `page_script_min_share` and
+  `page_script_min_letters`.
+
+**Evidence** (real validation split, 220 pages; active detector rc3 + recognizer rc1):
+- **Overall:** page CER 0.4982 → 0.4894; word recall 0.196 → 0.199.
+- **Pages:** 146 better and 1 worse; every Indic language improves (pa 0.425 → 0.396, ta 0.587 → 0.571); en is
+  unchanged.
+- **Threshold:** 0.5 gives 0.4883, so the result is not sensitive to the threshold, and the conservative 0.75 is kept.
+
+The held-out confirmation is recorded in IMPLEMENTATION_STATUS (session 21).
+
+**Risk.** A page that genuinely mixes two Indic scripts with one dominating at 75% or more would have its minority
+script rewritten. That is rare in print, but possible in dictionaries or bilingual primers. Callers can turn the prior
+off per pipeline.

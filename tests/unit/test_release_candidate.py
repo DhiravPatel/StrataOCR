@@ -211,3 +211,12 @@ def test_completed_training_is_reused_only_when_verified_and_config_matches(tmp_
     with sqlite3.connect(db) as c:
         c.execute("UPDATE runs SET summary_json=?", (json.dumps({"artifact": str(broken)}),))
     assert completed_stage_artifact(exp, db, want) is None  # does not verify: never reused
+
+
+def test_real_evaluation_setting_never_uses_a_test_split():
+    from strataocr.release.candidate import validate_replacement_settings
+
+    validate_replacement_settings({"real_evaluation": {"manifest": "m.yaml"}, "models": []})  # validation default
+    for bad in ({"manifest": "m.yaml", "split": "test"}, {"split": "validation"}, "m.yaml"):
+        with pytest.raises(ValidationFailed):
+            validate_replacement_settings({"real_evaluation": bad, "models": []})

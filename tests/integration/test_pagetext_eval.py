@@ -117,3 +117,31 @@ def test_quality_gate_needs_owner_targets_and_judges_the_upper_bound(artifacts, 
     assert "en:" not in detail and (status == "pass") == (claimed == {"en"}), detail
     target.write_text("max_page_cer: [1, 2]\n")
     assert gates.quality_evidence(reg, repo)[0] == "fail"
+
+
+def test_unregistered_candidate_reports_stay_out_of_artifacts_and_compare_paired(artifacts, pagetext, tmp_path):
+    """A candidate recognizer (artifact directory, not registered) is evaluated on the same pages and compared with
+    the active model book by book; its report never lands in any model's evaluations."""
+    from strataocr.evaluation.pagetext_eval import compare_page_reports, evaluate_pages
+    from strataocr.registry.registry import ModelRegistry
+
+    reg = ModelRegistry(artifacts)
+    active = reg.active("strataocr-recognition-ctc")
+    cand = tmp_path / "candidate"
+    import shutil
+
+    shutil.copytree(active["artifact_dir"], cand)
+    shutil.rmtree(cand / "evaluations", ignore_errors=True)
+    out = tmp_path / "reports"
+    ra = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=out)
+    rb = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=out,
+                        recognizer_ref=str(cand), label="cand")
+    assert rb["models"]["recognizer"]["status"] == "unregistered" and rb["model_refs"]["recognizer"] == str(cand)
+    assert (out / "strata-real-unit-0.1.0-test-cand.json").is_file()
+    assert not (cand / "evaluations").exists()
+    cmp = compare_page_reports(ra, rb)
+    o = cmp["groups"]["overall"]
+    assert o["books"] == 3 and o["cer"]["delta"] == 0 and o["verdict"] == "within_noise"  # same weights
+    bad = {**rb, "dataset": {**rb["dataset"], "version": "9"}}
+    with pytest.raises(Exception, match="different datasets"):
+        compare_page_reports(ra, bad)

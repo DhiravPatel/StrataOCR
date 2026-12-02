@@ -1,11 +1,11 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-01 (session 20). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-02 (session 21). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
-languages, 120 books per split). Real-page quality is poor: test page CER is 0.54, from Marathi 0.35 to Malayalam
-0.81. So **no language is "supported"** and **nothing is production-ready**.
+languages, 120 books per split). Real-page quality is poor. The served pipeline's test page CER is 0.535 (0.473
+with the session-21 recognizer, which awaits a clean-commit RC4). So **no language is "supported"** and **nothing is production-ready**.
 
 `strataocr release check --run-tests` reports **34/37** required gates. The remaining blockers are owner decisions:
 - **Stable promotion** (M7, detector and recognizer).
@@ -59,6 +59,26 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 21 (2026-12-02): real-data error analysis and the first real-data improvements (T-062)
+
+All decisions were made on the real **validation** split. The test split was used once per change, to confirm.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Error analysis (validation pages, overlays) | Detection and reading order are mostly right. **Recognition dominates**: character confusions, and whole words decoded in a *wrong script* (Bengali/Tamil in Hindi, Telugu in Kannada, Gujarati in Malayalam). Synthetic data had only Noto Sans (2 faces per script); real books are serif letterpress | session log |
+| **Page-level script prior** (ADR-0005 amendment 2, default on) | When one Indic script holds ≥ 75% of a page's recognised letters, only words with another Indic script are re-read restricted to {that script, Latin}. Validation: CER 0.498 → 0.489, 146 pages better / 1 worse. **Test confirmation: 0.544 → 0.535, paired CI95 [−0.0113, −0.0071]**, all 9 Indic languages better (each CI excludes 0), en unchanged | `benchmarks/reports/real/comparisons/page-script-prior-{validation,test}.json` |
+| **Book-print synthetic data** (ADR-0008 amendment) | `inventory-v2` (48 pinned OFL fonts: Noto Serif for all scripts, Tiro letterpress-style Indic, Old Standard, Manjari) and `print_realism` (ink spread/starve, aged paper, bitonal). Both opt-in; HEAD vs new code renders byte-identical pages for existing configs. `crops-v3`: 119,740 training crops, validates for commercial training | `configs/fonts/inventory-v2.yaml`, `configs/synthetic/crops-v3.yaml`, `tests/unit/test_book_print_synthetic.py` (5) |
+| **Recognizer `rec-v4-book`** (experiment; random init; RC3 recipe + crops-v3; 19,332 steps on MPS) | Real validation CER **0.489 → 0.401** (CI95 [−0.113, −0.065], every language better; kn −0.32, ml −0.14). **Real test confirmation 0.535 → 0.473** (CI95 [−0.090, −0.039]): 7 languages better, en/pa/ta within noise, none worse. Synthetic held-out CER: crops-v2-r2 0.0471 → 0.0357, crops-v1-r2 0.0458 → 0.0344, lines 0.0420 → 0.0401 (decoders differ, so a formal comparison comes from RC4). **Not activated**: trained from a dirty tree (gate M8), so it is rebuilt by RC4 | `benchmarks/reports/real/candidates/`, `…/comparisons/rec-v4-book-{validation,test}.json` |
+| Real test per language (v4 + prior) | mr 0.301, hi 0.354, gu 0.356, bn 0.362, kn 0.381, pa 0.454, te 0.542, en 0.622, ta 0.637, ml 0.667 | `…-test-rec-v4-book.json` |
+| Candidate tooling | `evaluate-pages --recognizer/--detector/--label/--out-dir` (unregistered reports stay out of artifacts); `compare-pages` (paired over books, B − A, verdicts) | `tests/integration/test_pagetext_eval.py` (+1) |
+| **RC real-data check** | Plan key `real_evaluation` (never a test split): the RC detector/recognizer must not be significantly worse on the real split, paired over books, or it is not activated. `configs/release/rc4.yaml` (recognizer only) uses it | `strataocr/release/candidate.py::real_check`, ADR-0026 amendment |
+| Official real reports | Regenerated for the active models with the served pipeline (prior on) | `benchmarks/reports/real/strata-real-wikisource-0.2.0-{validation,test}.json` |
+| Note | The machine slept for about 10 h mid-training (steps 8000–10000 at 1–2 samples/s); the run continued unharmed. Long runs now use `caffeinate -i` | `artifacts/logs/train-rec-v4-book.log` |
+
+Tests (end of session): `strataocr release check --run-tests` → P1 pass (unit + property + security + integration,
+412 tests), **34/37** (failing only M7 ×2 and P10, all owner decisions). `tests/model` → 20 passed. `ruff check
+strataocr tests scripts` clean; `mypy strataocr` clean (108 files).
 
 ## Session 20 (2026-12-01): real held-out evaluation (Wikisource, T-016/T-061), RC3, quality gate P10
 

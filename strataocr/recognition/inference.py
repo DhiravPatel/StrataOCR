@@ -57,12 +57,16 @@ class Recognizer:
 
     @torch.no_grad()
     def recognize(self, images: list[np.ndarray], batch_size: int = 32, beam_width: int = 0,
-                  script_consistent: bool = True) -> list[RecognitionOutput]:
+                  script_consistent: bool = True,
+                  allowed_scripts: frozenset[str] | None = None) -> list[RecognitionOutput]:
         """images: grayscale uint8 line crops (H, W). Returns outputs in input order.
 
         Greedy decoding is script-consistent by default (``decode.script_consistent_decode``): on validation it
         changed only outputs containing a mixed-script word, 62 better vs 8 worse, sign test
-        p = 1.8e-11 (2026-12-01). Pass ``script_consistent=False`` for the plain best path."""
+        p = 1.8e-11 (2026-12-01). Pass ``script_consistent=False`` for the plain best path.
+        ``allowed_scripts`` restricts the output to those scripts (plus Common/Inherited); greedy decoding only."""
+        if allowed_scripts is not None and (beam_width > 1 or not script_consistent):
+            raise ValueError("allowed_scripts needs script-consistent greedy decoding")
         prepared = [prepare_line_image(im, self.height, self.max_width) for im in images]
         order = sorted(range(len(prepared)), key=lambda i: prepared[i].shape[1])
         results: list[RecognitionOutput | None] = [None] * len(prepared)
@@ -79,7 +83,7 @@ class Recognizer:
             if beam_width > 1:
                 decoded = beam_decode(log_probs, lens, self.tok, beam_width)
             elif script_consistent:
-                decoded = script_consistent_decode(log_probs, lens, self.tok)
+                decoded = script_consistent_decode(log_probs, lens, self.tok, allowed_scripts)
             else:
                 decoded = greedy_decode(log_probs, lens, self.tok)
             for i, d in zip(idx, decoded, strict=True):

@@ -40,7 +40,7 @@ from strataocr.data.manifest import (
 )
 from strataocr.synthetic.fonts import require_complex_shaping
 from strataocr.synthetic.pages import GENERATOR_ID as PAGES_GENERATOR_ID
-from strataocr.synthetic.pages import LAYOUTS, SPLIT_ORDER, PagesDatasetMeta, render_page
+from strataocr.synthetic.pages import LAYOUTS, SPLIT_ORDER, PagesDatasetMeta, config_dict, render_page
 
 # Crops are cut from pages rendered by the pages generator, so its revision is part of this generator's identity.
 GENERATOR_ID = f"strataocr.synthetic.crops {__version__} via [{PAGES_GENERATOR_ID}]"
@@ -65,6 +65,8 @@ class CropsConfig(BaseModel):
     crop_pad: float = 0.25
     crop_pad_x: float = 0.0
     jitter: float = Field(0.08, ge=0, le=0.3, description="box jitter as a fraction of word height")
+    font_inventory: str | None = None  # T-062; see PagesConfig.font_inventory
+    print_realism: float | None = Field(None, ge=0, le=1)  # T-062; see PagesConfig.print_realism
     workers: int = Field(4, ge=1, le=32)
 
 
@@ -84,6 +86,8 @@ def _page_config(cfg: CropsConfig) -> dict:
         "degradation_probability": cfg.degradation_probability,
         "geometric_probability": cfg.geometric_probability,
         "workers": 1,
+        **({"font_inventory": cfg.font_inventory} if cfg.font_inventory else {}),
+        **({"print_realism": cfg.print_realism} if cfg.print_realism else {}),
     }
 
 
@@ -143,7 +147,7 @@ def generate_crops(cfg: CropsConfig, *, overwrite: bool = False, repo_root: Path
     final_out, out = out, out.parent / f".{out.name}.partial"
     if out.exists():
         shutil.rmtree(out)
-    cfg_dict, page_cfg = cfg.model_dump(mode="json"), _page_config(cfg)
+    cfg_dict, page_cfg = config_dict(cfg), _page_config(cfg)
     jobs = []
     for split in SPLIT_ORDER:
         if cfg.pages.get(split):
@@ -194,7 +198,8 @@ def generate_crops(cfg: CropsConfig, *, overwrite: bool = False, repo_root: Path
             derivatives=Permission.allowed,
             model_weights_redistribution=Permission.allowed,
             attribution_required=False,
-            components=["OFL-1.1: Noto fonts (configs/fonts/inventory.yaml)", "CC0-1.0: StrataOCR lexicons"],
+            components=[f"OFL-1.1: {'Noto fonts' if not cfg.font_inventory else 'fonts'} "
+                        f"({cfg.font_inventory or 'configs/fonts/inventory.yaml'})", "CC0-1.0: StrataOCR lexicons"],
         ),
         privacy=Privacy(contains_personal_data=False, consent_status="not_applicable"),
         tasks=[Task.recognition],

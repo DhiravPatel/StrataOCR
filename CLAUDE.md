@@ -51,7 +51,8 @@ The product contract is `docs/StrataOCR_Master_Engineering_Specification.md`. Re
 `make synthetic-smoke | dataset-validate | train-recognition-smoke | evaluate-recognition`
 `make synthetic-pages-smoke | train-detection-smoke`; CLI: `.venv/bin/strataocr --help`.
 `make benchmark | onnx-export | lock | audit | sbom | release-check | release-rc | studio-e2e | docker-build`.
-Real evaluation (ADR-0026, evaluation-only data): `strataocr dataset import-wikisource [--offline]`, then `strataocr evaluate-pages --manifest datasets/real/strata-real-wikisource/manifest.yaml --split validation|test`. Analyse and tune on `validation` only; `test` is for the final number.
+Real evaluation (ADR-0026, evaluation-only data): `strataocr dataset import-wikisource [--offline]`, then `strataocr evaluate-pages --manifest datasets/real/strata-real-wikisource/manifest.yaml --split validation|test`. Analyse and tune on `validation` only; `test` is for the final number. Candidates: `evaluate-pages --recognizer <dir> --label x --out-dir benchmarks/reports/real/candidates`, then `strataocr compare-pages A.json B.json` (paired over books).
+Long MPS runs: wrap in `caffeinate -i` (the machine sleeps; a run once lost ~10 h).
 Background training logs go to `artifacts/logs/`. Experiments live in `artifacts/experiments/<name>/<run>/`.
 Models are under `artifacts/models/<family>/<version>/`, with registry state in `artifacts/registry.sqlite`.
 

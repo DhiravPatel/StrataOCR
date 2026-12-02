@@ -68,8 +68,12 @@ def _collapse(path: list[int], pp: list[float], tok: CodepointTokenizer) -> Deco
     return Decoded(tok.decode(ids), ids, scores, mean, min(scores) if scores else 1.0)
 
 
-def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: CodepointTokenizer) -> list[Decoded]:
+def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: CodepointTokenizer,
+                             allowed_scripts: frozenset[str] | None = None) -> list[Decoded]:
     """Greedy CTC decoding that keeps each space-separated segment in ONE script (plus Common/Inherited).
+
+    ``allowed_scripts`` (optional) first removes every token of any other script (Common/Inherited and the CTC blank
+    always stay): the page-level script prior (``OCRPipeline``, ADR-0005 amendment 2).
 
     A word in a real document is written in one script; on degraded crops the unconstrained best path can mix letters
     of look-alike scripts (seen on validation: Marathi "मंजूर" read as Bengali + Telugu code points). For every segment
@@ -79,6 +83,9 @@ def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok
     single-script keep the plain greedy path exactly."""
     lp = log_probs.detach().float().cpu()
     scripts = _token_scripts(tok)
+    if allowed_scripts is not None:
+        keep = torch.tensor([sc in ("blank", *_NEUTRAL) or sc in allowed_scripts for sc in scripts])
+        lp = lp.masked_fill(~keep, float("-inf"))
     space = tok._index.get(" ")  # type: ignore[attr-defined]
     masks: dict[str, torch.Tensor] = {}
 
