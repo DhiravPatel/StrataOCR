@@ -1,0 +1,32 @@
+# Release candidate 5 (prepared 2026-12-02). Build only from a clean commit of the session-22 work:
+#   nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc5.yaml > artifacts/logs/rc5-build.log 2>&1 &
+# Detector only (T-062, detector side): the v4-book recipe = the RC3 detector recipe + strata-synth-pages-v3-book
+# (book-print fonts, print effects, letter-spaced pages; ADR-0006 amendment 2, ADR-0008 amendment). Experiment
+# evidence (dirty tree, hence this clean RC), real Wikisource VALIDATION with recognizer rec-v4-book, paired over 120
+# books: page CER 0.401 -> 0.368, CI95 of change [-0.054, -0.018]; 6 languages better, 4 within noise, none worse;
+# hypothesis/reference words te 1.57 -> 1.23, ml 1.36 -> 1.21, ta 1.29 -> 1.10 (median page).
+# The real_evaluation check compares the RC detector with the active one inside the served pipeline (with the active
+# recognizer, rc4) on the REAL validation split; a significantly worse RC is never activated.
+name: rc5
+smoke_test: false
+activate_if_better: true
+block_on_collapse: true
+replacement_rule: prefer_traceable
+real_evaluation: {manifest: datasets/real/strata-real-wikisource/manifest.yaml, split: validation}
+datasets:
+  - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
+  - {base: configs/synthetic/pages-v3-book.yaml, id: strata-synth-pages-v3-book-r5, version: 0.2.0}
+  - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
+  - {base: configs/synthetic/tables-v3-heldout.yaml, id: strata-synth-tables-v3-heldout-rc3, version: 0.1.0,
+     overrides: {seed: 91347}}
+models:
+  - name: detector
+    base: configs/detection/v4-book.yaml
+    non_inferiority_margin: 0.02
+    evaluate:
+      - {dataset: strata-synth-pages-r2, split: test}
+      - {dataset: strata-synth-pages-v3-book-r5, split: test}
+pipeline_evaluation:
+  layout_dataset: strata-synth-layout-r2
+  pages_dataset: strata-synth-pages-r2
+  tables_dataset: strata-synth-tables-v3-heldout-rc3

@@ -72,3 +72,46 @@ def test_inventory_v2_is_a_pinned_superset_of_v1():
     assert v1 == v2[: len(v1)]
     assert len({f["file"] for f in v2}) == len(v2) and all(f["license"] == "OFL-1.1" for f in v2)
     assert np.all([len(f["sha256"]) == 64 for f in v2])
+
+
+def test_letter_spacing_units_never_split_conjuncts():
+    from strataocr.synthetic.render import spacing_units
+
+    cases = {
+        "ਪ੍ਰਕਾਸ਼": ["ਪ੍ਰ", "ਕਾ", "ਸ਼"],  # UAX #29 splits ਪ੍ | ਰ: subjoined ra must stay attached
+        "ಕನ್ನಡ": ["ಕ", "ನ್ನ", "ಡ"],
+        "क्षत्रिय": ["क्ष", "त्रि", "य"],
+        "ന്റെ": ["ന്റെ"],
+        "கற்க": ["க", "ற்க"],  # Tamil pulli: kept with the next letter (no visible change, just less spacing)
+        "book": ["b", "o", "o", "k"],
+    }
+    for text, units in cases.items():
+        assert spacing_units(text) == units and "".join(units) == text
+
+
+def test_tracked_rendering_is_wider_and_zero_tracking_is_unchanged():
+    from strataocr.synthetic.fonts import FontRegistry
+    from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, text_width
+
+    reg = FontRegistry.load("configs/fonts/inventory-v2.yaml")
+    font = reg.for_script("Malayalam", "regular")[0]
+    runs = segment_runs("അങ്ങയ്ക്കറിഞ്ഞു", {"Malayalam": font}, reg.for_script("Latin", "regular")[0])
+    plain, b0 = render_mask_with_baseline(runs, 24)
+    same, b1 = render_mask_with_baseline(runs, 24, 0.0)
+    assert np.array_equal(plain, same) and b0 == b1
+    wide, _ = render_mask_with_baseline(runs, 24, 0.3)
+    assert wide.shape[1] > plain.shape[1] + 0.3 * 24 * 3  # 5 units -> 4 gaps of 7.2 px (glyph overhangs aside)
+    units = ("അ", "ങ്ങ", "യ്ക്ക", "റി", "ഞ്ഞു")
+    assert text_width(runs, 24, 0.3) == pytest.approx(sum(font.pil_font(24).getlength(u) for u in units)
+                                                      + 4 * 0.3 * 24)
+
+
+def test_letter_spacing_is_opt_in_recorded_and_reproducible():
+    cfg = PagesConfig.model_validate(yaml.safe_load(Path("configs/synthetic/pages-smoke.yaml").read_text()))
+    assert "letter_spacing" not in config_dict(cfg)
+    on = config_dict(cfg.model_copy(update={"letter_spacing": 1.0, "languages": {"ml": 1.0}}))
+    _, regions, meta = render_page(on, 0, 0)
+    assert 0.08 <= meta["letter_spacing"] <= 0.35 and any(r["level"] == "word" for r in regions)
+    assert _digest(on, 0) == _digest(on, 0)
+    off = config_dict(cfg.model_copy(update={"letter_spacing": None, "languages": {"ml": 1.0}}))
+    assert "letter_spacing" not in render_page(off, 0, 0)[2]

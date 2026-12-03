@@ -12,9 +12,10 @@ import json
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -40,6 +41,7 @@ from strataocr.pipeline.schema import (
     Word,
     WordRef,
 )
+from strataocr.pipeline.word_merge import merge_word_fragments
 from strataocr.preprocessing.input import InputLimits, decode_image, sniff_mime
 from strataocr.preprocessing.pdf import rasterize_pdf
 from strataocr.recognition.inference import PREPROCESSING_VERSION as REC_PRE
@@ -77,11 +79,42 @@ class PipelineConfig:
     page_script_prior: bool = True
     page_script_min_share: float = 0.75
     page_script_min_letters: int = 20
+    # Join same-line detector boxes closer than this x their height before recognition: fragments of one word
+    # (ADR-0006 amendment 2). None = off: rejected on real validation (gaps inside letterpress words overlap the
+    # spaces between words).
+    word_merge_gap: float | None = None
     # Table structure reader when a learned table model is active: "rules" (ADR-0016 baseline), "learned", or
     # "hybrid" (rules when a full ruling grid is found, else learned). Without an active model: always "rules".
     table_reader: str = "hybrid"
     document_timeout_s: float = 300.0
     limits: InputLimits = InputLimits()
+
+
+def pipeline_config_with(options: dict[str, Any] | None) -> PipelineConfig:
+    """The default PipelineConfig with ``options`` applied (evaluation experiments). Unknown names, ``limits`` and
+    values of the wrong type are refused; ints are accepted for float fields and ``None`` only where the default
+    is None (an optional stage that stays off)."""
+    cfg = PipelineConfig()
+    if not options:
+        return cfg
+    known = {f.name for f in fields(PipelineConfig)} - {"limits"}
+    out: dict[str, Any] = {}
+    for k, v in options.items():
+        if k not in known:
+            raise ValueError(f"unknown pipeline option {k!r}; known: {', '.join(sorted(known))}")
+        default = getattr(cfg, k)
+        if default is None or isinstance(default, float):
+            if v is None and default is None:
+                out[k] = None
+                continue
+            if isinstance(v, bool) or not isinstance(v, int | float):
+                raise ValueError(f"pipeline option {k!r} needs a number, got {v!r}")
+            out[k] = float(v)
+        elif not isinstance(v, type(default)) or (isinstance(v, bool) and not isinstance(default, bool)):
+            raise ValueError(f"pipeline option {k!r} needs {type(default).__name__}, got {v!r}")
+        else:
+            out[k] = v
+    return replace(cfg, **out)
 
 
 def _quality(gray: np.ndarray) -> tuple[float, float]:
@@ -561,6 +594,8 @@ class OCRPipeline:
         if cancel is not None and cancel.is_set():
             raise Cancelled("job cancelled")
 
+        if self.cfg.word_merge_gap is not None:
+            boxes = merge_word_fragments(boxes, self.cfg.word_merge_gap)
         t = time.perf_counter()
         crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x) for b in boxes]
         with self._lock:

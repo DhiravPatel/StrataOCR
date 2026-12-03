@@ -439,12 +439,26 @@ def cmd_dataset_import_wikisource(args) -> int:
     return 0 if vr.passed else 4
 
 
+def _pipeline_options(items: list[str] | None) -> dict:
+    """``--set key=value`` pairs; values are YAML scalars (0.2, true, null)."""
+    import yaml
+
+    out = {}
+    for it in items or []:
+        k, sep, v = it.partition("=")
+        if not sep or not k.strip():
+            raise SystemExit(f"--set needs key=value, got {it!r}")
+        out[k.strip()] = yaml.safe_load(v)
+    return out
+
+
 def cmd_evaluate_pages(args) -> int:
     from strataocr.evaluation.pagetext_eval import evaluate_pages
 
     r = evaluate_pages(args.manifest, args.split, artifacts=args.artifacts, device=args.device,
                        max_pages=args.max_pages, write_report=not args.no_report, out_dir=args.out_dir,
-                       recognizer_ref=args.recognizer, detector_ref=args.detector, label=args.label)
+                       recognizer_ref=args.recognizer, detector_ref=args.detector, label=args.label,
+                       pipeline_options=_pipeline_options(args.set))
     if args.json:
         _print({k: v for k, v in r.items() if k != "per_page"}, True)
         return 0
@@ -1043,6 +1057,9 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--detector", help="detector version or artifact directory (default: the active model)")
     ep.add_argument("--label", help="suffix for the report name (e.g. a candidate's name)")
     ep.add_argument("--out-dir", default="benchmarks/reports/real")
+    ep.add_argument("--set", action="append", metavar="KEY=VALUE",
+                    help="override a pipeline option for this evaluation (experiment; repeatable), e.g. "
+                         "--set word_merge_gap=0.15. Recorded in the report; never written to model evaluations")
     cp = sub.add_parser("compare-pages", help="paired book-clustered comparison of two evaluate-pages reports")
     cp.add_argument("report_a")
     cp.add_argument("report_b")

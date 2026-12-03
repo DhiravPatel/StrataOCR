@@ -44,16 +44,19 @@ def _word_overlap(ref: str, hyp: str) -> tuple[int, int, int]:
 def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts: str | Path = "artifacts",
                    device: str = "auto", max_pages: int | None = None, write_report: bool = True,
                    out_dir: str | Path = "benchmarks/reports/real", recognizer_ref: str | None = None,
-                   detector_ref: str | None = None, label: str | None = None) -> dict:
+                   detector_ref: str | None = None, label: str | None = None,
+                   pipeline_options: dict[str, Any] | None = None) -> dict:
     """Evaluate the served pipeline (active models, or ``recognizer_ref``/``detector_ref``: a registered version or an
     artifact directory) on a page-text split. With a ``label`` the report name gets ``-<label>``; reports for models
-    that are not registered are written only to ``out_dir`` (never into an artifact's evaluations)."""
+    that are not registered are written only to ``out_dir`` (never into an artifact's evaluations).
+    ``pipeline_options`` override PipelineConfig fields (an experiment: such reports, like candidate reports, never go
+    into an artifact's evaluations, because they do not measure the served configuration)."""
     from strataocr.core.device import detect_device
     from strataocr.core.env import git_commit, runtime_versions
     from strataocr.core.hashing import sha256_file
     from strataocr.data.manifest import PageTextRecord, load_manifest, manifest_data_root
     from strataocr.data.validate import validate_dataset
-    from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.pipeline.ocr import OCRPipeline, pipeline_config_with
 
     manifest_path = Path(manifest_path)
     manifest = load_manifest(manifest_path)
@@ -72,8 +75,12 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     if max_pages:
         recs = recs[:max_pages]
 
+    try:
+        config = pipeline_config_with(pipeline_options)
+    except ValueError as e:
+        raise ValidationFailed(str(e)) from e
     pipe = OCRPipeline.from_registry(artifacts, device=device, recognizer_ref=recognizer_ref,
-                                     detector_ref=detector_ref)
+                                     detector_ref=detector_ref, config=config)
     rows: list[dict[str, Any]] = []
     per_page: list[dict[str, Any]] = []
     timings: list[float] = []
@@ -114,6 +121,7 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         "report_version": REPORT_VERSION, "task": "e2e_page", "created_at": datetime.now(UTC).isoformat(),
         "models": models,
         "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref},  # None = the active model
+        "pipeline_options": dict(sorted((pipeline_options or {}).items())),  # {} = the served default configuration
         "dataset": {"id": manifest.dataset.id, "version": manifest.dataset.version,
                     "origin": manifest.origin.type.value, "license": manifest.license.spdx,
                     "manifest_sha256": sha256_file(manifest_path),
@@ -149,7 +157,7 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         from strataocr.registry.registry import ModelRegistry
 
         reg = ModelRegistry(artifacts)
-        for fam_ref in (pipe.det_ref, pipe.rec_ref):
+        for fam_ref in (pipe.det_ref, pipe.rec_ref) if not pipeline_options else ():
             if fam_ref is None or fam_ref.status == "unregistered":
                 continue
             entry = reg.get(fam_ref.family, fam_ref.version)

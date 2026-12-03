@@ -112,12 +112,16 @@ class PagesConfig(_Cfg):
     # T-062: per-page probability of letterpress print effects (ink spread/starve, aged paper, bitonal scanning),
     # drawn from a separate RNG stream. Unset (= 0) leaves every earlier dataset byte-identical.
     print_realism: float | None = Field(None, ge=0, le=1)
+    # T-062: per-page probability that the page is letter-spaced like letterpress books (each akshara set apart,
+    # 0.08-0.35 em; word spaces widen by the same amount). Words keep one box, so the detector learns to group spaced
+    # letters. Own RNG stream; unset leaves every earlier dataset byte-identical.
+    letter_spacing: float | None = Field(None, ge=0, le=1)
     workers: int = Field(4, ge=1, le=32)
 
 
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
-_ADDED_OPTIONAL = ("font_inventory", "print_realism")
+_ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -163,6 +167,7 @@ class _Composer:
     table_cells: list[dict] = field(default_factory=list)  # per-cell GT (only when table variety is enabled)
     tables: list[dict] = field(default_factory=list)  # per-table meta (only when table variety is enabled)
     sequence: list[str] = field(default_factory=list)  # block keys in generation (= reading) order
+    tracking: float = 0.0  # letter spacing, fraction of the font size (PagesConfig.letter_spacing)
 
     def __post_init__(self) -> None:
         self.ink = np.zeros((self.height, self.width), np.float32)
@@ -190,7 +195,7 @@ class _Composer:
         )
         fallback = self.reg.by_id[self.fonts[("Latin", weight)]]
         last = tuple(f for f in sorted(self.reg.fonts, key=lambda f: f.id) if f.weight == weight)
-        return render_mask_with_baseline(segment_runs(text, primary, fallback, last), size)
+        return render_mask_with_baseline(segment_runs(text, primary, fallback, last), size, self.tracking)
 
     def word_width(self, text: str, size: int, bold: bool = False) -> int:
         return self._render(text, size, bold)[0].shape[1]
@@ -239,7 +244,7 @@ class _Composer:
         words: list[tuple[str, str]] | None = None,
     ) -> int:
         """Fill [x0, x1] with words; returns the number placed."""
-        space = max(3, int(size * 0.33))
+        space = max(3, int(size * (0.33 + self.tracking)))
         x = x0
         n = 0
         while n < max_words:
@@ -522,7 +527,7 @@ def _cell_lines(c: _Composer, inner: int, body: int, bold: bool, n_lines: int, l
                 numeric: bool) -> list[list[tuple[str, str, int]]]:
     """Sample a cell's text as lines that each fit ``inner`` px: (text, lang, width) per word. All lines but the
     last are filled to the width (a wrapped cell); the last holds at most ``last_words`` words."""
-    space = max(3, int(body * 0.33))
+    space = max(3, int(body * (0.33 + c.tracking)))
     if numeric:
         tok = c.sampler.numeric_token(c.lang, c.rng)
         w = c.word_width(tok, body, bold)
@@ -551,7 +556,7 @@ def _table_unruled_v3(c: _Composer, x0: int, y0: int, width: int, rows: int, col
     boundaries sit at the midpoint of the whitespace gutter between neighbouring text, so the separator targets do
     not depend on invisible layout parameters (e.g. where a right-aligned column's box starts)."""
     rng = c.rng
-    space = max(3, int(body * 0.33))
+    space = max(3, int(body * (0.33 + c.tracking)))
     style = UNRULED_STYLES[int(rng.integers(0, len(UNRULED_STYLES)))]
     pad = max(2, int(round(body * rng.uniform(0.3, 0.9))))  # half gutter: 0.6-1.8 x body between columns
     floor = 2 * pad + 3 * body  # every column can hold a few characters
@@ -916,6 +921,10 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     comp.table_merge_prob = cfg.table_merge_probability
     comp.table_unruled_prob = cfg.table_unruled_probability
     comp.table_unruled_variety = cfg.table_unruled_variety
+    if cfg.letter_spacing:
+        trng = np.random.default_rng([cfg.seed, split_idx, index, 13])  # own stream: main draws unchanged
+        if trng.random() < cfg.letter_spacing:
+            comp.tracking = float(trng.uniform(0.08, 0.35))
     LAYOUT_FNS[layout](comp, body)
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)
@@ -969,6 +978,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     }
     if comp.tables:
         meta["tables"] = comp.tables
+    if comp.tracking:
+        meta["letter_spacing"] = round(comp.tracking, 4)
     return to_uint8(img), regions, meta
 
 

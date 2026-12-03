@@ -67,6 +67,7 @@ class CropsConfig(BaseModel):
     jitter: float = Field(0.08, ge=0, le=0.3, description="box jitter as a fraction of word height")
     font_inventory: str | None = None  # T-062; see PagesConfig.font_inventory
     print_realism: float | None = Field(None, ge=0, le=1)  # T-062; see PagesConfig.print_realism
+    letter_spacing: float | None = Field(None, ge=0, le=1)  # T-062; see PagesConfig.letter_spacing
     workers: int = Field(4, ge=1, le=32)
 
 
@@ -88,6 +89,7 @@ def _page_config(cfg: CropsConfig) -> dict:
         "workers": 1,
         **({"font_inventory": cfg.font_inventory} if cfg.font_inventory else {}),
         **({"print_realism": cfg.print_realism} if cfg.print_realism else {}),
+        **({"letter_spacing": cfg.letter_spacing} if cfg.letter_spacing else {}),
     }
 
 

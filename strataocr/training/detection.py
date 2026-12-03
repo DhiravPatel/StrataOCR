@@ -66,6 +66,9 @@ class DetModelCfg(_Cfg):
 class DetDataCfg(_Cfg):
     train_manifest: str
     train_split: str = "train"
+    # Additional training datasets (their train_split), concatenated after train_manifest (T-062 book print). Empty
+    # = left out of the recorded config, so earlier recipes keep their config hash.
+    extra_train_manifests: list[str] = Field(default_factory=list)
     validation_manifest: str
     validation_split: str = "validation"
     license_purpose: Literal["training-commercial", "training-research"] = "training-commercial"
@@ -138,20 +141,24 @@ def make_targets(polys: list[np.ndarray], ignore: list[bool], size: tuple[int, i
 
 
 class DetPageDataset(Dataset):
-    def __init__(self, manifest: Path, split: str, cfg: DetectionTrainConfig, seed: int):
-        self.root, self.records = load_page_records(manifest, split, cfg.data.max_samples)
+    def __init__(self, manifest: Path, split: str, cfg: DetectionTrainConfig, seed: int,
+                 extra: tuple[Path, ...] = ()):
+        self.items: list[tuple[Path, PageRecord]] = []
+        for m in (manifest, *extra):  # max_samples applies per dataset
+            root, recs = load_page_records(m, split, cfg.data.max_samples)
+            self.items += [(root, r) for r in recs]
         self.cfg = cfg
         self.seed = seed
         self.epoch = 0
 
     def __len__(self) -> int:
-        return len(self.records)
+        return len(self.items)
 
     def __getitem__(self, key):
         i, epoch = split_key(key)
         epoch = self.epoch if epoch is None else epoch
-        r = self.records[i]
-        gray = cv2.imread(str(safe_join(self.root, r.image)), cv2.IMREAD_GRAYSCALE)
+        root, r = self.items[i]
+        gray = cv2.imread(str(safe_join(root, r.image)), cv2.IMREAD_GRAYSCALE)
         if gray is None:
             raise ValidationFailed(f"cannot decode page {r.id}")
         rng = np.random.default_rng([self.seed, epoch, i])
@@ -212,6 +219,8 @@ class DetectionTrainer:
         self.cfg = cfg
         self.root = repo_root or Path.cwd()
         self.config_dict = cfg.model_dump(mode="json")
+        if not self.config_dict.get("data", {}).get("extra_train_manifests", True):
+            del self.config_dict["data"]["extra_train_manifests"]  # unset: keep earlier recipes' config hash
         self.config_sha = sha256_json(self.config_dict)
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         self.run_id = run_dir.name if run_dir else f"{cfg.experiment.name}-{stamp}"
@@ -228,8 +237,10 @@ class DetectionTrainer:
         if cfg.training.mixed_precision and self.device != "cuda":
             raise ValidationFailed("mixed_precision is only validated on CUDA")
         self.dataset_refs, self.reports = [], {}
+        extra = list(getattr(cfg.data, "extra_train_manifests", []))
         for manifest, split in (
             (cfg.data.train_manifest, cfg.data.train_split),
+            *((m, cfg.data.train_split) for m in extra),
             (cfg.data.validation_manifest, cfg.data.validation_split),
         ):
             rep = validate_dataset(
@@ -263,7 +274,8 @@ class DetectionTrainer:
         torch.manual_seed(cfg.experiment.seed)
         self.model = StrataDetNet(self.model_cfg).to(self.device)
         self.train_ds = DetPageDataset(
-            self._path(cfg.data.train_manifest), cfg.data.train_split, cfg, cfg.experiment.seed
+            self._path(cfg.data.train_manifest), cfg.data.train_split, cfg, cfg.experiment.seed,
+            tuple(self._path(m) for m in extra),
         )
         self.val_root, self.val_records = load_page_records(
             self._path(cfg.data.validation_manifest), cfg.data.validation_split, cfg.data.max_validation_pages

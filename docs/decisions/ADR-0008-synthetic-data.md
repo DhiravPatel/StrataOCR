@@ -85,3 +85,20 @@ has only Noto Sans (2 faces per script), while real books are mostly serif lette
 | test | 0.535 | 0.473 | confirmation, paired CI95 [−0.090, −0.039] |
 
 Synthetic held-out CER also improved (crops-v2-r2 0.047 → 0.036).
+
+### Amendment (2026-12-02): letter-spaced pages (T-062, detector side)
+- **Setting:** `PagesConfig.letter_spacing`, also passed through from crop configs, is the per-page probability that
+  a page is set like letter-spaced movable type.
+  - Each spacing unit is drawn separately, 0.08–0.35 em apart.
+  - Word spaces widen by the same amount.
+  - The word keeps one box and one label.
+  - The amount is recorded in page meta as `letter_spacing`.
+- **RNG:** the choice and the amount come from their own stream (`[seed, split, index, 13]`).
+- **Unchanged datasets:** unset, the setting is left out of the hashed config. With HEAD code and this code, renders
+  of `pages-smoke`, `layout-smoke` and `tables-v3b` hash identically.
+- **Spacing units** (`render.spacing_units`) are grapheme clusters (UAX #29). A cluster that ends in a virama, ZWJ or
+  ZWNJ stays with the next one, so conjuncts and subjoined forms are never drawn apart with a visible halant.
+  - This matters because UAX #29 keeps Devanagari, Bengali, Gujarati, Telugu and Malayalam conjuncts together, but
+    splits Gurmukhi ਪ੍|ਰ and Kannada ನ್|ನ.
+- **Why:** real letterpress Malayalam and Telugu pages split into fragments under the detector (ADR-0006
+  amendment 2).

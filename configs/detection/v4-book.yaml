@@ -1,0 +1,34 @@
+# StrataDetNet with book-print pages (T-062, detector side). The RC3 detector recipe (smoke.yaml as rewritten by the
+# RC builder: pages-r2, 12 epochs) plus strata-synth-pages-v3-book: serif/letterpress-style OFL fonts, print effects
+# and letter-spaced pages, where each akshara is set apart but the word keeps one box. Motivation: on real Wikisource
+# validation pages the active detector splits letterpress Malayalam/Telugu words into 1-2 character fragments
+# (boxes per reference word: ml 1.95, te 1.47), and no gap-based merge separates those from word spaces.
+task: detection
+experiment: {name: det-v4-book, seed: 42, output_dir: artifacts/experiments, smoke_test: false}
+model:
+  family: strataocr-detection-seg
+  version: 0.1.0
+  channels: [24, 48, 96, 160, 224]
+  fpn_channels: 64
+  shrink_ratio: 0.6
+  max_shrink_fraction: 0.25
+data:
+  train_manifest: datasets/synthetic/strata-synth-pages-r2/manifest.yaml
+  extra_train_manifests: [datasets/synthetic/strata-synth-pages-v3-book/manifest.yaml]
+  validation_manifest: datasets/synthetic/strata-synth-pages-v3-book/manifest.yaml
+  crop_size: 512
+  scale_range: [0.75, 1.25]
+  batch_size: 8
+  workers: 4
+  max_validation_pages: 40
+training:
+  epochs: 12
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 300
+  checkpoint_interval_steps: 150
+  device: auto
+evaluation: {iou_threshold: 0.5, max_side: 1280, threshold: 0.3, box_threshold: 0.5}

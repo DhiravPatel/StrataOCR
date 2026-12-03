@@ -125,3 +125,12 @@ low-contrast scans, and layouts the synthetic data lacks (posters, verse, tables
     says.
   - The split must not be `test`, because it drives a decision; plan validation refuses it.
   - The evidence is in the decision record (`real_evaluation`) and in `reports/real/compare-<model>.json`.
+
+## Amendment (2026-12-02): pipeline-option experiments
+- **Command:** `evaluate-pages --set key=value` (repeatable) evaluates the served pipeline with `PipelineConfig`
+  fields overridden.
+- **Values:** YAML scalars, checked against each field's type. Unknown names and `limits` are refused before any
+  work starts.
+- **Reports:** the options are recorded in the report (`pipeline_options`, `{}` = the served default). Like candidate
+  reports, these reports never go into a model's evaluations, because they do not measure the served configuration.
+- **First use:** the word-merge sweep in ADR-0006 amendment 2 (rejected).

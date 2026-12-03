@@ -145,3 +145,22 @@ def test_unregistered_candidate_reports_stay_out_of_artifacts_and_compare_paired
     bad = {**rb, "dataset": {**rb["dataset"], "version": "9"}}
     with pytest.raises(Exception, match="different datasets"):
         compare_page_reports(ra, bad)
+
+
+def test_pipeline_option_experiments_are_recorded_and_kept_out_of_model_evaluations(artifacts, pagetext, tmp_path):
+    """--set experiments do not measure the served configuration: the options are in the report, and the report
+    never lands in the active models' evaluations. Bad option names or types are refused before any work."""
+    from strataocr.core.errors import ValidationFailed
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+    from strataocr.registry.registry import ModelRegistry
+
+    reg = ModelRegistry(artifacts)
+    dirs = [Path(reg.active(f)["artifact_dir"]) / "evaluations/e2e/strata-real-unit-0.1.0-test-merge.json"
+            for f in ("strataocr-detection-seg", "strataocr-recognition-ctc")]
+    r = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=tmp_path,
+                       pipeline_options={"word_merge_gap": 0.15}, label="merge")
+    assert r["pipeline_options"] == {"word_merge_gap": 0.15} and (tmp_path / dirs[0].name).is_file()
+    assert not any(d.exists() for d in dirs)
+    with pytest.raises(ValidationFailed, match="unknown pipeline option"):
+        evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=tmp_path,
+                       pipeline_options={"word_merge": 0.15})

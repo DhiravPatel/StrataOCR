@@ -1,0 +1,26 @@
+# Detector training pages in book print (T-062, detector side). Real Wikisource validation pages showed letterpress
+# Malayalam/Telugu/Tamil/Kannada split into fragments: their aksharas are set apart about as widely as their words,
+# which no geometric merge rule separates (validation sweep, ADR-0006 amendment 2). These pages add
+# serif/letterpress-style OFL fonts (inventory-v2), print effects and letter-spaced pages (each akshara set apart,
+# one box per word), weighted toward book layouts and the fragmenting languages.
+generator: pages
+seed: 7373
+dataset:
+  id: strata-synth-pages-v3-book
+  name: StrataOCR synthetic pages v3 (book print, letter spacing)
+  version: 0.1.0
+  description: Synthetic pages with word boxes, rendered with serif/letterpress-style OFL fonts, print effects and letter-spaced pages, 10 languages.
+output_dir: datasets/synthetic/strata-synth-pages-v3-book
+font_inventory: configs/fonts/inventory-v2.yaml
+print_realism: 0.6
+letter_spacing: 0.4
+languages: {en: 1.5, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.5, ta: 1.5, te: 2.0, kn: 2.0, ml: 2.0, pa: 1.0}
+layouts: {book: 3.0, paragraphs: 3.0, letter: 1.0, invoice: 0.5, receipt: 0.5, form: 0.5, table: 0.5}
+mix_language: en
+mix_prob: 0.1
+splits: {train: 1500, validation: 60, test: 60}
+page_width: [760, 960]
+body_font_size: [12, 26]
+degradation_probability: 0.6
+geometric_probability: 0.3
+workers: 6

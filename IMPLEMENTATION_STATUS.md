@@ -1,18 +1,20 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-02 (session 21). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-02 (session 22). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
-languages, 120 books per split). Real-page quality is poor. The served pipeline's test page CER is 0.535 (0.473
-with the session-21 recognizer, which awaits a clean-commit RC4). So **no language is "supported"** and **nothing is production-ready**.
+languages, 120 books per split).
+- **Real-page quality is still poor.** The served pipeline's test page CER is **0.473** (active RC4 recognizer + RC3
+  detector, prior on). With the session-22 book-print detector it is **0.427**; that detector awaits a clean-commit RC5.
+- So **no language is "supported"** and **nothing is production-ready**.
 
 `strataocr release check --run-tests` reports **34/37** required gates. The remaining blockers are owner decisions:
 - **Stable promotion** (M7, detector and recognizer).
-- **Per-language quality targets** (new gate P10, `configs/release/quality-targets.yaml`). Today's models would not
+- **Per-language quality targets** (gate P10, `configs/release/quality-targets.yaml`). Today's models would not
   meet any sensible target.
 
-The repository has commits (`72bbf2b`…`eb7e7bb`), and RC builds record clean commits.
+The repository has commits (`72bbf2b`…`b6cbe48`), and RC builds record clean commits.
 
 ## Measured evidence (all on synthetic, seed-pinned data)
 
@@ -59,6 +61,26 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 22 (2026-12-02): RC4 activated; word fragmentation diagnosed and fixed in detector training data (T-062, T-064)
+
+All decisions were made on the real **validation** split. The test split was used once per change, to confirm.
+
+| Item | Result | Evidence |
+|---|---|---|
+| **RC4** (`configs/release/rc4.yaml`, clean commit `b6cbe48`, 1 h 57 min) | Recognizer `0.1.0+rc4-recognizer-20261202-064430`. It is **bit-identical** to the session-21 experiment `rec-v4-book` (same safetensors SHA-256), so the clean rebuild reproduced the experiment exactly. Synthetic crops-v2-r2 test CER 0.0460 → 0.0357, paired CI95 [−0.0135, −0.0069]. **First use of the RC real check:** real validation CER −0.088, CI95 [−0.113, −0.065]. **Activated**; ONNX parity true | `artifacts/rc/rc4-b6cbe48c/report.md` |
+| Official real reports refreshed (active rc3 detector + rc4 recognizer) | Test page CER **0.535 → 0.473**, paired CI95 [−0.090, −0.039]; validation 0.401 | `benchmarks/reports/real/strata-real-wikisource-0.2.0-{validation,test}.json`, `…/comparisons/rc4-recognizer-test.json` |
+| Detector-side error analysis (validation) | Missing output explains only about 3% of unmatched words. Words are **split into fragments**: median output words per reference word te 1.57, ml 1.36, ta 1.29, kn 1.19. On sampled pages, boxes per reference word were ml 1.95 and te 1.47, with recognised spaces adding almost nothing. Drawn boxes: letterpress Malayalam and Telugu set aksharas apart about as widely as words, and the detector had only seen Noto Sans pages | ADR-0006 amendment 2 |
+| **Rejected: geometric word merge** (`PipelineConfig.word_merge_gap`, off) | Validation sweep, paired: gap 0 within noise; 0.1 makes hi/mr/kn worse; 0.2 gives CER +0.016; 0.3 gives +0.043. `det_threshold` 0.2 is within noise and worse for kn. Gaps inside a word overlap the spaces between words | `artifacts/logs/merge-sweep-validation.log`, `benchmarks/reports/real/candidates/*-v4-merge*.json` |
+| `evaluate-pages --set key=value` | Type-checked `PipelineConfig` overrides. They are recorded in the report and never written into model evaluations | `tests/integration/test_pagetext_eval.py` (+1), `tests/unit/test_word_merge.py` (4) |
+| **Letter-spaced synthetic pages** (ADR-0008 amendment) | `letter_spacing`: per-page probability of akshara-spaced type, 0.08–0.35 em, one box per word, own RNG stream. Spacing units never split conjuncts (Gurmukhi ਪ੍ਰ and Kannada ನ್ನ, which UAX #29 splits, are handled). HEAD vs new code renders identical pages for existing configs | `strataocr/synthetic/render.py::spacing_units`, `tests/unit/test_book_print_synthetic.py` (+3) |
+| `strata-synth-pages-v3-book` | 1,500 + 60 + 60 pages: inventory-v2 fonts, print realism 0.6, 40% letter-spaced, book-weighted. Validates for commercial training | `configs/synthetic/pages-v3-book.yaml` |
+| **Detector `det-v4-book`** (experiment; random init; RC3 recipe + pages-v3-book via new `data.extra_train_manifests`; 4,044 steps, 41 min) | Synthetic F, paired against rc3: pages-r2 test 0.974 → **0.990** (CI95 [+0.011, +0.022]); book-print test 0.726 → 0.978. Real validation CER **0.401 → 0.368** (CI95 [−0.054, −0.018]; 6 better, 4 within noise, none worse). **Real test confirmation 0.473 → 0.427** (CI95 [−0.078, −0.023]; ta −0.112, ml −0.060, kn −0.033, te −0.023, bn/gu/hi better; en/mr/pa within noise; none worse). **Not activated** (dirty tree): RC5 | `benchmarks/reports/real/comparisons/det-v4-book-{validation,test}.json` |
+| Real test per language (det-v4-book + rc4) | mr 0.296, gu 0.344, hi 0.345, kn 0.348, bn 0.353, pa 0.372, te 0.519, ta 0.525, en 0.552, ml 0.607 | `…/candidates/strata-real-wikisource-0.2.0-test-det-v4-book.json` |
+| RC5 plan | `configs/release/rc5.yaml`: detector only, `real_evaluation` on validation, non-inferiority margin 0.02 | `tests/unit/test_release_candidate.py` (plan check) |
+
+Tests (end of session): `strataocr release check --run-tests` → P1 pass (421 tests), **34/37** (failing only M7 ×2
+and P10, all owner decisions). Unit tests 241 passed. `ruff check strataocr tests scripts` clean; `mypy strataocr` clean.
 
 ## Session 21 (2026-12-02): real-data error analysis and the first real-data improvements (T-062)
 

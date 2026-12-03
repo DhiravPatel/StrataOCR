@@ -56,12 +56,45 @@ def segment_runs(text: str, primary: dict[str, FontSpec], fallback: FontSpec,
     return runs
 
 
-def text_width(runs: list[Run], size: int) -> float:
+# Viramas of the ten priority scripts' Brahmic members, and the joiners: a cluster ending in one of these is joined to
+# the next when letter-spacing, so conjuncts and subjoined forms (Gurmukhi ਪ੍ਰ, Kannada ನ್ನ, which UAX #29 splits)
+# are never drawn apart with a visible halant.
+_VIRAMAS = frozenset("\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u200c\u200d")
+
+
+def spacing_units(text: str) -> list[str]:
+    """The units movable type sets apart: grapheme clusters, a cluster ending in a virama/joiner kept with the next."""
+    units: list[str] = []
+    for g in graphemes(text):
+        if units and units[-1][-1] in _VIRAMAS:
+            units[-1] += g
+        else:
+            units.append(g)
+    return units
+
+
+def _tracked(runs: list[Run]) -> list[tuple[str, FontSpec]]:
+    return [(u, r.font) for r in runs for u in spacing_units(r.text)]
+
+
+def text_width(runs: list[Run], size: int, tracking: float = 0.0) -> float:
+    if tracking:
+        units = _tracked(runs)
+        return sum(f.pil_font(size).getlength(u) for u, f in units) + tracking * size * max(0, len(units) - 1)
     return sum(r.font.pil_font(size).getlength(r.text) for r in runs)
 
 
-def draw_runs(draw: ImageDraw.ImageDraw, runs: list[Run], x: float, baseline: float, size: int, fill) -> float:
-    """Draw runs left-to-right on ``draw`` with a shared baseline. Returns the end x."""
+def draw_runs(draw: ImageDraw.ImageDraw, runs: list[Run], x: float, baseline: float, size: int, fill,
+              tracking: float = 0.0) -> float:
+    """Draw runs left-to-right on ``draw`` with a shared baseline. Returns the end x. ``tracking`` (fraction of the
+    font size) sets each spacing unit apart, as letter-spaced movable type; 0 = normal shaped runs."""
+    if tracking:
+        units = _tracked(runs)
+        for k, (u, f) in enumerate(units):
+            font = f.pil_font(size)
+            draw.text((x, baseline), u, font=font, fill=fill, anchor="ls")
+            x += font.getlength(u) + (tracking * size if k < len(units) - 1 else 0.0)
+        return x
     for run in runs:
         font = run.font.pil_font(size)
         draw.text((x, baseline), run.text, font=font, fill=fill, anchor="ls")
@@ -69,14 +102,14 @@ def draw_runs(draw: ImageDraw.ImageDraw, runs: list[Run], x: float, baseline: fl
     return x
 
 
-def render_mask_with_baseline(runs: list[Run], size: int) -> tuple[np.ndarray, int]:
+def render_mask_with_baseline(runs: list[Run], size: int, tracking: float = 0.0) -> tuple[np.ndarray, int]:
     """Render runs to a tight float32 ink mask in [0, 1]; also return the baseline row inside the mask."""
-    width = int(text_width(runs, size) + 2 * size)
+    width = int(text_width(runs, size, tracking) + 2 * size)
     height = int(size * 3)
     canvas = Image.new("L", (max(width, 8), height), 0)
     draw = ImageDraw.Draw(canvas)
     baseline = size * 2
-    draw_runs(draw, runs, size, baseline, size, 255)
+    draw_runs(draw, runs, size, baseline, size, 255, tracking)
     mask = np.asarray(canvas, dtype=np.float32) / 255.0
     ys, xs = np.nonzero(mask > 0.02)
     if len(xs) == 0:
