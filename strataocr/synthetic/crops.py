@@ -14,6 +14,7 @@ import shutil
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -68,6 +69,8 @@ class CropsConfig(BaseModel):
     font_inventory: str | None = None  # T-062; see PagesConfig.font_inventory
     print_realism: float | None = Field(None, ge=0, le=1)  # T-062; see PagesConfig.print_realism
     letter_spacing: float | None = Field(None, ge=0, le=1)  # T-062; see PagesConfig.letter_spacing
+    oblique: float | None = Field(None, ge=0, le=1)  # T-066; see PagesConfig.oblique
+    syllables: Literal["v2"] | None = None  # T-066; see PagesConfig.syllables
     workers: int = Field(4, ge=1, le=32)
 
 
@@ -90,6 +93,8 @@ def _page_config(cfg: CropsConfig) -> dict:
         **({"font_inventory": cfg.font_inventory} if cfg.font_inventory else {}),
         **({"print_realism": cfg.print_realism} if cfg.print_realism else {}),
         **({"letter_spacing": cfg.letter_spacing} if cfg.letter_spacing else {}),
+        **({"oblique": cfg.oblique} if cfg.oblique else {}),
+        **({"syllables": cfg.syllables} if cfg.syllables else {}),
     }
 
 

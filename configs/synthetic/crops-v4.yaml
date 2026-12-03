@@ -1,0 +1,38 @@
+# v4 (T-066): page word crops for the scripts still above 0.5 real page CER (ml, te, ta). Changes vs v3, from the
+# error profile on the Wikisource VALIDATION split (ADR-0026; the test split was not used), detector det-v4-book:
+# - fonts: inventory-v3 (adds Rachana, traditional-orthography Malayalam made for old book printing, and the Telugu
+#   book/news faces Mandali, Peddana, Suranna with letterpress-style ra-vattu). The top ml/te errors were attached vowel
+#   signs and stacked conjuncts read as the bare letter (കു->ക, ന്ന->ന, ము->మ), forms the Noto faces draw differently;
+# - oblique: many real Tamil (and some Telugu) books are set in slanted DTP faces; no earlier dataset had slanted text;
+# - syllables v2: the v1 syllable generator labelled the Tamil dot-above glyph both as anusvara (U+0B82, unused in
+#   modern Tamil) and as pulli; the model then wrote ன் as னஂ. v2 drops the Tamil anusvara, adds dead consonants, and
+#   adds Malayalam chillus/final viramas;
+# - letter_spacing on crops: letter-spaced words, as cut by the detector on letterpress pages;
+# - more weight on ml, te, ta.
+# A different seed from every earlier dataset.
+generator: crops
+seed: 8484
+dataset:
+  id: strata-synth-crops-v4
+  name: StrataOCR synthetic page word crops v4 (traditional orthography, oblique, letter-spaced)
+  version: 0.1.0
+  description: Word crops from synthetic book pages with traditional-orthography and letterpress-style OFL fonts, oblique and letter-spaced type, 10 languages.
+output_dir: datasets/synthetic/strata-synth-crops-v4
+font_inventory: configs/fonts/inventory-v3.yaml
+print_realism: 0.6
+letter_spacing: 0.25
+oblique: 0.2
+syllables: v2
+languages: {en: 1.0, hi: 0.7, mr: 0.7, gu: 0.7, bn: 1.0, ta: 2.5, te: 2.5, kn: 1.2, ml: 3.0, pa: 0.7}
+layouts: {book: 3.0, paragraphs: 3.0, letter: 1.0, invoice: 0.5, receipt: 0.5, form: 0.5, table: 0.5}
+mix_language: en
+mix_prob: 0.1
+pages: {train: 2500, validation: 60, test: 60}
+body_font_size: [12, 26]
+words_per_page: 40
+degradation_probability: 0.7
+geometric_probability: 0.3
+crop_pad: 0.25
+crop_pad_x: 0.0
+jitter: 0.08
+workers: 6

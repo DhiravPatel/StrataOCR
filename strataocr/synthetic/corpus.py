@@ -34,6 +34,7 @@ INDIC_BLOCK_BASE = {
     "Kannada": 0x0C80,
     "Malayalam": 0x0D00,
 }
+MALAYALAM_CHILLUS = ("\u0d7a", "\u0d7b", "\u0d7c", "\u0d7d", "\u0d7e")  # ൺ ൻ ർ ൽ ൾ (atomic chillus)
 DANDA_LANGS = {"hi", "mr", "bn", "pa"}
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -103,7 +104,11 @@ class TextSampler:
         numeric_weight: float = 0.15,
         native_digit_prob: float = 0.3,
         cmaps: dict[str, frozenset[int]] | None = None,
+        syllables: str = "v1",
     ):
+        if syllables not in ("v1", "v2"):
+            raise ValueError(f"unknown syllable rules {syllables!r}")
+        self.syllables = syllables
         total = lexicon_weight + syllable_weight + numeric_weight
         self.p = np.array([lexicon_weight, syllable_weight, numeric_weight]) / total
         self.native_digit_prob = native_digit_prob
@@ -111,6 +116,8 @@ class TextSampler:
 
     def syllable_word(self, script: str, rng: np.random.Generator) -> str:
         inv = script_inventory(script, self.cmaps.get(script))
+        if self.syllables == "v2" and script in ("Tamil", "Malayalam"):
+            return self._syllable_word_v2(inv, rng)
         out = []
         for i in range(int(rng.integers(1, 4))):
             if i == 0 and inv.vowels and rng.random() < 0.15:
@@ -123,6 +130,39 @@ class TextSampler:
                 syl += str(rng.choice(inv.vowel_signs))
             if inv.anusvara and rng.random() < 0.1:
                 syl += inv.anusvara
+            out.append(syl)
+        return normalize("".join(out))
+
+    def _syllable_word_v2(self, inv: ScriptInventory, rng: np.random.Generator) -> str:
+        """T-066 orthographic syllables for Tamil and Malayalam (v1 is kept byte-identical for earlier datasets).
+
+        - Tamil: no anusvara (U+0B82 is not used in modern Tamil, and it is drawn as a dot above, like the pulli, so
+          v1 labelled one glyph two ways); a syllable may end in a dead consonant with pulli (ம், ன்), as most Tamil
+          words do.
+        - Malayalam: the last syllable may end in an atomic chillu (ൽ ൻ ർ ൾ ൺ) or a virama (ഉണ്ട്).
+        """
+        n = int(rng.integers(1, 4))
+        out = []
+        for i in range(n):
+            if i == 0 and inv.vowels and rng.random() < 0.15:
+                out.append(str(rng.choice(inv.vowels)))
+                continue
+            syl = str(rng.choice(inv.consonants))
+            if rng.random() < 0.15:
+                syl += inv.virama + str(rng.choice(inv.consonants))
+            r = rng.random()
+            if inv.script == "Tamil":
+                if r < 0.3:
+                    syl += inv.virama
+                elif r < 0.85 and inv.vowel_signs:
+                    syl += str(rng.choice(inv.vowel_signs))
+            else:
+                if r < 0.6 and inv.vowel_signs:
+                    syl += str(rng.choice(inv.vowel_signs))
+                elif inv.anusvara and r < 0.7:
+                    syl += inv.anusvara
+                if i == n - 1 and rng.random() < 0.25:
+                    syl += inv.virama if rng.random() < 0.4 else str(rng.choice(MALAYALAM_CHILLUS))
             out.append(syl)
         return normalize("".join(out))
 

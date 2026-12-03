@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -115,6 +116,24 @@ def render_mask_with_baseline(runs: list[Run], size: int, tracking: float = 0.0)
     if len(xs) == 0:
         raise ValidationFailed("rendered text produced no ink")
     return mask[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1], int(baseline - ys.min())
+
+
+def shear_mask(mask: np.ndarray, slant: float) -> np.ndarray:
+    """Slant an ink mask to the right like an oblique face: x' = x + slant * (bottom row - y).
+
+    Rows do not move, so a baseline row inside the mask stays valid. The result is widened by ``slant`` x the height
+    and cropped tightly to the ink horizontally. ``slant`` is the tangent of the slant angle (0 returns the mask).
+    """
+    if slant < 0:
+        raise ValueError("slant must be >= 0")
+    if slant == 0:
+        return mask
+    h, w = mask.shape
+    extra = int(np.ceil(slant * (h - 1)))
+    m = np.array([[1, -slant, slant * (h - 1)], [0, 1, 0]], dtype=np.float64)
+    out = cv2.warpAffine(mask, m, (w + extra, h), flags=cv2.INTER_LINEAR, borderValue=0.0)
+    cols = np.nonzero((out > 0.02).any(axis=0))[0]
+    return out[:, cols.min() : cols.max() + 1] if len(cols) else out
 
 
 def render_line_mask(runs: list[Run], size: int) -> np.ndarray:

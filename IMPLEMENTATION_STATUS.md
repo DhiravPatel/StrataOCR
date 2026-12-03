@@ -1,12 +1,13 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-02 (session 22). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-03 (session 23). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
 languages, 120 books per split).
-- **Real-page quality is still poor.** The served pipeline's test page CER is **0.473** (active RC4 recognizer + RC3
-  detector, prior on). With the session-22 book-print detector it is **0.427**; that detector awaits a clean-commit RC5.
+- **Real-page quality is still poor.** The served pipeline's test page CER is **0.427** (active RC5 detector + RC4
+  recognizer, prior on). With the session-23 recognizer `rec-v5-book` it is **0.403**; that recognizer awaits a
+  clean-commit RC6.
 - So **no language is "supported"** and **nothing is production-ready**.
 
 `strataocr release check --run-tests` reports **34/37** required gates. The remaining blockers are owner decisions:
@@ -14,7 +15,7 @@ languages, 120 books per split).
 - **Per-language quality targets** (gate P10, `configs/release/quality-targets.yaml`). Today's models would not
   meet any sensible target.
 
-The repository has commits (`72bbf2b`…`b6cbe48`), and RC builds record clean commits.
+The repository has commits (`72bbf2b`…`6c25549`), and RC builds record clean commits.
 
 ## Measured evidence (all on synthetic, seed-pinned data)
 
@@ -61,6 +62,27 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 23 (2026-12-03): RC5 activated; recognizer fixes for traditional orthography and oblique type (T-065, T-066)
+
+All decisions were made on the real **validation** split. The test split was used once per change, to confirm.
+
+| Item | Result | Evidence |
+|---|---|---|
+| **RC5** (`configs/release/rc5.yaml`, clean commit `6c25549`, 1 h 23 min) | Detector `0.1.0+rc5-detector-20261203-031052`, **bit-identical** to the session-22 experiment `det-v4-book` (SHA-256 7c5e4dc4). Synthetic pages-r2 test F 0.974 → 0.990, paired CI95 [+0.011, +0.022]. Real validation check −0.033, CI95 [−0.054, −0.018] (better). **Activated**; ONNX parity true | `artifacts/rc/rc5-6c255499/report.md` |
+| Official real reports refreshed (active rc5 detector + rc4 recognizer) | Validation 0.368; test page CER **0.473 → 0.427** (identical to the session-22 candidate run) | `benchmarks/reports/real/strata-real-wikisource-0.2.0-{validation,test}.json` |
+| Recognizer error profile (validation, grapheme-aligned) | ml/te/ta: attached vowel signs and stacked conjuncts read as the bare letter (കു→ക, ന്ന→ന, ൾ→ഠം; ము→మ, ని→న; து→த, கு→க). Real Malayalam books use the traditional orthography, which both Noto faces draw in reformed form; real Telugu letterpress draws the ra-vattu as a bracket; many Tamil books are set in **oblique** faces. Tamil also wrote ன் as னஂ (30×): the v1 syllable generator labelled the dot-above glyph both as anusvara (U+0B82) and as pulli. English validation errors are small (CER 0.20) | ADR-0008 amendment 2026-12-03 |
+| **inventory-v3** | v2 + Rachana regular/bold (SMC, tag Version7.0.3; traditional Malayalam for old books) + Mandali, Peddana, Suranna (google/fonts @90abd17). OFL-1.1 in every name table; URLs pinned to commits; 53/53 verified | `configs/fonts/inventory-v3.yaml` |
+| **`oblique`, `syllables: v2`** (opt-in synthetic options) | Oblique: per-page probability, words sheared 0.12–0.30 inside upright boxes, own RNG stream. v2 syllables: Tamil without anusvara and with dead consonants; Malayalam chillus and final viramas; other scripts unchanged. HEAD vs new code renders identical pages for 6 existing configs | `tests/unit/test_orthography_synthetic.py` (5) |
+| `strata-synth-crops-v4` | 2,500 + 60 + 60 pages (99,732 train crops): inventory-v3, print realism 0.6, letter spacing 0.25, oblique 0.2, v2 syllables, weighted ml 3, te/ta 2.5. Validates for commercial training | `configs/synthetic/crops-v4.yaml` |
+| **Recognizer `rec-v5-book`** (experiment; random init; v4-book recipe + crops-v4; 25,566 steps) | Real validation **0.368 → 0.343** (CI95 [−0.032, −0.020]; ta −0.084, ml −0.053, te −0.036, kn/mr/gu/bn better; en/hi/pa within noise; none worse). **Real test confirmation 0.427 → 0.403** (CI95 [−0.030, −0.017]; ta −0.063, ml −0.041, te −0.034, en −0.031, kn/gu/mr better; bn/hi/pa within noise; none worse; pa word recall −0.014). **Not activated** (dirty tree): RC6 | `benchmarks/reports/real/comparisons/rec-v5-book-{validation,test}.json` |
+| Synthetic held-out test CER, paired against the active rc4 recognizer (same samples) | crops-v2-r2 0.0357 → **0.0326** (CI95 [−0.0061, −0.0005]); crops-v3-r4 0.118 → 0.096 (CI95 [−0.027, −0.017]); crops-v4 0.188 → 0.100 (CI95 [−0.096, −0.080]). Non-inferior on the older data, much better on the new | `artifacts/models/strataocr-recognition-ctc/0.1.0+rec-v5-book-20261203-034210/evaluations/`, `artifacts/logs/synth-eval-rec-v5.log` |
+| Real test per language (rc5 + rec-v5-book) | mr 0.284, kn 0.325, gu 0.331, hi 0.341, bn 0.346, pa 0.379, ta 0.463, te 0.485, en 0.521, ml 0.565 | `…/candidates/strata-real-wikisource-0.2.0-test-rec-v5-book.json` |
+| RC6 plan | `configs/release/rc6.yaml`: recognizer only, `real_evaluation` on validation, non-inferiority margin 0.01 | `tests/unit/test_release_candidate.py` (plan check) |
+
+Tests (end of session): `strataocr release check --run-tests` → P1 pass (427 tests), **34/37** (failing only M7 ×2
+and P10, all owner decisions). `make test-unit` 248 passed; `make test-model` 20 passed. `ruff check strataocr tests
+scripts` clean; `mypy strataocr` clean (109 files); docs-check OK.
 
 ## Session 22 (2026-12-02): RC4 activated; word fragmentation diagnosed and fixed in detector training data (T-062, T-064)
 

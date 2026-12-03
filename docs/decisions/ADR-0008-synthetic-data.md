@@ -102,3 +102,52 @@ Synthetic held-out CER also improved (crops-v2-r2 0.047 → 0.036).
     splits Gurmukhi ਪ੍|ਰ and Kannada ನ್|ನ.
 - **Why:** real letterpress Malayalam and Telugu pages split into fragments under the detector (ADR-0006
   amendment 2).
+
+### Amendment (2026-12-03): traditional orthography, oblique type, v2 syllables (T-066)
+**Why.** After RC4, ml, te and ta were still above 0.5 real page CER. A grapheme-aligned error profile on the
+Wikisource **validation** split (detector `det-v4-book`; test not used) showed three causes:
+- **Attached vowel signs and stacked conjuncts read as the bare letter:** കു→ക, ന്ന→ന, ക്ക→ക, ൾ→ഠം; ము→మ, ని→న; து→த.
+  - Real Malayalam books use the traditional orthography (stacked conjuncts, ligated ു/ൂ).
+  - Both Noto Malayalam faces draw the reformed forms; only Manjari drew traditional forms.
+  - Real Telugu letterpress draws the ra-vattu as a bracket in front of the letter (ప్ర); none of our Telugu faces did.
+- **Slanted type:** many real Tamil (and some Telugu) books are set in oblique DTP faces. No dataset had slanted text.
+- **A label ambiguity in the syllable generator (v1):**
+  - For Tamil, v1 adds the anusvara U+0B82 to about 10% of syllables. It is drawn as a dot above, like the pulli
+    (U+0BCD), so one glyph had two labels.
+  - The anusvara is not used in modern Tamil. The model wrote ன் as னஂ (30 times on validation).
+  - v1 also never produces the very common Tamil word-final dead consonant.
+
+**What changed (all opt-in, earlier datasets unchanged).**
+- **`configs/fonts/inventory-v3.yaml`:** a pinned superset of v2 (53 fonts).
+  - Rachana regular and bold (Swathanthra Malayalam Computing, tag Version7.0.3): traditional Malayalam, "designed for
+    printing old Malayalam books". The regular face is dual OFL-1.1/GPL-3+, and the OFL is used.
+  - Mandali, Peddana and Suranna (google/fonts at commit 90abd17): Telugu news/book faces with the letterpress
+    bracket ra-vattu.
+  - Each font's name table states OFL-1.1, and every URL is pinned to a commit.
+  - Build-time only: `scripts/fetch_fonts.py` (`make fonts`, CI, the container build) now also downloads from
+    gitlab.com (Rachana). Every file is SHA-256 checked, and nothing is fetched at runtime.
+- **`PagesConfig.oblique`** (also in crop configs): the per-page probability of an oblique face.
+  - Every word is sheared 0.12–0.30 (tangent of the slant) to the right inside its upright box (`render.shear_mask`;
+    rows do not move, so baselines stay valid).
+  - It uses its own RNG stream (`[seed, split, index, 17]`), and the amount is recorded in page meta as `oblique`.
+- **`PagesConfig.syllables: v2`** (also in crop configs; `TextSampler(syllables="v2")`):
+  - Tamil: no anusvara, and about 30% of syllables end in a dead consonant with pulli.
+  - Malayalam: the last syllable may end in an atomic chillu (ൺ ൻ ർ ൽ ൾ) or a virama.
+  - Other scripts, and v1 (the default), draw exactly as before.
+- **`crops-v4`** uses all of the above plus `letter_spacing`, weighting ml, te and ta.
+
+**Reproducibility, checked.** Renders from `crops-v3`, `crops-v2`, `pages-smoke`, `pages-v3-book`, `tables-v3b` and
+`layout-smoke` hash identically with HEAD code (6c25549) and with this code (image, regions, meta).
+
+**Result (`crops-v4` → recognizer `rec-v5-book`, random init, v4-book recipe + crops-v4).** Real Wikisource page CER
+with the served pipeline (active RC5 detector), paired over 120 books:
+
+| split | before | after | role |
+|---|---|---|---|
+| validation | 0.368 | 0.343 | decision, CI95 [−0.032, −0.020] |
+| test | 0.427 | 0.403 | confirmation, CI95 [−0.030, −0.017] |
+
+- **Per language on test:** ta −0.063, ml −0.041, te −0.034 and en −0.031; kn, gu and mr are also better. bn, hi and
+  pa are within noise, and none is worse.
+- **Synthetic held-out CER, paired:** crops-v2-r2 0.0357 → 0.0326, crops-v3-r4 0.118 → 0.096, crops-v4 0.188 → 0.100.
+- **Activation:** RC6 rebuilds it from a clean commit.

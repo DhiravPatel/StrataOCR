@@ -17,6 +17,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -52,7 +53,7 @@ from strataocr.synthetic.degrade import (
     print_realism,
 )
 from strataocr.synthetic.fonts import DEFAULT_FONT_DIR, DEFAULT_INVENTORY, FontRegistry, require_complex_shaping
-from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, to_uint8
+from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, shear_mask, to_uint8
 
 GENERATOR_ID = f"strataocr.synthetic.pages {__version__} r2"  # r2: hash-seed-independent font draws
 SPLIT_ORDER = ("test", "validation", "train")
@@ -116,12 +117,19 @@ class PagesConfig(_Cfg):
     # 0.08-0.35 em; word spaces widen by the same amount). Words keep one box, so the detector learns to group spaced
     # letters. Own RNG stream; unset leaves every earlier dataset byte-identical.
     letter_spacing: float | None = Field(None, ge=0, le=1)
+    # T-066: per-page probability that the page is set in an oblique (slanted) face, as many real Tamil/Telugu DTP
+    # books are: every word is sheared 0.12-0.30 (tan of the slant) inside its upright box. Own RNG stream; unset
+    # leaves every earlier dataset byte-identical.
+    oblique: float | None = Field(None, ge=0, le=1)
+    # T-066: "v2" syllable rules (corpus.TextSampler): Tamil without the anusvara and with dead consonants, Malayalam
+    # with word-final chillus and viramas. Unset = v1, left out of the recorded config.
+    syllables: Literal["v2"] | None = None
     workers: int = Field(4, ge=1, le=32)
 
 
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
-_ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing")
+_ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -168,6 +176,7 @@ class _Composer:
     tables: list[dict] = field(default_factory=list)  # per-table meta (only when table variety is enabled)
     sequence: list[str] = field(default_factory=list)  # block keys in generation (= reading) order
     tracking: float = 0.0  # letter spacing, fraction of the font size (PagesConfig.letter_spacing)
+    slant: float = 0.0  # oblique shear, tan of the slant angle (PagesConfig.oblique)
 
     def __post_init__(self) -> None:
         self.ink = np.zeros((self.height, self.width), np.float32)
@@ -195,7 +204,8 @@ class _Composer:
         )
         fallback = self.reg.by_id[self.fonts[("Latin", weight)]]
         last = tuple(f for f in sorted(self.reg.fonts, key=lambda f: f.id) if f.weight == weight)
-        return render_mask_with_baseline(segment_runs(text, primary, fallback, last), size, self.tracking)
+        mask, base = render_mask_with_baseline(segment_runs(text, primary, fallback, last), size, self.tracking)
+        return (shear_mask(mask, self.slant) if self.slant else mask), base
 
     def word_width(self, text: str, size: int, bold: bool = False) -> int:
         return self._render(text, size, bold)[0].shape[1]
@@ -915,7 +925,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     height = int(width * rng.uniform(1.3, 1.45))
     body = int(rng.integers(cfg.body_font_size[0], cfg.body_font_size[1] + 1))
     comp = _Composer(
-        rng, reg, TextSampler(), lang, cfg.mix_language, cfg.mix_prob if lang != cfg.mix_language else 0, width, height
+        rng, reg, TextSampler(syllables=cfg.syllables or "v1"), lang, cfg.mix_language,
+        cfg.mix_prob if lang != cfg.mix_language else 0, width, height,
     )
     comp.figure_prob = cfg.figure_probability
     comp.table_merge_prob = cfg.table_merge_probability
@@ -925,6 +936,10 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         trng = np.random.default_rng([cfg.seed, split_idx, index, 13])  # own stream: main draws unchanged
         if trng.random() < cfg.letter_spacing:
             comp.tracking = float(trng.uniform(0.08, 0.35))
+    if cfg.oblique:
+        orng = np.random.default_rng([cfg.seed, split_idx, index, 17])  # own stream: main draws unchanged
+        if orng.random() < cfg.oblique:
+            comp.slant = float(orng.uniform(0.12, 0.30))
     LAYOUT_FNS[layout](comp, body)
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)
@@ -980,6 +995,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         meta["tables"] = comp.tables
     if comp.tracking:
         meta["letter_spacing"] = round(comp.tracking, 4)
+    if comp.slant:
+        meta["oblique"] = round(comp.slant, 4)
     return to_uint8(img), regions, meta
 
 
