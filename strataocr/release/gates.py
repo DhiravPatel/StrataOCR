@@ -436,3 +436,55 @@ def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", r
         "gates": [asdict(g) for g in gates],
         "policy": "production_ready requires every required gate to pass; gates cannot be waived by configuration",
     }
+
+
+def language_status(reg, repo: Path) -> dict[str, dict]:
+    """Per-language status for ``/capabilities`` (spec v2 §16.1, §24), from evidence only.
+
+    - ``maturity``: ``alpha`` when the served detector+recognizer pair has a real (non-synthetic) held-out **test**
+      report for the language on at least MIN_REAL_CLUSTERS books (spec §24: "measured"), otherwise
+      ``experimental``. Higher levels need a robustness report, a model card review and the release gates.
+    - ``status``: ``supported`` only when the owner's quality target (QUALITY_TARGETS, the P10 rule: CER upper 95%
+      bound <= target) is met for that language; otherwise ``experimental``. No targets file = never supported.
+    - ``real_test``: the numbers behind it (latest such report), or None."""
+    import yaml
+
+    from strataocr.core.unicode import LANGUAGE_SCRIPTS
+
+    targets: dict[str, float] = {}
+    path = repo / QUALITY_TARGETS
+    if path.is_file():
+        try:
+            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            targets = {str(k): float(v) for k, v in (doc.get("max_page_cer") or {}).items()}
+        except (ValueError, TypeError, AttributeError, yaml.YAMLError):
+            targets = {}  # malformed targets support nothing (P10 reports the error)
+    rec, det = reg.active("strataocr-recognition-ctc"), reg.active("strataocr-detection-seg")
+    latest: dict | None = None
+    if rec and det:
+        for r in _e2e_reports(Path(rec["artifact_dir"])):
+            models = r.get("models", {})
+            if (r.get("split") == "test" and r.get("dataset", {}).get("origin") != "synthetic"
+                    and models.get("detector", {}).get("version") == det["version"]
+                    and models.get("recognizer", {}).get("version") == rec["version"]
+                    and (latest is None or str(r.get("created_at", "")) > str(latest.get("created_at", "")))):
+                latest = r
+    out: dict[str, dict] = {}
+    for lang, script in LANGUAGE_SCRIPTS.items():
+        m = ((latest or {}).get("metrics", {}).get("by_language", {}) or {}).get(lang)
+        real = None
+        comparable = False
+        if m:
+            comparable = m.get("clusters", 0) >= MIN_REAL_CLUSTERS and len(m.get("cer_ci95") or []) == 2
+            ds = latest["dataset"] if latest else {}
+            real = {"dataset": f"{ds.get('id')}-{ds.get('version')}", "split": "test",
+                    "page_cer": m.get("cer"), "page_cer_ci95": m.get("cer_ci95"), "page_aer": m.get("aer"),
+                    "books": m.get("clusters"), "pages": m.get("pages"), "comparable": comparable,
+                    "report_created_at": latest.get("created_at") if latest else None,
+                    "scope": "real scanned books (mostly older typography); not forms, receipts or photos"}
+        target = targets.get(lang, targets.get("default"))
+        supported = bool(comparable and target is not None and real and real["page_cer_ci95"][1] <= target)
+        out[lang] = {"code": lang, "script": script, "maturity": "alpha" if comparable else "experimental",
+                     "status": "supported" if supported else "experimental", "real_test": real,
+                     "quality_target_max_page_cer": target}
+    return out

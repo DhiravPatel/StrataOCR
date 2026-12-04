@@ -66,7 +66,6 @@ API_VERSION = "v1"
 PREFIX = "/api/v1"
 REC_FAMILY = "strataocr-recognition-ctc"
 DET_FAMILY = "strataocr-detection-seg"
-LANGUAGE_STATUS = "experimental: synthetic-only evaluation"
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _MULTIPART_OVERHEAD = 64 * 1024
@@ -994,9 +993,25 @@ def create_app(settings: Settings) -> FastAPI:
                                       "reason": f"unavailable ({type(exc).__name__})"})
         return dict(backend_cache)
 
+    def language_status() -> list[dict]:
+        """Per-language maturity and status from real evaluation evidence (spec v2 §24; release.gates)."""
+        from strataocr.core.unicode import LANGUAGE_SCRIPTS
+
+        fallback = [{"code": c, "script": s, "maturity": "experimental", "status": "experimental",
+                     "real_test": None, "quality_target_max_page_cer": None} for c, s in LANGUAGE_SCRIPTS.items()]
+        if not (settings.artifacts / "registry.sqlite").is_file():
+            return fallback
+        from strataocr.registry.registry import ModelRegistry
+        from strataocr.release.gates import language_status as status_from_evidence
+
+        try:
+            return list(status_from_evidence(ModelRegistry(settings.artifacts), Path.cwd()).values())
+        except Exception as exc:  # noqa: BLE001 - capabilities must answer; evidence problems mean "experimental"
+            _log(logging.WARNING, event="language_status_failed", error=type(exc).__name__)
+            return fallback
+
     @router.get("/capabilities")
     def capabilities(request: Request, p: Principal = require("capabilities:read")):
-        from strataocr.core.unicode import LANGUAGE_SCRIPTS
         from strataocr.pipeline.export import FORMATS
         from strataocr.preprocessing.input import SIGNATURES
 
@@ -1006,12 +1021,13 @@ def create_app(settings: Settings) -> FastAPI:
             "export_formats": [*FORMATS, "pdf"],
             "input_mime_types": sorted(set(SIGNATURES.values()) | {"image/webp"}),
             "limits": {"max_upload_bytes": lim.max_bytes, "max_pixels": lim.max_pixels, "max_side": lim.max_side,
-                       "min_side": lim.min_side, "max_pdf_pages": lim.max_pdf_pages, "pdf_dpi": lim.pdf_dpi,
+                       "min_side": lim.min_side, "max_pdf_pages": lim.max_pdf_pages,
+                       "max_document_pages": lim.max_pdf_pages, "max_total_pixels": lim.max_total_pixels,
+                       "pdf_dpi": lim.pdf_dpi,
                        "preview_max_bytes": settings.preview_limits.max_bytes, "preview_max_pages": 1,
                        "max_queue": settings.max_queue, "job_timeout_s": settings.job_timeout_s,
                        "rate_limit_per_minute": settings.rate_limit_per_minute},
-            "languages": [{"code": code, "script": script, "status": LANGUAGE_STATUS}
-                          for code, script in LANGUAGE_SCRIPTS.items()],
+            "languages": language_status(),
             "backend": backend(),
             "features": {"async_jobs": True, "preview": True, "searchable_pdf_export": True, "tables": False,
                          "training_api": False, "model_promotion_api": False},
@@ -1466,7 +1482,9 @@ def create_app(settings: Settings) -> FastAPI:
             content, media = export_result(result, format, table_index=table)
         audit(p, "document.export", document_id, request,
                     {"format": format, "job_id": job["id"]})
-        ext = {"table_csv": f"table{table}.csv"}.get(format, format)
+        from strataocr.pipeline.formats import EXTENSIONS
+
+        ext = f"table{table}.csv" if format == "table_csv" else EXTENSIONS.get(format, format)
         return Response(content, media_type=media, headers={
             "Content-Disposition": f'attachment; filename="{document_id}.{ext}"'})
 

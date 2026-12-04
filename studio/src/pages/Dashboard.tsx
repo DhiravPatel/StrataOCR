@@ -3,7 +3,7 @@ import { ApiError } from "../api/client";
 import type { ModelFamily, Provenance } from "../api/types";
 import { useApi, useAuth } from "../lib/auth";
 import { useAsync } from "../lib/hooks";
-import { formatBytes, formatTime } from "../lib/format";
+import { formatBytes, formatTime, languageSummary } from "../lib/format";
 import { Card, ErrorNotice, ExperimentalBanner, KeyValue, Loading, PageHeader, StatusBadge } from "../components/ui";
 
 interface ActiveModel extends ModelFamily {
@@ -99,7 +99,7 @@ export function Dashboard() {
                 ["Backend", `${capabilities.backend.selected ?? "none"} (${capabilities.backend.reason})`],
                 [
                   "Languages",
-                  `${capabilities.languages.map((l) => l.code).join(", ")} — ${capabilities.languages[0]?.status ?? ""}`,
+                  capabilities.languages.map(languageSummary).join(" · "),
                 ],
                 [
                   "Features",

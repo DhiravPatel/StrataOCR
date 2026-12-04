@@ -5,6 +5,7 @@ import yaml
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
+from strataocr.core.aksara import aksaras
 from strataocr.core.unicode import graphemes, normalize, validate_label
 from strataocr.data.validate import validate_dataset
 from strataocr.detection.geometry import order_clockwise, polygon_iou
@@ -20,6 +21,25 @@ VOCAB_TEXT = st.text(alphabet=st.sampled_from(TOK.tokens[1:]), max_size=80)
 @given(st.text(max_size=200))
 def test_graphemes_partition_text(s):
     assert "".join(graphemes(s)) == s
+
+
+INDIC_TEXT = st.text(alphabet=st.one_of(st.characters(min_codepoint=0x0900, max_codepoint=0x0D7F),
+                                        st.sampled_from(["\u200c", "\u200d", " ", "a", "1", "\u0301"])), max_size=120)
+
+
+@given(st.one_of(INDIC_TEXT, st.text(max_size=120)))
+def test_aksaras_partition_text(s):
+    parts = aksaras(s)
+    assert "".join(parts) == s and all(parts)
+    assert aksaras(s) == parts  # deterministic
+
+
+@given(INDIC_TEXT)
+def test_aksaras_never_split_inside_a_non_indic_grapheme(s):
+    """Aksara boundaries are a subset of grapheme boundaries outside the Indic blocks."""
+    n = normalize(s)
+    if all(not ("\u0900" <= ch <= "\u0d7f" or ch in "\u200c\u200d") for ch in n):
+        assert aksaras(n) == graphemes(n)
 
 
 @given(st.text(max_size=200))

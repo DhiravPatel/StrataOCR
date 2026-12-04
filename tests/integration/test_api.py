@@ -110,9 +110,12 @@ def test_capabilities(api):
     r = c.get("/api/v1/capabilities", headers=keys["readonly"])
     assert r.status_code == 200
     d = r.json()["data"]
-    assert d["export_formats"] == ["json", "txt", "md", "csv", "html", "table_csv", "pdf"]
+    assert d["export_formats"] == ["json", "txt", "md", "csv", "html", "table_csv", "alto", "hocr", "pdf"]
+    assert d["limits"]["max_document_pages"] == d["limits"]["max_pdf_pages"] and d["limits"]["max_total_pixels"] > 0
     assert d["limits"]["preview_max_bytes"] == 10 * 1024 * 1024
-    assert all(lang["status"] == "experimental: synthetic-only evaluation" for lang in d["languages"])
+    # evidence-based (spec §24): no real test report for these models -> experimental, nothing supported
+    assert all(lang["status"] == "experimental" and lang["maturity"] == "experimental" and lang["real_test"] is None
+               for lang in d["languages"])
     assert {"en", "hi", "ta"} <= {lang["code"] for lang in d["languages"]}
     assert d["backend"]["selected"] == "cpu"
     assert d["features"]["training_api"] is False and d["features"]["model_promotion_api"] is False
@@ -613,7 +616,7 @@ def test_cli_admin_create_and_list_keys(tmp_path, capsys):
                 str(data_dir),
             ]
         )
-        == 2
+        == 3  # spec v2 §18: a rejected workspace name is a validation failure
     )
     s = make_settings(data_dir, tmp_path / "empty")
     with TestClient(create_app(s)) as c:
@@ -683,6 +686,23 @@ def test_html_export_and_table_csv_refusal_without_tables(api, done_job):
     assert b"may contain recognition errors" in r.content
     r = c.get(f"/api/v1/documents/{doc['id']}/export?format=table_csv", headers=keys["operator"])
     assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"  # no table: refused, not faked
+
+
+def test_alto_and_hocr_exports(api, done_job):
+    from xml.etree import ElementTree as ET
+
+    c, s, keys, _ = api
+    doc, _job = done_job
+    r = c.get(f"/api/v1/documents/{doc['id']}/export?format=alto", headers=keys["operator"])
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/xml")
+    assert r.headers["content-disposition"] == f'attachment; filename="{doc["id"]}.alto.xml"'
+    root = ET.fromstring(r.content)
+    assert root.tag == "{http://www.loc.gov/standards/alto/ns-v4#}alto"
+    r = c.get(f"/api/v1/documents/{doc['id']}/export?format=hocr", headers=keys["operator"])
+    assert r.status_code == 200 and b'class="ocr_page"' in r.content
+    assert r.headers["content-disposition"].endswith('.hocr.html"')
+    caps = c.get("/api/v1/capabilities", headers=keys["readonly"]).json()["data"]
+    assert {"alto", "hocr"} <= set(caps["export_formats"])
 
 
 # ----------------------------------------------------------------------------- render children (T-041)

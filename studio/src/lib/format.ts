@@ -1,3 +1,5 @@
+import type { LanguageCapability } from "../api/types";
+
 export function formatBytes(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -43,4 +45,13 @@ export function downloadBlob(blob: Blob, filename: string): void {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** "hi: experimental, alpha, real page CER 0.341 on 12 books": the evidence next to the status, never a bare claim. */
+export function languageSummary(l: LanguageCapability): string {
+  const level = l.maturity && l.maturity !== l.status ? `${l.status}, ${l.maturity}` : l.status;
+  const rt = l.real_test;
+  const evidence =
+    rt && rt.page_cer !== null ? `, real page CER ${rt.page_cer.toFixed(3)} on ${rt.books ?? "?"} books` : "";
+  return `${l.code}: ${level}${evidence}`;
 }

@@ -83,3 +83,24 @@ class Cancelled(StrataError):
 class TimeoutExceeded(StrataError):
     code = "timeout"
     http_status = 504
+
+
+class UsageError(StrataError):
+    """The command line asks for something the command refuses (CLI exit code 2, like an argparse error)."""
+
+    code = "usage_error"
+    http_status = 400
+
+
+# CLI exit codes (spec v2 §18).
+EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, EXIT_VALIDATION, EXIT_PARTIAL = 0, 1, 2, 3, 4
+_VALIDATION_ERRORS = (ValidationFailed, LicenseRejected, ProvenanceError, IntegrityError, InputRejected, LimitExceeded)
+
+
+def exit_code(exc: StrataError) -> int:
+    """Process exit code for an error that ends a CLI command."""
+    if isinstance(exc, UsageError):
+        return EXIT_USAGE
+    if isinstance(exc, _VALIDATION_ERRORS):
+        return EXIT_VALIDATION
+    return EXIT_RUNTIME

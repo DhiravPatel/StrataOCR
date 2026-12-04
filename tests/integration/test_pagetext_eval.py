@@ -12,7 +12,7 @@ import pytest
 import yaml
 from PIL import Image
 
-from strataocr.core.errors import LicenseRejected
+from strataocr.core.errors import LicenseRejected, ValidationFailed
 from strataocr.data.wikisource import ImportReport, write_dataset
 
 
@@ -164,3 +164,55 @@ def test_pipeline_option_experiments_are_recorded_and_kept_out_of_model_evaluati
     with pytest.raises(ValidationFailed, match="unknown pipeline option"):
         evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=tmp_path,
                        pipeline_options={"word_merge": 0.15})
+
+
+def test_rotation_robustness_report_is_separate_and_scores_deskew(artifacts, pagetext, tmp_path):
+    """REQ-OCR-008 evidence: a rotated run reports the deskew error and never lands in model evaluations."""
+    from strataocr.evaluation.pagetext_eval import compare_page_reports, evaluate_pages
+    from strataocr.registry.registry import ModelRegistry
+
+    out = tmp_path / "reports"
+    base = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=out)
+    rot = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=out, rotate_deg=-7.5)
+    assert rot["perturbation"]["rotate_deg"] == -7.5 and base["perturbation"] is None
+    assert (out / "strata-real-unit-0.1.0-test-rot-7.5.json").is_file()
+    assert all("skew_estimate" in p for p in base["per_page"]) and "skew_error" not in base["per_page"][0]
+    for p in rot["per_page"]:
+        if p["skew_estimate"] is not None:
+            assert p["skew_error"] == round(abs(p["skew_estimate"] - 7.5), 3)
+    assert rot["skew"]["rotate_deg"] == -7.5 and 0 <= rot["skew"]["within_2deg"] <= 1
+    assert base["metrics"]["overall"]["aer"] is not None  # aksara error rate reported (R-59)
+    reg = ModelRegistry(artifacts)
+    for fam in ("strataocr-detection-seg", "strataocr-recognition-ctc"):
+        e2e = Path(reg.active(fam)["artifact_dir"]) / "evaluations/e2e"
+        assert not any("rot" in f.name for f in e2e.iterdir())
+    cmp = compare_page_reports(base, rot)  # same pages: a paired degradation report
+    assert cmp["groups"]["overall"]["books"] == 3 and "aer" in cmp["groups"]["overall"]
+    with pytest.raises(ValidationFailed):
+        evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", write_report=False, rotate_deg=60)
+
+
+def test_language_status_comes_from_served_real_test_evidence(artifacts, pagetext, tmp_path, monkeypatch):
+    """/capabilities languages (spec §24): maturity from real held-out evidence, `supported` only with a met target."""
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+    from strataocr.registry.registry import ModelRegistry
+    from strataocr.release import gates
+
+    reg = ModelRegistry(artifacts)
+    repo = tmp_path / "repo"
+    before = gates.language_status(reg, repo)
+    assert before["en"]["maturity"] == "experimental" and before["en"]["real_test"] is None
+    rep = evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=tmp_path / "reports")
+    thin = gates.language_status(reg, repo)["en"]
+    assert thin["real_test"]["books"] == 3 and thin["real_test"]["comparable"] is False
+    assert thin["maturity"] == "experimental" and thin["status"] == "experimental"  # 3 books < MIN_REAL_CLUSTERS
+    monkeypatch.setattr(gates, "MIN_REAL_CLUSTERS", 3)
+    alpha = gates.language_status(reg, repo)["en"]
+    assert alpha["maturity"] == "alpha" and alpha["status"] == "experimental"  # no targets: never supported
+    upper = rep["metrics"]["by_language"]["en"]["cer_ci95"][1]
+    (repo / "configs/release").mkdir(parents=True)
+    (repo / gates.QUALITY_TARGETS).write_text(f"max_page_cer:\n  en: {upper}\n", encoding="utf-8")
+    assert gates.language_status(reg, repo)["en"]["status"] == "supported"
+    (repo / gates.QUALITY_TARGETS).write_text(f"max_page_cer:\n  en: {upper / 2}\n", encoding="utf-8")
+    assert gates.language_status(reg, repo)["en"]["status"] == "experimental"
+    assert gates.language_status(reg, repo)["hi"]["real_test"] is None  # not evaluated: no numbers invented

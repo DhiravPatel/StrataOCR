@@ -164,12 +164,9 @@ class _ChildState:
 
     def _pages(self, data: bytes) -> list:
         """Decode the upload exactly like the OCR pipeline input (same limits => same page geometry)."""
-        from strataocr.preprocessing.input import decode_image, sniff_mime
-        from strataocr.preprocessing.pdf import rasterize_pdf
+        from strataocr.preprocessing.input import decode_document
 
-        if sniff_mime(data) == "application/pdf":
-            return rasterize_pdf(data, self.cfg.limits)
-        return [decode_image(data, self.cfg.limits)]
+        return decode_document(data, self.cfg.limits)
 
     def render(self, task: str, payload: dict, data: bytes) -> bytes:
         """Render tasks (no pipeline/models): one page as PNG, or a searchable PDF."""

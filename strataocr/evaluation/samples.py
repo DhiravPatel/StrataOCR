@@ -39,6 +39,13 @@ def _ratio(num: Callable, den: Callable) -> Stat:
     return f
 
 
+def _col(s: dict[str, np.ndarray], key: str) -> np.ndarray:
+    """A count column, or NaN when the rows predate it (e.g. aksara counts in reports written before AER)."""
+    if key in s:
+        return s[key]
+    return np.full(len(next(iter(s.values()))), np.nan) if s else np.array([np.nan])
+
+
 def _f1(tp: str, fp: str, fn: str) -> Stat:
     return _ratio(lambda s: 2 * s[tp], lambda s: 2 * s[tp] + s[fp] + s[fn])
 
@@ -48,6 +55,7 @@ STATS: dict[str, dict[str, Stat]] = {
     "recognition": {
         "cer": _ratio(lambda s: s["char_err"], lambda s: s["chars"]),
         "ger": _ratio(lambda s: s["graph_err"], lambda s: s["graphs"]),
+        "aer": _ratio(lambda s: _col(s, "aks_err"), lambda s: _col(s, "aks")),
         "wer": _ratio(lambda s: s["word_err"], lambda s: s["words"]),
         "exact_line_accuracy": _ratio(lambda s: s["exact"], lambda s: s["n"]),
         "normalized_cer": _ratio(lambda s: s["n_char_err"], lambda s: s["n_chars"]),

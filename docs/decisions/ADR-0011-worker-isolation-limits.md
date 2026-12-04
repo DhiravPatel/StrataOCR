@@ -135,3 +135,22 @@ Tests: `tests/integration/test_api.py` (`test_render_crash_is_isolated`, `test_r
 - A render whose HTTP client disconnects keeps its child busy until it finishes or times out.
 - Render children add `render_concurrency` processes (no models; memory is the decoded pages / PDF build).
 - Same non-sandbox caveats as above (same user, no seccomp/namespaces, Windows untested).
+
+## Amendment 2026-12-03: multi-page TIFF (spec v2 REQ-OCR-001)
+- **Before:** `decode_image` decoded only the first frame of a multi-frame image, so a scanner's multi-page TIFF lost
+  every page after the first, silently.
+- **Change:** `strataocr.preprocessing.input.decode_document` is now the single entry point for the pipeline, the CLI
+  (`ocr image`, `batch`) and the render children (page images, searchable PDF), so page geometry always agrees.
+  - A PDF is rasterized in its sandboxed child, as before.
+  - Every frame of a TIFF becomes a page.
+  - Other images (including animated WebP, which is not a document) are one page.
+- **Limits, checked from the frame headers before any frame is decompressed:**
+  - each frame against the per-image limits (`max_pixels`, `max_side`, `min_side`);
+  - the page count against `max_pdf_pages`, now the per-document page limit for PDF and TIFF alike;
+  - the decoded pixels of all frames against `max_total_pixels`: default 200 MP, about 200 MB of grayscale,
+    configurable with `STRATAOCR_MAX_TOTAL_PIXELS` and reported by `/capabilities`.
+  - A preview request (page limit 1) rejects a multi-page TIFF, exactly as it rejects a multi-page PDF.
+- **Tests:**
+  - `tests/security/test_inputs_and_artifacts.py`: pages in order, each limit fails closed, WebP stays one page.
+  - `tests/integration/test_pipeline.py::test_multipage_tiff`: the pipeline returns one page per frame with the frame
+    sizes.

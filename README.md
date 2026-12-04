@@ -5,10 +5,10 @@ Self-hostable OCR and document intelligence built around **our own models**: the
 and trained from random initialization. No external OCR engine, cloud API, or pretrained OCR weights
 are used in the default path. See [ADR-0003](docs/decisions/ADR-0003-model-provenance.md).
 
-> **Status: early research build — not production ready.** The models trained so far are laptop
-> *smoke* models trained only on synthetic data. They show that the pipeline learns; they say nothing
-> about accuracy on real scans. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what is
-> implemented and what evidence exists.
+> **Status: research build, not production ready.** The models are trained only on synthetic data. They are
+> evaluated on real scanned books: the Wikisource held-out set, ten languages, 120 books per split. Real page CER is
+> still high (about 0.4 on the test split), so **no language is "supported"**. `GET /api/v1/capabilities` reports
+> each language's evidence. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the measured numbers.
 
 ## Quick start (first vertical slice)
 
@@ -24,7 +24,7 @@ make dataset-validate              # fail-closed license/integrity/Unicode/leaka
 make train-recognition-smoke       # scratch-train StrataRecNet; exports and registers an artifact
 .venv/bin/strataocr models list
 .venv/bin/strataocr models activate <version>
-make evaluate-recognition          # held-out test split: CER / GER / WER / exact + latency report
+make evaluate-recognition          # held-out test split: CER / GER / AER (aksara) / WER / exact + latency
 .venv/bin/strataocr models inspect <version>     # full provenance (random init, datasets, checksums)
 .venv/bin/strataocr ocr line path/to/line.png    # recognize a cropped text line
 make test
@@ -36,7 +36,8 @@ Full-page OCR needs a detector as well:
 make synthetic-pages-smoke && make train-detection-smoke
 .venv/bin/strataocr models activate <detector-version>
 .venv/bin/strataocr ocr image page.png -o result.json
-.venv/bin/strataocr ocr pdf doc.pdf --output-dir results/
+.venv/bin/strataocr ocr image page.tiff --format alto -o page.alto.xml   # json txt md csv html alto hocr
+.venv/bin/strataocr ocr pdf doc.pdf --output-dir results/                 # multi-page TIFF works the same way
 ```
 
 If no model is activated, OCR commands fail with `model_unavailable`. They never return made-up text.

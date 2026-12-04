@@ -1,4 +1,4 @@
-"""End-to-end OCR: validate -> decode/rasterize -> quality -> detect -> deskew -> crop -> recognize ->
+"""End-to-end OCR: validate -> decode/rasterize -> quality -> detect -> deskew -> orientation -> crop -> recognize ->
 script hints -> reading order -> structured result.
 
 Only StrataOCR's own registered models are used. If a model is missing, ``ModelUnavailable`` is raised —
@@ -12,6 +12,7 @@ import json
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,10 +22,12 @@ import cv2
 import numpy as np
 
 from strataocr.core.errors import Cancelled, ModelUnavailable, StrataError, TimeoutExceeded
-from strataocr.core.unicode import SCRIPT_LANGUAGES, dominant_script
+from strataocr.core.unicode import SCRIPT_LANGUAGES, dominant_script, script_share
 from strataocr.detection.geometry import order_clockwise
 from strataocr.detection.inference import PREPROCESSING_VERSION as DET_PRE
 from strataocr.detection.inference import Detector
+from strataocr.pipeline.confidence import low_confidence_spans, word_char_scores
+from strataocr.pipeline.deskew import estimate_skew, rotate_expanded
 from strataocr.pipeline.reading_order import Box, assemble_blocks, group_lines
 from strataocr.pipeline.schema import (
     Block,
@@ -35,6 +38,7 @@ from strataocr.pipeline.schema import (
     OCRResult,
     Page,
     PageQuality,
+    ScoreSpan,
     Table,
     TableCell,
     Warning_,
@@ -42,8 +46,7 @@ from strataocr.pipeline.schema import (
     WordRef,
 )
 from strataocr.pipeline.word_merge import merge_word_fragments
-from strataocr.preprocessing.input import InputLimits, decode_image, sniff_mime
-from strataocr.preprocessing.pdf import rasterize_pdf
+from strataocr.preprocessing.input import InputLimits, decode_document, sniff_mime
 from strataocr.recognition.inference import PREPROCESSING_VERSION as REC_PRE
 from strataocr.recognition.inference import Recognizer
 
@@ -64,6 +67,7 @@ class PipelineConfig:
     crop_pad_x: float = 0.0
     low_confidence: float = 0.6
     deskew_min_degrees: float = 1.0
+    deskew_max_degrees: float = 20.0  # search range of the skew estimate (REQ-OCR-008: +/-15)
     detect_orientation: bool = True
     use_layout: bool = True
     orientation_sample: int = 24
@@ -162,9 +166,11 @@ def unrotate_points(pts: np.ndarray, k: int, w: int, h: int) -> np.ndarray:
     raise ValueError(f"unsupported rotation {k}")
 
 
-def _box_poly(b: Box, k: int, w: int, h: int) -> list[tuple[float, float]]:
+def _box_poly(b: Box, to_page: Callable[[np.ndarray], np.ndarray]) -> list[tuple[float, float]]:
+    """An upright-frame box as a clockwise quadrilateral in original-page pixels (rotated when the page was
+    deskewed)."""
     pts = np.array([[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]], dtype=np.float64)
-    return [(round(float(x), 2), round(float(y), 2)) for x, y in order_clockwise(unrotate_points(pts, k, w, h))]
+    return [(round(float(x), 2), round(float(y), 2)) for x, y in order_clockwise(to_page(pts))]
 
 
 def _model_ref(prov, status: str) -> ModelRef:
@@ -304,9 +310,7 @@ class OCRPipeline:
     ) -> OCRResult:
         mime = sniff_mime(data)
         t0 = time.perf_counter()
-        pages = (
-            rasterize_pdf(data, self.cfg.limits) if mime == "application/pdf" else [decode_image(data, self.cfg.limits)]
-        )
+        pages = decode_document(data, self.cfg.limits)
         decode_ms = (time.perf_counter() - t0) * 1000
         source = {
             "mime": mime,
@@ -519,7 +523,7 @@ class OCRPipeline:
         assert best is not None
         return best[1], best[2], best[3]
 
-    def _table(self, upright, unit, groups, wboxes, lines, orient, w, h, warnings) -> Table | None:
+    def _table(self, upright, unit, groups, wboxes, lines, to_page, warnings) -> Table | None:
         """Structure recognition for a layout 'table' block; cell polygons mapped back to the original page."""
         from strataocr.core.errors import ValidationFailed
         from strataocr.tables.structure import STRUCTURE_VERSION, recognize_table
@@ -546,7 +550,7 @@ class OCRPipeline:
             return None
         cells = [
             TableCell(row=c.row, col=c.col, row_span=c.row_span, col_span=c.col_span, text=c.text,
-                      polygon=_box_poly(Box(*c.box), orient, w, h), words=[refs[i] for i in c.word_indices])
+                      polygon=_box_poly(Box(*c.box), to_page), words=[refs[i] for i in c.word_indices])
             for c in st.cells
         ]
         return Table(structure_version=version, n_rows=st.n_rows, n_cols=st.n_cols, ruled=st.ruled,
@@ -565,32 +569,33 @@ class OCRPipeline:
         with self._lock:
             boxes = self._detect(gray)
         timings["detect"] = (time.perf_counter() - t) * 1000
-        orient, upright, boxes = self._orient(gray, boxes, timings)
-        if orient:
-            warnings.append(Warning_(code="page_rotated", message=f"page rotated {orient} degrees clockwise to read"))
-        uh, uw = upright.shape[:2]
-
-        angles = []
-        for b in boxes:
-            (_, _), (bw, bh), a = cv2.minAreaRect(b.polygon.astype(np.float32))
-            if bw < bh:
-                a -= 90
-            angles.append(((a + 45) % 90) - 45)
-        skew = float(np.median(angles)) if angles else 0.0
+        # Deskew before orientation: the estimate is orientation-independent (pipeline/deskew.py), and a page skewed
+        # by 15 degrees otherwise misleads the 0/90/180/270 choice.
+        skew = estimate_skew([b.polygon for b in boxes], self.cfg.deskew_max_degrees) or 0.0
         rotation = 0.0
-        if abs(skew) >= self.cfg.deskew_min_degrees and len(boxes) >= 5:
-            m = cv2.getRotationMatrix2D((uw / 2, uh / 2), skew, 1.0)
-            rotated = cv2.warpAffine(upright, m, (uw, uh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        inv = None
+        level = gray
+        if abs(skew) >= self.cfg.deskew_min_degrees:
+            level, inv = rotate_expanded(gray, skew)
             t = time.perf_counter()
             with self._lock:
-                boxes = self._detect(rotated)
+                boxes = self._detect(level)
             timings["detect_deskewed"] = (time.perf_counter() - t) * 1000
-            inv = cv2.invertAffineTransform(m)
-            work = rotated
             rotation = skew
-        else:
-            inv = None
-            work = upright
+        orient, upright, boxes = self._orient(level, boxes, timings)
+        if orient:
+            warnings.append(Warning_(code="page_rotated", message=f"page rotated {orient} degrees clockwise to read"))
+        lh, lw = level.shape[:2]
+
+        def to_page(pts: np.ndarray) -> np.ndarray:
+            """Upright (deskewed, then turned) frame -> original page pixels, clipped to the page."""
+            p = unrotate_points(pts, orient, lw, lh)
+            if inv is not None:
+                p = cv2.transform(p.reshape(-1, 1, 2), inv).reshape(-1, 2)
+                p = np.clip(p, [0.0, 0.0], [float(w), float(h)])
+            return p
+
+        work = upright
         if cancel is not None and cancel.is_set():
             raise Cancelled("job cancelled")
 
@@ -604,15 +609,15 @@ class OCRPipeline:
         timings["recognize"] = (time.perf_counter() - t) * 1000
 
         words: list[Word] = []
+        word_scores: list[list[float]] = []  # per code point of each word's text (raw, uncalibrated)
         upright_boxes: list[Box] = []
         for b, r in zip(boxes, recs, strict=True):
-            poly = b.polygon
-            if inv is not None:
-                poly = cv2.transform(poly.reshape(-1, 1, 2).astype(np.float64), inv).reshape(-1, 2)
             if not r.text.strip():
                 continue  # detector fired but recognizer emitted nothing: drop rather than invent text
-            upright_boxes.append(Box.of(poly))
-            poly = unrotate_points(poly, orient, w, h)
+            upright_boxes.append(Box.of(b.polygon))  # reading order and layout work in the deskewed upright frame
+            poly = to_page(b.polygon)
+            cs = word_char_scores(r.text, r.char_scores, r.score)
+            word_scores.append(cs)
             words.append(
                 Word(
                     polygon=[(round(float(x), 2), round(float(y), 2)) for x, y in order_clockwise(poly)],
@@ -620,6 +625,7 @@ class OCRPipeline:
                     score=round(r.score, 4),
                     detection_score=round(b.score, 4),
                     script=dominant_script(r.text),
+                    min_char_score=round(min(cs), 4) if cs else None,
                 )
             )
 
@@ -643,6 +649,10 @@ class OCRPipeline:
                 g = groups[li]
                 ws = [words[k] for k in g.word_indices]
                 text = " ".join(wd.text for wd in ws)
+                cp_scores: list[float | None] = []
+                for n, k in enumerate(g.word_indices):
+                    cp_scores += ([None] if n else []) + list(word_scores[k])
+                min_tok, spans = low_confidence_spans(text, cp_scores, self.cfg.low_confidence)
                 score = float(np.mean([wd.score for wd in ws]))
                 script = dominant_script(text)
                 low = score < self.cfg.low_confidence or any(wd.score < self.cfg.low_confidence for wd in ws)
@@ -655,17 +665,20 @@ class OCRPipeline:
                         reading_order=line_counter,
                         text=text,
                         words=ws,
-                        polygon=_box_poly(lb, orient, w, h),
+                        polygon=_box_poly(lb, to_page),
                         script=script,
+                        script_score=script_share(text),
                         language_hints=SCRIPT_LANGUAGES.get(script or "", []),
                         score=round(score, 4),
                         low_confidence=low,
+                        min_token_score=min_tok,
+                        low_confidence_spans=[ScoreSpan(start=s, end=e, score=v) for s, e, v in spans],
                     )
                 )
                 line_counter += 1
             table = None
             if unit.type == "table" and unit.lines:
-                table = self._table(upright, unit, groups, wboxes, lines, orient, w, h, warnings)
+                table = self._table(upright, unit, groups, wboxes, lines, to_page, warnings)
             blocks.append(
                 Block(
                     id=f"p{index}-b{bi}",
@@ -674,7 +687,7 @@ class OCRPipeline:
                     layout_score=unit.score,
                     reading_order=bi,
                     lines=lines,
-                    polygon=_box_poly(bbox, orient, w, h),
+                    polygon=_box_poly(bbox, to_page),
                 )
             )
         timings["layout"] = (time.perf_counter() - t) * 1000

@@ -117,6 +117,14 @@ def dominant_script(text: str) -> str | None:
     return hist.most_common(1)[0][0]
 
 
+def script_share(text: str) -> float | None:
+    """Share of the text's script-bearing code points (Common/Inherited excluded) in its dominant script, or None.
+    A deterministic consistency measure, not a model probability."""
+    hist = script_histogram(text)
+    total = sum(hist.values())
+    return round(hist.most_common(1)[0][1] / total, 4) if total else None
+
+
 def scripts_in(text: str) -> list[str]:
     return sorted(script_histogram(text))
 

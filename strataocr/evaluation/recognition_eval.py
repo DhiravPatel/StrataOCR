@@ -25,7 +25,7 @@ REPORT_VERSION = 2  # 2: per-sample counts sidecar (per_sample)
 
 
 def breakdown_uncertainty(records, outputs) -> dict:
-    """Page-clustered intervals for the strict per-language and per-script CER/GER (see ``clustered_breakdown``).
+    """Page-clustered intervals for the strict per-language and per-script CER/GER/AER (see ``clustered_breakdown``).
     The cluster is ``meta.page`` when the dataset records it (crops cut from pages), otherwise each sample."""
     from strataocr.core.unicode import dominant_script
     from strataocr.evaluation.metrics import _norm, clustered_breakdown, pair_counts
@@ -37,7 +37,7 @@ def breakdown_uncertainty(records, outputs) -> dict:
         c = pair_counts(ref, hyp)
         cluster = (r.meta or {}).get("page") if clustered_by_page else r.id
         base = {"cluster": cluster, "char_err": c["char_err"], "chars": c["chars"], "graph_err": c["graph_err"],
-                "graphs": c["graphs"]}
+                "graphs": c["graphs"], "aks_err": c["aks_err"], "aks": c["aks"]}
         if r.language:
             lang_rows.append(base | {"group": r.language})
         script_rows.append(base | {"group": dominant_script(ref) or "Common"})

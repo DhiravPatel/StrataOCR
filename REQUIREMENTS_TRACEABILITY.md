@@ -66,3 +66,60 @@ or artifacts that actually ran. See IMPLEMENTATION_STATUS.md for the latest meas
 | R-56 | Model changes are judged on real held-out data, paired, before activation; test split never used to choose (§6 benchmark policy, §12 release gates) | `strataocr/evaluation/pagetext_eval.py::compare_page_reports`, `evaluate_pages(recognizer_ref, detector_ref)`, `strataocr/release/candidate.py::real_check`, `compare-pages` CLI | `tests/integration/test_pagetext_eval.py::test_unregistered_candidate_reports_stay_out_of_artifacts_and_compare_paired`, `tests/unit/test_release_candidate.py::test_real_evaluation_setting_never_uses_a_test_split` | `benchmarks/reports/real/comparisons/`, `artifacts/rc/rc4-b6cbe48c/report.md` | met (RC4 used it: real validation −0.088, activated) |
 | R-57 | Synthetic data covers the typefaces and print conditions of real documents (§4.4 synthetic generator) | `configs/fonts/inventory-v2.yaml`, `configs/fonts/inventory-v3.yaml` (traditional Malayalam, letterpress Telugu), `strataocr/synthetic/degrade.py::print_realism`, `render.py::shear_mask` (`oblique`), `corpus.py` (`syllables: v2`), `pages.py`/`crops.py` options, `configs/synthetic/crops-v3.yaml`, `crops-v4.yaml` | `tests/unit/test_book_print_synthetic.py` (8), `tests/unit/test_orthography_synthetic.py` (5) | ADR-0008 amendments (fonts, print realism, letter spacing, traditional orthography/oblique/v2 syllables); `benchmarks/reports/real/comparisons/rec-v5-book-{validation,test}.json` | partial (books covered, including letter-spaced, traditional-orthography and oblique type; forms/receipts/photos and handwriting not) |
 | R-58 | Word detection holds on real letterpress pages: words are not split into fragments (§4.2 detection, §6 benchmark policy) | `configs/synthetic/pages-v3-book.yaml` (`letter_spacing`), `configs/detection/v4-book.yaml` (`data.extra_train_manifests`), `strataocr/pipeline/word_merge.py` (rejected option, off) | `tests/unit/test_word_merge.py`, `tests/unit/test_book_print_synthetic.py::test_letter_spacing_*` | ADR-0006 amendment 2; `benchmarks/reports/real/comparisons/det-v4-book-{validation,test}.json` | partial (RC5 detector active, bit-identical to the experiment; real test 0.473 → 0.427; te/ml still fragment more than other languages) |
+| R-59 | Aksara (orthographic syllable) segmentation from pinned UCD tables; aksara error rate reported (spec v2 §3.4, §13.1) | `strataocr/core/aksara.py`, generated `strataocr/core/indic_syllabic.py` (`scripts/gen_indic_syllabic.py`, `third_party/unicode/15.1.0/`), AER in `evaluation/metrics.py`, `pagetext_eval.py`, `samples.py`, `compare.py`, CLI, model cards; ADR-0004 amendment 2026-12-03 | `tests/unit/test_aksara.py` (30), property `test_aksaras_partition_text` | table regenerates byte-identically from the SHA-256-pinned source | met (decisions stay on CER: owner decision to switch) |
+| R-60 | ALTO v4 and hOCR exports with geometry (spec v2 §21, REQ-EXP-001) | `strataocr/pipeline/export.py` (`alto`, `hocr`), `pipeline/formats.py`; API `format=alto\|hocr`, CLI `ocr image\|pdf --format`, Studio export buttons from `/capabilities` | `tests/unit/test_export_alto_hocr.py`, `tests/integration/test_api.py::test_alto_and_hocr_exports` | a synthetic result and a real Wikisource page validated against the official ALTO 4.4 XSD (xmlschema, session 24) | met |
+| R-61 | Multi-page TIFF is a multi-page document (spec v2 REQ-OCR-001) | `strataocr/preprocessing/input.py::decode_document`, `decode_image_pages` (per-frame limits, page limit, `max_total_pixels`); ADR-0011 amendment 2026-12-03 | `tests/security/test_inputs_and_artifacts.py` (tiff tests), `tests/integration/test_pipeline.py::test_multipage_tiff` | – | met |
+| R-62 | Raw per-character scores and low-confidence spans in grapheme offsets (spec v2 REQ-OCR-006, §14.4, §17) | `strataocr/pipeline/confidence.py`; `Word.min_char_score`, `Line.min_token_score`, `Line.low_confidence_spans` (result schema 1.1, additive) | `tests/unit/test_confidence_spans.py`, `tests/integration/test_pipeline.py::test_low_confidence_spans_from_recognizer_char_scores` | – | met (raw scores; calibration not done) |
+| R-63 | CLI exit codes 0/1/2/3/4 (spec v2 §18) | `strataocr/core/errors.py::exit_code`, `UsageError`; `strataocr/cli/main.py` | `tests/unit/test_cli_exit_codes.py` | – | met |
+| R-64 | Perceptual near-duplicate detection across splits (spec v2 Phase 1 dedup, §10.8) | `strataocr/data/dedup.py` (pHash-64, banded index), `data/validate.py::_near_duplicates`; ADR-0007 amendment 2026-12-03 | `tests/unit/test_dedup.py` | real Wikisource set: 0 near-duplicate pairs (435 pages); synthetic crops-v2-r2: 612 cross-split pairs, 603 the same word | met (warnings for review; byte-identical stays an error) |
+| R-65 | Deskew of real pages within ±15° (spec v2 REQ-OCR-008, §23.4 robustness report) | `strataocr/pipeline/deskew.py` (`estimate_skew`, `rotate_expanded`), `OCRPipeline._process_page` (deskew before orientation, polygons mapped back); `evaluate-pages --rotate-deg`; ADR-0027 | `tests/unit/test_deskew.py` (10), `tests/integration/test_pipeline.py::test_skewed_page_is_deskewed_and_mapped_back`, rotation test in `tests/integration/test_pagetext_eval.py` | `benchmarks/reports/real/robustness/deskew-v2/`, `benchmarks/reports/real/comparisons/deskew-v2-*.json`: rotated CER 0.50–0.85 → 0.36–0.38 (unrotated 0.342), unrotated within noise | met |
+
+## Spec v2.0 requirement catalogue (§2): status, 2026-12-03
+
+Spec v2.0 (uncommitted in the working tree on 2026-12-03) renumbered the specification and introduced `REQ-*`/`NFR-*`
+IDs. The rows above cite v1 section numbers. This table maps each v2 ID to them; statuses follow the same rules.
+
+| v2 ID | Status | Evidence / rows | Gap |
+|---|---|---|---|
+| REQ-OCR-001 formats incl. multi-page TIFF | met | R-21, R-61 | – |
+| REQ-OCR-002 line text + polygons, original pixels | met | R-18, ADR-0006 | – |
+| REQ-OCR-003 word boxes | met | `Word.polygon` (R-18) | – |
+| REQ-OCR-004 reading order, blocks + lines | met | R-18, R-27 | – |
+| REQ-OCR-005 script + language hints with scores | partial | `Line.script` + `Line.script_score` (share of the line's letters in that script, schema 1.1), `language_hints` (candidate list) | no script ID model (§3.5 CNN); no language ID model or language scores (§3.5 character n-gram) |
+| REQ-OCR-006 raw scores + low-confidence spans | met | R-62 | calibration (§14.4) not done |
+| REQ-OCR-007 orientation 0/90/180/270 | met | `pipeline/ocr.py` orientation, `benchmarks/reports/benchmark-orientation-*.json`, `test_rotated_page_polygons_map_back` | – |
+| REQ-OCR-008 deskew within ±15° | met | R-65 (ADR-0027): word-centre projection estimate, deskew before orientation; real validation ±7.5/±15° error p50 0.3–0.5°, 90–96 % within 2° | residual 0.02–0.035 CER at ±7.5–15° vs unrotated; > ±20° out of range |
+| REQ-OCR-009 mixed-script lines | partial | R-51 (script-consistent words), multi-script recognizer | no real mixed-script held-out evaluation |
+| REQ-OCR-010 vertical/rotated lines (SHOULD) | not verified | detector polygons are rotated boxes | no test or evaluation |
+| REQ-LAY-001 region classes | partial | R-27: 10 classes | footer, footnote, signature, stamp missing |
+| REQ-LAY-002 multi-column order | met | R-27 | – |
+| REQ-TAB-001/002/003 | met | R-28, R-45, `csv_valid` refusal | – |
+| REQ-CLS-001 (SHOULD) | met | R-29 (synthetic-trained) | real evaluation |
+| REQ-KIE-001 schema-driven fields (SHOULD) | partial | R-29: generic key-values and entities with source words | no client-supplied field schema |
+| REQ-EXP-001 all export formats | met | R-20, R-60 | – |
+| REQ-BAT-001 batch jobs | partial | R-19, R-30 (progress, cancel, page isolation) | no retry endpoint (resubmit creates a new job) |
+| REQ-ANN-001 | met | R-47 | – |
+| REQ-DAT-001, REQ-SYN-001, REQ-REG-001 | met | R-05/R-06, R-44, R-02/R-23/R-53, R-64 (perceptual near-duplicates) | text near-duplicates (MinHash) not implemented; identical text across splits is an error |
+| REQ-TRN-001 | partial | R-13; RC builds resume from `state.json` | see R-13 |
+| NFR-PERF-001 CPU p50 ≤ 4 s, A4 @300 DPI, 8-core x86 | not measured | only Apple M4/MPS reports (`benchmark-full-pipeline-v3-mps.json`: p50 593 ms at 832×1176 px) | needs an x86 host |
+| NFR-PERF-002 GPU ≥ 5 pages/s | blocked | – | no CUDA hardware |
+| NFR-MEM-001 worker peak RAM ≤ 3 GB | partial | MPS benchmark: peak RSS 2.35 GB (+2.9 GB MPS driver memory) | CPU worker not measured |
+| NFR-SEC-001 / NFR-SEC-002 | met | `serve` refuses public bind (exit 2), log redaction tests (R-30) | – |
+| NFR-REL-001 | met | R-30/R-41 durable queue, crash recovery tests | – |
+| NFR-PORT-001 | partial | macOS arm64 native; Linux arm64 container (colima, gate P9) | Linux x86_64 not verified |
+| NFR-OFF-001 | met | offline bundle, gate P9 | – |
+| NFR-REP-001 | met | R-42/R-44: RC5 detector and RC6 recognizer are bit-identical to their experiments (safetensors SHA-256 7c5e4dc4…, c76346c8…); RC6 real validation/test page CER identical (0.343/0.403) | – |
+
+**Deviations from spec v2 that need an owner decision (not changed silently):**
+1. **Error codes.** Spec §16.2 lists upper-case codes (`INVALID_INPUT`, ...). The API returns the stable lower-case
+   codes of ADR-0010 (`validation_failed`, `input_rejected`, ...). Renaming them breaks clients, so it needs
+   `/api/v2` or an alias period.
+2. **Export permission.** Spec §16.1 lets `readonly` keys export. The current role map (`docs/api/README.md`) grants
+   `results:export` to reviewer, operator and admin, not to readonly.
+3. **Recognition tokens.** Spec §3.3 makes a hybrid aksara + code-point vocabulary the v1 recognition unit. The
+   recognizer uses code points (ADR-0005). Changing it is a model change for a future RC, judged on real validation.
+4. **Missing models.** Spec §3.5 asks for a script ID CNN and a character n-gram language ID. §14.2 asks for
+   `fast`/`balanced`/`accurate` profiles and §0.2 for LM fusion. None exist yet.
+5. **Headline metric.** Spec §13.1 makes aksara CER the headline Indic metric. AER is now reported everywhere (R-59),
+   but release and candidate decisions are still stated in CER.
+

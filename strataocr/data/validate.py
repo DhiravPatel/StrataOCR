@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image
 from pydantic import ValidationError
 
@@ -100,8 +101,9 @@ class ValidationReport:
         }
 
 
-def _check_image(path: Path) -> tuple[int, int] | str:
-    """Return (width, height) or an error string. Guards against decompression bombs."""
+def _check_image(path: Path, hashes: dict[Path, int] | None = None) -> tuple[int, int] | str:
+    """Return (width, height) or an error string. Guards against decompression bombs. With ``hashes``, also stores
+    the image's perceptual hash (``strataocr.data.dedup.phash``) under ``path``."""
     try:
         with Image.open(path) as im:
             w, h = im.size
@@ -110,6 +112,10 @@ def _check_image(path: Path) -> tuple[int, int] | str:
             im.verify()
         with Image.open(path) as im:
             im.load()
+            if hashes is not None and min(w, h) >= MIN_SIDE:
+                from strataocr.data.dedup import phash
+
+                hashes[path] = phash(np.asarray(im.convert("L")))
     except MemoryError:
         return "image needs more memory than allowed to decode"
     except Exception as exc:  # noqa: BLE001 - dataset images are untrusted: any decoder failure fails closed as an issue
@@ -117,6 +123,30 @@ def _check_image(path: Path) -> tuple[int, int] | str:
     if min(w, h) < MIN_SIDE:
         return f"image too small ({w}x{h})"
     return w, h
+
+
+NEAR_DUP_WARNINGS = 20  # individual near-duplicate warnings listed before a summary
+
+
+def _near_duplicates(report: ValidationReport, keys: list[tuple[str, int]], record_sha: dict[str, str]) -> dict:
+    """Cross-split perceptual near-duplicates become warnings (a perceptual hash can match two different pages of one
+    template, so a human decides); within-split ones are counted. Byte-identical images are ``leakage_image``."""
+    from strataocr.data.dedup import MAX_HAMMING, near_duplicate_pairs
+
+    if not keys:
+        return {"method": "pHash-64", "checked": 0}
+    pairs, skipped = near_duplicate_pairs(keys)
+    cross = [(a, b, d) for a, b, d in pairs
+             if a.split("/", 1)[0] != b.split("/", 1)[0] and record_sha.get(a) != record_sha.get(b)]
+    for a, b, d in cross[:NEAR_DUP_WARNINGS]:
+        report.add("warning", "near_duplicate_image",
+                   f"{a} and {b} look alike across splits (pHash distance {d}); review for leakage")
+    if len(cross) > NEAR_DUP_WARNINGS:
+        report.add("warning", "near_duplicate_image",
+                   f"{len(cross) - NEAR_DUP_WARNINGS} more cross-split near-duplicate pairs (see stats)")
+    return {"method": "pHash-64", "max_hamming": MAX_HAMMING, "checked": len(keys), "cross_split_pairs": len(cross),
+            "within_split_pairs": sum(1 for a, b, _ in pairs if a.split("/", 1)[0] == b.split("/", 1)[0]),
+            "oversized_buckets_skipped": skipped}
 
 
 def _polygon_area(points: list[tuple[float, float]]) -> float:
@@ -166,6 +196,9 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
     text_split: dict[str, set[str]] = defaultdict(set)
     meta_split: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     seen_ids: dict[str, str] = {}
+    phashes: dict[Path, int] = {}
+    phash_keys: list[tuple[str, int]] = []  # ("split/id", hash) for near-duplicate detection
+    record_sha: dict[str, str] = {}
     lang_counts: dict[str, Counter] = defaultdict(Counter)
     script_counts: dict[str, Counter] = defaultdict(Counter)
     split_stats: dict[str, dict[str, Any]] = {}
@@ -216,10 +249,13 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
                 if verify_images:
                     if sha256_file(img_path) != rec.sha256:
                         report.add("error", "checksum_mismatch", f"{rec.image} sha256 mismatch", split, rid)
-                    dims = _check_image(img_path)
+                    dims = _check_image(img_path, phashes)
                     if isinstance(dims, str):
                         report.add("error", "image_invalid", dims, split, rid)
                         continue
+                    if img_path in phashes:
+                        phash_keys.append((f"{split}/{rid}", phashes.pop(img_path)))
+                        record_sha[f"{split}/{rid}"] = rec.sha256
                     if dims != (rec.width, rec.height):
                         report.add(
                             "error",
@@ -320,10 +356,13 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
             if len(splits) > 1:
                 report.add("error", f"leakage_{meta_key}", f"{meta_key}={value} occurs in splits {sorted(splits)}")
 
+    near = _near_duplicates(report, phash_keys, record_sha)
+
     for declared in manifest.languages:
         if not any(declared in c for c in lang_counts.values()):
             report.add("warning", "language_without_samples", f"declared language {declared} has no samples")
     for split in ("train", "validation", "test"):
         if split not in manifest.splits:
             report.add("warning", "split_absent", f"no {split} split declared")
-    report.stats = {"splits": split_stats, "unique_images": len(image_hash_split), "unique_texts": len(text_split)}
+    report.stats = {"splits": split_stats, "unique_images": len(image_hash_split), "unique_texts": len(text_split),
+                    "near_duplicates": near}

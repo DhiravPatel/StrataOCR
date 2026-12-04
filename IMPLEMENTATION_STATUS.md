@@ -1,21 +1,25 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-03 (session 23). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-03 (session 24). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
 languages, 120 books per split).
-- **Real-page quality is still poor.** The served pipeline's test page CER is **0.427** (active RC5 detector + RC4
-  recognizer, prior on). With the session-23 recognizer `rec-v5-book` it is **0.403**; that recognizer awaits a
-  clean-commit RC6.
-- So **no language is "supported"** and **nothing is production-ready**.
+- **Real-page quality is still poor.** The served pipeline (RC5 detector + RC6 recognizer, ADR-0027 deskew) has
+  real test page CER **0.403** (AER 0.481), down from 0.427 at session 23. Per language it ranges from 0.28 (mr) to
+  0.57 (ml).
+- Rotated pages are now handled. Real pages rotated ±7.5–15° read at CER 0.36–0.38, against 0.342 unrotated
+  (validation). Before ADR-0027 they read at 0.50–0.85.
+- So **no language is "supported"** (the `/capabilities` status is evidence-based: all ten are experimental, alpha)
+  and **nothing is production-ready**.
 
-`strataocr release check --run-tests` reports **34/37** required gates. The remaining blockers are owner decisions:
+`strataocr release check --run-tests` reports **34/37** required gates (P1: 504 tests). The remaining blockers are
+owner decisions:
 - **Stable promotion** (M7, detector and recognizer).
 - **Per-language quality targets** (gate P10, `configs/release/quality-targets.yaml`). Today's models would not
   meet any sensible target.
 
-The repository has commits (`72bbf2b`…`6c25549`), and RC builds record clean commits.
+The repository has commits (`72bbf2b`…`5ce7853`), and RC builds record clean commits.
 
 ## Measured evidence (all on synthetic, seed-pinned data)
 
@@ -62,6 +66,31 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 24 (2026-12-03): spec v2 conformance, RC6 activated, deskew fixed on real pages (T-067…T-079)
+
+All model and pipeline decisions were made on the real **validation** split. The test split was used once per
+change, to confirm.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Spec v2.0 conformance review (T-068) | Every REQ/NFR ID mapped to a status with evidence. Gaps became T-069…T-079; open items are T-076; owner decisions are T-077 | `REQUIREMENTS_TRACEABILITY.md` "Spec v2.0 requirement catalogue" |
+| Aksara error rate (T-069) | Orthographic-syllable segmenter from the vendored, SHA-pinned UCD 15.1.0 `IndicSyllabicCategory.txt`. AER is reported next to CER and GER in recognition and page reports, comparisons, the CLI and model cards. Decisions stay on CER | `strataocr/core/aksara.py`, `tests/unit/test_aksara.py` (30), ADR-0004 amendment |
+| ALTO v4 and hOCR exports (T-070) | API, CLI `ocr --format` and Studio. A real page validates against the official ALTO 4.4 XSD | `tests/unit/test_export_alto_hocr.py`, R-60 |
+| Multi-page TIFF (T-071) | Every frame is a page, with a per-document page limit and `max_total_pixels` | ADR-0011 amendment, R-61 |
+| Confidence spans, script score (T-072) | Result schema 1.1 (additive): `min_char_score`, `min_token_score`, `low_confidence_spans` (grapheme offsets), `script_score` | `tests/unit/test_confidence_spans.py`, R-62 |
+| CLI exit codes 0/1/2/3/4 (T-073) | Spec §18 | `tests/unit/test_cli_exit_codes.py`, R-63 |
+| Evidence-based language status (T-074) | `/capabilities` languages: `maturity` alpha with the real test report of the served pair; `supported` only when the owner's P10 target is met | `release/gates.py::language_status` |
+| Near-duplicate images across splits (T-078) | pHash-64 with a banded index. Real set: 0 pairs. Synthetic crops-v2-r2: 612 cross-split pairs (mostly the same word), so synthetic test CER is somewhat optimistic | ADR-0007 amendment, R-64 |
+| **RC6** (`configs/release/rc6.yaml`, clean commit `5ce7853`, 1 h 56 min) | Recognizer `0.1.0+rc6-recognizer-20261203-094620`, **bit-identical** to the session-23 experiment `rec-v5-book` (SHA-256 c76346c8). Synthetic crops-v2-r2 0.0357 → 0.0326 (CI95 [−0.0061, −0.0005]). Real validation check −0.025 (CI95 [−0.032, −0.020]). **Activated**; ONNX parity true | `artifacts/rc/rc6-5ce7853c/report.md` |
+| Official real reports (rc5 detector + rc6 recognizer) | Validation 0.343, test **0.427 → 0.403** (identical to the session-23 candidate run). Per-language test: mr 0.285, kn 0.325, gu 0.332, hi 0.340, bn 0.346, pa 0.378, ta 0.463, te 0.485, en 0.522, ml 0.565 | `benchmarks/reports/real/strata-real-wikisource-0.2.0-{validation,test}.json` |
+| **Rotation robustness** (T-075; validation, ±7.5/±15°) | The old deskew **never worked on real pages**: error p50 = the full rotation, 0 % within 1°. CER: 0.498, 0.524 (±7.5°) and 0.846, 0.848 (±15°). At ±15°, 105–107 of 220 pages were turned 90/270° by mistake. Cause: 81–92 % of detected word boxes on tilted pages are axis-aligned, so the median box angle was 0 | `benchmarks/reports/real/robustness/*-rot*.json`, `comparisons/rotation*-validation.json` |
+| **Deskew fix** (T-079, ADR-0027) | Projection-profile skew estimate from word centres. It is orientation-independent and costs ~1.5 ms/page. The page is deskewed **before** orientation, on an expanded paper-colour canvas; reading order and layout run in the deskewed frame; polygons are mapped back. Validation: error p50 0.3–0.5°, 90–96 % within 2°. CER ±7.5° **0.36/0.37**, ±15° **0.37/0.38** (paired −0.13 to −0.47). Wrong 90/270 turns 4–5. Unrotated within noise (−0.0005, CI95 [−0.0014, +0.0003]). Real test unchanged (0.4032). Synthetic RC6 E2E unchanged (layout CER 0.06684 → 0.06677) | `tests/unit/test_deskew.py` (10), `test_skewed_page_is_deskewed_and_mapped_back`, `benchmarks/reports/real/robustness/deskew-v2/`, `comparisons/deskew-v2-*.json` |
+| Fix: stale test | `test_cli_admin_create_and_list_keys` expected exit 2 for a rejected workspace name. Under spec §18 that is a validation failure (3) | `tests/integration/test_api.py` |
+
+Tests (end of session): `strataocr release check --run-tests` → P1 pass (**504 tests**), **34/37** (failing only M7 ×2
+and P10, all owner decisions). `make test-unit` 316 passed; `make test-model` 20 passed. `ruff check strataocr tests
+scripts` clean; `mypy strataocr` clean (115 files); docs-check OK. Studio: typecheck clean, 134 tests pass.
 
 ## Session 23 (2026-12-03): RC5 activated; recognizer fixes for traditional orthography and oblique type (T-065, T-066)
 

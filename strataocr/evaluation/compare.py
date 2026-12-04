@@ -60,6 +60,7 @@ METRICS: dict[str, list[tuple[str, Getter, bool, Getter | None]]] = {
     "recognition": [
         ("cer", _get((*_RS, "cer")), False, _get((*_RS, "chars"))),
         ("ger", _get((*_RS, "ger")), False, _get((*_RS, "graphemes"))),
+        ("aer", _get((*_RS, "aer")), False, _get((*_RS, "aksaras"))),
         ("wer", _get((*_RS, "wer")), False, _get((*_RS, "words"))),
         ("exact_line_accuracy", _get((*_RS, "exact_line_accuracy")), True, _get((*_RS, "samples"))),
         ("normalized_cer", _get((*_RN, "cer")), False, _get((*_RN, "chars"))),

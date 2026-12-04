@@ -87,3 +87,12 @@ def test_language_table():
     assert LANGUAGE_SCRIPTS["mr"] == LANGUAGE_SCRIPTS["hi"] == "Devanagari"
     assert LANGUAGE_SCRIPTS["pa"] == "Gurmukhi"
     assert len(LANGUAGE_SCRIPTS) == 10
+
+
+def test_script_share():
+    from strataocr.core.unicode import script_share
+
+    assert script_share("नमस्ते 2026") == 1.0
+    assert script_share("नमस्ते hello") == round(6 / 11, 4)  # 6 Devanagari, 5 Latin code points
+    assert script_share("2026 !") is None
+

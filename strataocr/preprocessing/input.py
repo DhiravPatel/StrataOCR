@@ -17,7 +17,8 @@ class InputLimits:
     max_pixels: int = 40_000_000
     max_side: int = 12_000
     min_side: int = 8
-    max_pdf_pages: int = 50
+    max_pdf_pages: int = 50  # pages per document: PDF pages and multi-page TIFF frames
+    max_total_pixels: int = 200_000_000  # decoded pixels per multi-page image (all frames), bounds worker memory
     pdf_dpi: int = 200
     pdf_timeout_s: float = 120.0
 
@@ -49,25 +50,54 @@ def check_size(data: bytes, limits: InputLimits) -> None:
         raise LimitExceeded(f"file exceeds {limits.max_bytes} bytes")
 
 
+def _check_dims(w: int, h: int, limits: InputLimits) -> None:
+    if w * h > limits.max_pixels or max(w, h) > limits.max_side:
+        raise LimitExceeded(f"image dimensions {w}x{h} exceed limits")
+    if min(w, h) < limits.min_side:
+        raise InputRejected(f"image too small ({w}x{h})")
+
+
+def _gray(im: Image.Image) -> np.ndarray:
+    upright = ImageOps.exif_transpose(im)
+    gray = upright.convert("L")
+    gray.load()
+    return np.asarray(gray, dtype=np.uint8).copy()
+
+
 def decode_image(data: bytes, limits: InputLimits) -> np.ndarray:
-    """Decode an image to grayscale uint8, enforcing pixel limits *before* full decompression."""
+    """Decode an image's first page to grayscale uint8, enforcing pixel limits *before* full decompression."""
+    return decode_image_pages(data, limits, all_pages=False)[0]
+
+
+def decode_image_pages(data: bytes, limits: InputLimits, *, all_pages: bool = True) -> list[np.ndarray]:
+    """Decode an image to grayscale uint8 pages: every frame of a multi-page TIFF (REQ-OCR-001), one page otherwise
+    (an animated WebP is not a document: first frame).
+
+    Every frame's dimensions are checked before it is decompressed; a multi-page TIFF may have at most
+    ``limits.max_pdf_pages`` pages and ``limits.max_total_pixels`` pixels in all, both checked from the frame headers
+    before any frame is decoded."""
     check_size(data, limits)
     mime = sniff_mime(data)
     if mime == "application/pdf":
         raise InputRejected("PDF given where an image was expected")
     try:
         with Image.open(io.BytesIO(data)) as im:
-            w, h = im.size
-            if w * h > limits.max_pixels or max(w, h) > limits.max_side:
-                raise LimitExceeded(f"image dimensions {w}x{h} exceed limits")
-            if min(w, h) < limits.min_side:
-                raise InputRejected(f"image too small ({w}x{h})")
-            if getattr(im, "n_frames", 1) > 1:
-                im.seek(0)  # multi-frame TIFF/WebP: first frame only (documented limitation)
-            upright = ImageOps.exif_transpose(im)
-            gray = upright.convert("L")
-            gray.load()
-            return np.asarray(gray, dtype=np.uint8).copy()
+            n = getattr(im, "n_frames", 1) if all_pages and mime == "image/tiff" else 1
+            if n > limits.max_pdf_pages:
+                raise LimitExceeded(f"TIFF has {n} pages; limit is {limits.max_pdf_pages}")
+            sizes = []
+            for i in range(n):
+                if n > 1:
+                    im.seek(i)
+                _check_dims(*im.size, limits)
+                sizes.append(im.size[0] * im.size[1])
+            if sum(sizes) > limits.max_total_pixels:
+                raise LimitExceeded(f"TIFF pages have {sum(sizes)} pixels in all; limit is {limits.max_total_pixels}")
+            pages = []
+            for i in range(n):
+                im.seek(i)  # also for single-frame images: decode the first frame
+                pages.append(_gray(im))
+            return pages
     except (LimitExceeded, InputRejected):
         raise
     except Image.DecompressionBombError:
@@ -79,6 +109,16 @@ def decode_image(data: bytes, limits: InputLimits) -> np.ndarray:
         # also TypeError/KeyError/IndexError/struct.error/EOFError from plugin internals; fuzzing found TypeError
         # "Missing dimensions" from a corrupt multi-frame TIFF).
         raise InputRejected(f"malformed image: {type(exc).__name__}") from None
+
+
+def decode_document(data: bytes, limits: InputLimits) -> list[np.ndarray]:
+    """Grayscale pages of an untrusted upload: a PDF is rasterized in its sandboxed child, an image decoded here.
+    The single entry point for the pipeline, the CLI and the render worker, so page geometry always agrees."""
+    if sniff_mime(data) == "application/pdf":
+        from strataocr.preprocessing.pdf import rasterize_pdf
+
+        return rasterize_pdf(data, limits)
+    return decode_image_pages(data, limits)
 
 
 def read_gray(path) -> np.ndarray:

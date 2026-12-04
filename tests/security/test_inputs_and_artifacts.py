@@ -86,3 +86,45 @@ def test_training_state_loader_refuses_pickled_code(tmp_path):
     import os
 
     assert not os.path.exists("/tmp/strataocr_pwned")
+
+
+def _tiff(sizes, value=200) -> bytes:
+    frames = [Image.fromarray(np.full((h, w), value + i, np.uint8)) for i, (w, h) in enumerate(sizes)]
+    buf = io.BytesIO()
+    frames[0].save(buf, "TIFF", save_all=True, append_images=frames[1:])
+    return buf.getvalue()
+
+
+def test_multipage_tiff_decodes_every_page_in_order():
+    """REQ-OCR-001: a multi-page TIFF is a multi-page document (frames may differ in size)."""
+    from strataocr.preprocessing.input import decode_document, decode_image_pages
+
+    data = _tiff([(64, 32), (40, 50), (30, 20)])
+    pages = decode_image_pages(data, InputLimits())
+    assert [p.shape for p in pages] == [(32, 64), (50, 40), (20, 30)]
+    assert [int(p[0, 0]) for p in pages] == [200, 201, 202]
+    assert [p.shape for p in decode_document(data, InputLimits())] == [(32, 64), (50, 40), (20, 30)]
+    assert decode_image(data, InputLimits()).shape == (32, 64)  # single-image callers: first page
+
+
+def test_multipage_tiff_limits_fail_closed():
+    from strataocr.preprocessing.input import decode_image_pages
+
+    with pytest.raises(LimitExceeded, match="TIFF has 3 pages"):
+        decode_image_pages(_tiff([(32, 32)] * 3), InputLimits(max_pdf_pages=2))
+    with pytest.raises(LimitExceeded, match="exceed limits"):  # a later frame over the per-image limit
+        decode_image_pages(_tiff([(32, 32), (200, 200)]), InputLimits(max_pixels=10_000))
+    with pytest.raises(LimitExceeded, match="in all"):  # every frame fits, the document does not
+        decode_image_pages(_tiff([(90, 90)] * 3), InputLimits(max_total_pixels=20_000))
+    with pytest.raises(InputRejected, match="too small"):
+        decode_image_pages(_tiff([(32, 32), (4, 4)]), InputLimits())
+
+
+def test_multipage_webp_is_one_page():
+    from strataocr.preprocessing.input import decode_image_pages
+
+    frames = [Image.fromarray(np.full((32, 32), v, np.uint8)).convert("RGB") for v in (10, 250)]
+    buf = io.BytesIO()
+    frames[0].save(buf, "WEBP", save_all=True, append_images=frames[1:], lossless=True)
+    pages = decode_image_pages(buf.getvalue(), InputLimits())
+    assert len(pages) == 1 and int(pages[0][0, 0]) == 10

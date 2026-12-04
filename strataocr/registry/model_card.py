@@ -98,6 +98,7 @@ def build_model_card(artifact_dir: str | Path) -> str:
             "|---|---|",
             f"| CER | {_fmt(o['cer'])} |",
             f"| GER (grapheme) | {_fmt(o['ger'])} |",
+            f"| AER (aksara) | {_fmt(o.get('aer'))} |",
             f"| WER | {_fmt(o['wer'])} |",
             f"| Exact line accuracy | {_fmt(o['exact_line_accuracy'])} |",
             "",

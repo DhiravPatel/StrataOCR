@@ -29,3 +29,27 @@ Putting the rules in code and tests makes "unverified data is blocked" a propert
 - Human error in recording license facts is not detectable by the validator.
 - Leakage detection is exact-match (image hash, exact text); near-duplicates are not detected.
 - Validation reads every image and may be slow on large datasets (`--skip-images` exists but weakens checks).
+
+## Amendment 2026-12-03: perceptual near-duplicate detection (spec v2 Phase 1 "dedup", §10.8)
+- **Check.** The validator hashes every image it already decodes with a 64-bit DCT perceptual hash
+  (`strataocr/data/dedup.py`). A banded index (4 × 16 bits) finds every pair within Hamming distance 3 without
+  comparing all pairs. Buckets with more than 64 members (near-blank images) are counted, not expanded.
+- **Severity.** Cross-split pairs that are not byte-identical are **warnings** (`near_duplicate_image`, the first 20
+  listed, then a count). A perceptual hash can match two different pages of one template, so a person reviews them.
+  Byte-identical images across splits remain the `leakage_image` error. Within-split pairs are counted in
+  `stats.near_duplicates`.
+- **Cost.** About 88 µs per image, about 9 s for a 104k-crop dataset.
+- **Findings (2026-12-03):**
+  - Real Wikisource evaluation set: 435 pages, **0** near-duplicate pairs within or across validation and test.
+  - `strata-synth-crops-v2-r2` (104,593 crops): 612 cross-split pairs. 603 of them are the **same word** drawn almost
+    identically in train and test (for example মোট, ಶಾಲೆ).
+    - Synthetic crop splits are disjoint by page, not by word, so frequent words recur and synthetic test CER is
+      somewhat optimistic.
+    - Real-data decisions (ADR-0026) are not affected.
+    - Isolating synthetic crop splits by text is a possible future generator option. It would change every crop
+      dataset hash, so it is not done silently.
+- **Tests:** `tests/unit/test_dedup.py`:
+  - re-encoded and rescaled copies match, while other pages do not;
+  - band-index recall up to distance 3;
+  - degenerate buckets are skipped;
+  - the validator warns on a re-encoded cross-split copy.

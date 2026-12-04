@@ -4,10 +4,17 @@ The full product pipeline (detector -> recognizer -> layout -> reading order, as
 reading-order page text (the same text the TXT export returns) is compared with the proofread transcription.
 
 Metrics (strict mode: NFC, whitespace collapsed, lines joined with single spaces on both sides):
-- ``cer`` / ``ger`` / ``wer``: edit distance over the whole page, so reading-order mistakes count as errors;
+- ``cer`` / ``ger`` / ``aer`` / ``wer``: edit distance over the whole page in code points, grapheme clusters, aksaras
+  (the headline Indic unit, spec v2 §13.1) and words, so reading-order mistakes count as errors;
 - ``word_recall`` / ``word_precision``: multiset overlap of words, order-free. It separates "did not read it" from
   "read it in another order" and from text the transcription omits (running headers, page numbers);
 - per language with **book-clustered** 95% bootstrap intervals (all pages of a scan are one cluster).
+
+Robustness (spec v2 §23.4 "robustness report", REQ-OCR-008): with ``rotate_deg`` every page is rotated by that angle
+(counter-clockwise, canvas expanded, white fill) before the pipeline reads it. Pages carry the pipeline's skew estimate;
+a rotated run also reports the deskew error ``|estimate + rotate_deg|`` (the pipeline estimates -angle for a page
+rotated counter-clockwise by angle). Real scans carry their own small skew, visible in the unrotated report's
+``skew_estimate`` values. Compare a rotated report with the unrotated one with ``compare-pages`` (same pages).
 
 Reports are written to ``benchmarks/reports/real/`` and, for release gates M5/P8, to ``evaluations/e2e/`` of the
 detector and recognizer artifacts used (a subdirectory, so per-model report readers are not confused).
@@ -45,7 +52,7 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
                    device: str = "auto", max_pages: int | None = None, write_report: bool = True,
                    out_dir: str | Path = "benchmarks/reports/real", recognizer_ref: str | None = None,
                    detector_ref: str | None = None, label: str | None = None,
-                   pipeline_options: dict[str, Any] | None = None) -> dict:
+                   pipeline_options: dict[str, Any] | None = None, rotate_deg: float | None = None) -> dict:
     """Evaluate the served pipeline (active models, or ``recognizer_ref``/``detector_ref``: a registered version or an
     artifact directory) on a page-text split. With a ``label`` the report name gets ``-<label>``; reports for models
     that are not registered are written only to ``out_dir`` (never into an artifact's evaluations).
@@ -81,12 +88,17 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         raise ValidationFailed(str(e)) from e
     pipe = OCRPipeline.from_registry(artifacts, device=device, recognizer_ref=recognizer_ref,
                                      detector_ref=detector_ref, config=config)
+    if rotate_deg is not None and not -45 <= rotate_deg <= 45:
+        raise ValidationFailed("rotate_deg must be within [-45, 45]")
     rows: list[dict[str, Any]] = []
     per_page: list[dict[str, Any]] = []
     timings: list[float] = []
     for r in recs:
+        data = safe_join(root, r.image).read_bytes()
+        if rotate_deg:
+            data = _rotated_png(data, rotate_deg)
         t0 = time.perf_counter()
-        result = pipe.process_bytes(safe_join(root, r.image).read_bytes(), filename=r.id)
+        result = pipe.process_bytes(data, filename=r.id)
         timings.append(time.perf_counter() - t0)
         page = result.pages[0]
         ref, hyp = _page_string(r.lines), _page_string(page.text or "")
@@ -94,17 +106,22 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         matched, n_ref, n_hyp = _word_overlap(ref, hyp)
         cluster = str(r.meta.get("cluster") or r.id)
         rows.append({"group": r.language, "cluster": cluster, **{k: c[k] for k in
-                     ("char_err", "chars", "graph_err", "graphs")}})
+                     ("char_err", "chars", "graph_err", "graphs", "aks_err", "aks")}})
+        skew = page.quality.skew_degrees if not page.error else None
         per_page.append({"id": r.id, "language": r.language, "cluster": cluster, **c, "words_matched": matched,
                          "ref_words": n_ref, "hyp_words": n_hyp, "page_error": page.error.code if page.error else None,
-                         "warnings": sorted({w.code for w in page.warnings})[:10]})
+                         "warnings": sorted({w.code for w in page.warnings})[:10], "skew_estimate": skew,
+                         **({"skew_error": round(abs(skew + rotate_deg), 3) if skew is not None else None}
+                            if rotate_deg else {})})
 
     def agg(items: list[dict[str, Any]]) -> dict[str, Any]:
-        s = {k: sum(p[k] for p in items) for k in ("char_err", "chars", "graph_err", "graphs", "word_err", "words",
-                                                    "words_matched", "ref_words", "hyp_words", "exact")}
+        s = {k: sum(p[k] for p in items) for k in ("char_err", "chars", "graph_err", "graphs", "aks_err", "aks",
+                                                    "word_err", "words", "words_matched", "ref_words", "hyp_words",
+                                                    "exact")}
         return {"pages": len(items), "clusters": len({p["cluster"] for p in items}),
                 "cer": round(s["char_err"] / s["chars"], 6) if s["chars"] else None,
                 "ger": round(s["graph_err"] / s["graphs"], 6) if s["graphs"] else None,
+                "aer": round(s["aks_err"] / s["aks"], 6) if s["aks"] else None,
                 "wer": round(s["word_err"] / s["words"], 6) if s["words"] else None,
                 "word_recall": round(s["words_matched"] / s["ref_words"], 6) if s["ref_words"] else None,
                 "word_precision": round(s["words_matched"] / s["hyp_words"], 6) if s["hyp_words"] else None,
@@ -114,7 +131,8 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
                for lang in sorted({p["language"] for p in per_page})}
     uncertainty = clustered_breakdown(rows)
     for lang, u in uncertainty.items():
-        by_lang[lang] |= {"cer_ci95": u["cer_ci95"], "ger_ci95": u["ger_ci95"], "comparable": u["comparable"]}
+        by_lang[lang] |= {"cer_ci95": u["cer_ci95"], "ger_ci95": u["ger_ci95"], "aer_ci95": u["aer_ci95"],
+                          "comparable": u["comparable"]}
     models = {f: {"version": m.version, "checkpoint_sha256": m.checkpoint_sha256, "status": m.status}
               for f, m in (("detector", pipe.det_ref), ("recognizer", pipe.rec_ref)) if m is not None}
     report = {
@@ -122,6 +140,8 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         "models": models,
         "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref},  # None = the active model
         "pipeline_options": dict(sorted((pipeline_options or {}).items())),  # {} = the served default configuration
+        "perturbation": ({"rotate_deg": rotate_deg, "direction": "counter-clockwise", "canvas": "expanded",
+                          "fill": "white", "resample": "bicubic"} if rotate_deg else None),
         "dataset": {"id": manifest.dataset.id, "version": manifest.dataset.version,
                     "origin": manifest.origin.type.value, "license": manifest.license.spdx,
                     "manifest_sha256": sha256_file(manifest_path),
@@ -132,13 +152,15 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
                         "reading order, script-consistent greedy decoding)",
             "normalization": "NFC; whitespace collapsed; reference lines joined with single spaces; hypothesis = "
                              "the page text in reading order (TXT export)",
-            "cer": "Levenshtein over the whole page string (reading-order errors count)",
+            "cer": "Levenshtein over the whole page string (reading-order errors count); GER over grapheme "
+                   "clusters, AER over aksaras (strataocr.core.aksara, UCD 15.1 Indic_Syllabic_Category)",
             "word_overlap": "multiset intersection of whitespace tokens (order-free)",
             "uncertainty": "percentile bootstrap over books (meta.cluster), 95%, 2000 resamples",
         },
         "hardware": detect_device(device).to_dict(), "runtime": runtime_versions(),
         "evaluator_git_commit": git_commit(),
         "metrics": {"overall": agg(per_page), "by_language": by_lang},
+        "skew": _skew_summary(per_page, rotate_deg),
         "performance": {"seconds_per_page_p50": round(sorted(timings)[len(timings) // 2], 3) if timings else None,
                         "total_seconds": round(sum(timings), 1)},
         "limitations": [
@@ -152,12 +174,13 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         "per_page": per_page,
     }
     if write_report:
-        name = f"{manifest.dataset.id}-{manifest.dataset.version}-{split}" + (f"-{label}" if label else "")
+        name = (f"{manifest.dataset.id}-{manifest.dataset.version}-{split}" + (f"-{label}" if label else "")
+                + (f"-rot{rotate_deg:+g}" if rotate_deg else ""))
         atomic_write_json(Path(out_dir) / f"{name}.json", report)
         from strataocr.registry.registry import ModelRegistry
 
         reg = ModelRegistry(artifacts)
-        for fam_ref in (pipe.det_ref, pipe.rec_ref) if not pipeline_options else ():
+        for fam_ref in (pipe.det_ref, pipe.rec_ref) if not pipeline_options and not rotate_deg else ():
             if fam_ref is None or fam_ref.status == "unregistered":
                 continue
             entry = reg.get(fam_ref.family, fam_ref.version)
@@ -169,20 +192,53 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     return report
 
 
-def _book_rows(report: dict, language: str | None) -> dict[str, dict[str, int]]:
+def _rotated_png(data: bytes, angle: float) -> bytes:
+    """A dataset page (trusted local file) rotated counter-clockwise by ``angle`` degrees, expanded white canvas."""
+    import io
+
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as im:
+        gray = im.convert("L")
+    rot = gray.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=255)
+    buf = io.BytesIO()
+    rot.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _skew_summary(per_page: list[dict[str, Any]], rotate_deg: float | None) -> dict[str, Any]:
+    import numpy as np
+
+    est = np.array([abs(p["skew_estimate"]) for p in per_page if p.get("skew_estimate") is not None])
+    out: dict[str, Any] = {"pages": int(len(est)),
+                           "abs_estimate_p50": round(float(np.percentile(est, 50)), 3) if len(est) else None,
+                           "abs_estimate_p95": round(float(np.percentile(est, 95)), 3) if len(est) else None}
+    if rotate_deg:
+        err = np.array([p["skew_error"] for p in per_page if p.get("skew_error") is not None])
+        if len(err):
+            out |= {"rotate_deg": rotate_deg, "error_p50": round(float(np.percentile(err, 50)), 3),
+                    "error_p95": round(float(np.percentile(err, 95)), 3), "error_max": round(float(err.max()), 3),
+                    "within_1deg": round(float((err <= 1.0).mean()), 4),
+                    "within_2deg": round(float((err <= 2.0).mean()), 4)}
+    return out
+
+
+def _book_rows(report: dict, language: str | None, aksaras: bool = False) -> dict[str, dict[str, int]]:
     rows: dict[str, dict[str, int]] = {}
+    keys = ("char_err", "chars", "words_matched", "ref_words") + (("aks_err", "aks") if aksaras else ())
     for p in report["per_page"]:
         if language is not None and p["language"] != language:
             continue
-        r = rows.setdefault(p["cluster"], {"char_err": 0, "chars": 0, "words_matched": 0, "ref_words": 0})
+        r = rows.setdefault(p["cluster"], dict.fromkeys(keys, 0))
         for k in r:
             r[k] += int(p[k])
     return rows
 
 
 def compare_page_reports(ra: dict, rb: dict) -> dict:
-    """Paired, book-clustered comparison of two page-level reports on the same pages: B minus A for page CER and word
-    recall, overall and per language (percentile bootstrap over books, 95%). Lower CER / higher recall is better."""
+    """Paired, book-clustered comparison of two page-level reports on the same pages: B minus A for page CER, word
+    recall and (when both reports carry aksara counts) AER, overall and per language (percentile bootstrap over books,
+    95%). Lower CER / higher recall is better. The verdict is decided by page CER (ADR-0026)."""
     import numpy as np
 
     from strataocr.evaluation.samples import paired_bootstrap
@@ -199,17 +255,23 @@ def compare_page_reports(ra: dict, rb: dict) -> dict:
     def recall(s: dict) -> np.ndarray:
         return s["words_matched"] / np.maximum(s["ref_words"], 1)
 
+    def aer(s: dict) -> np.ndarray:
+        return s["aks_err"] / np.maximum(s["aks"], 1)
+
+    with_aks = all("aks" in p and "aks_err" in p for p in (*ra["per_page"], *rb["per_page"]))
+    stats = (("cer", cer), ("word_recall", recall), *((("aer", aer),) if with_aks else ()))
+
     out: dict[str, Any] = {"dataset": ra["dataset"]["id"] + "-" + ra["dataset"]["version"], "split": ra["split"],
                            "a": ra.get("models", {}), "b": rb.get("models", {}),
                            "method": "paired percentile bootstrap over books (meta.cluster), 95%; delta = B - A",
                            "groups": {}}
     langs = sorted({p["language"] for p in ra["per_page"]})
     for group in (None, *langs):
-        a, b = _book_rows(ra, group), _book_rows(rb, group)
+        a, b = _book_rows(ra, group, with_aks), _book_rows(rb, group, with_aks)
         books = sorted(a)
         rows_a, rows_b = [a[k] for k in books], [b[k] for k in books]
         res: dict[str, Any] = {"books": len(books)}
-        for name, stat in (("cer", cer), ("word_recall", recall)):
+        for name, stat in stats:
             res[name] = paired_bootstrap(stat, rows_a, rows_b)
         c = res["cer"]
         res["verdict"] = (None if c is None else "better" if c["ci95"][1] < 0 else "worse" if c["ci95"][0] > 0

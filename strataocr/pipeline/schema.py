@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-RESULT_SCHEMA_VERSION = "1.0"
+RESULT_SCHEMA_VERSION = "1.1"  # 1.1 (2026-12-03): additive per-character confidence fields
 
 Point = tuple[float, float]
 
@@ -36,6 +36,14 @@ class Word(BaseModel):
     score: float = Field(description="raw recognizer score (mean max posterior), not calibrated")
     detection_score: float
     script: str | None
+    min_char_score: float | None = Field(None, description="lowest raw per-character score in the word, not "
+                                                           "calibrated (schema 1.1; None in older results)")
+
+
+class ScoreSpan(BaseModel):
+    start: int = Field(description="first grapheme cluster (UAX #29) of the line text, inclusive")
+    end: int = Field(description="grapheme cluster offset in the line text, exclusive")
+    score: float = Field(description="lowest raw per-character score in the span, not calibrated")
 
 
 class Line(BaseModel):
@@ -45,10 +53,18 @@ class Line(BaseModel):
     words: list[Word]
     reading_order: int
     script: str | None
+    script_score: float | None = Field(None, description="share of the line's script-bearing characters in `script` "
+                                                         "(deterministic, not a model probability; schema 1.1)")
     language_hints: list[str] = Field(description="candidate languages for the script; not a language ID result")
     direction: Literal["ltr", "rtl"] = "ltr"
     score: float
-    low_confidence: bool
+    low_confidence: bool = Field(description="line or word mean raw score below the review threshold; "
+                                             "`low_confidence_spans` carry the per-character detail")
+    min_token_score: float | None = Field(None, description="lowest raw per-character score in the line, not "
+                                                            "calibrated (schema 1.1; None in older results)")
+    low_confidence_spans: list[ScoreSpan] = Field(
+        default_factory=list, description="runs of graphemes whose raw score is below the review threshold, in "
+                                          "grapheme-cluster offsets of `text` (schema 1.1)")
 
 
 class WordRef(BaseModel):
@@ -90,7 +106,10 @@ class Block(BaseModel):
 class PageQuality(BaseModel):
     blur_variance: float = Field(description="variance of Laplacian; lower = blurrier")
     contrast: float = Field(description="std of grayscale intensities in [0,1]")
-    skew_degrees: float = Field(description="median detected word angle")
+    skew_degrees: float = Field(
+        description="estimated page skew in degrees from detected word positions (counter-clockwise positive, "
+        "image y down); the page is deskewed when |skew| >= 1"
+    )
 
 
 class Page(BaseModel):

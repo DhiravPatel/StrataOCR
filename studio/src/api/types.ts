@@ -5,7 +5,7 @@ export type Role = "admin" | "operator" | "reviewer" | "readonly";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type DocumentStatus = "uploaded" | JobStatus;
 /** Whole-document export formats. "table_csv" exports a single table (see ApiClient.exportTable). */
-export type ExportFormat = "json" | "txt" | "md" | "csv" | "html" | "table_csv";
+export type ExportFormat = "json" | "txt" | "md" | "csv" | "html" | "table_csv" | "alto" | "hocr";
 
 export interface Pagination {
   limit: number;
@@ -180,12 +180,35 @@ export interface Backend {
   [key: string]: unknown;
 }
 
+/** Per-language evidence from `/capabilities` (spec §24). Older servers send only code, script and status. */
+export interface LanguageCapability {
+  code: string;
+  script: string;
+  /** "supported" only when the owner's quality target is met on real held-out data; otherwise "experimental". */
+  status: string;
+  /** "alpha" when the served models have a comparable real held-out test report; otherwise "experimental". */
+  maturity?: string;
+  real_test?: {
+    dataset: string;
+    split: string;
+    page_cer: number | null;
+    page_cer_ci95: number[] | null;
+    page_aer?: number | null;
+    books: number | null;
+    pages: number | null;
+    comparable: boolean;
+    report_created_at: string | null;
+    scope: string;
+  } | null;
+  quality_target_max_page_cer?: number | null;
+}
+
 export interface Capabilities {
   api_version: string;
   export_formats: ExportFormat[];
   input_mime_types: string[];
   limits: Limits;
-  languages: { code: string; script: string; status: string }[];
+  languages: LanguageCapability[];
   backend: Backend;
   features: Record<string, boolean>;
 }
@@ -448,6 +471,15 @@ export interface Word {
   score: number;
   detection_score: number;
   script: string | null;
+  /** Lowest raw per-character score (result schema 1.1; absent in older results). Not calibrated. */
+  min_char_score?: number | null;
+}
+
+/** Grapheme-cluster offsets into `Line.text` (end exclusive) of characters below the review threshold. */
+export interface ScoreSpan {
+  start: number;
+  end: number;
+  score: number;
 }
 
 export interface Line {
@@ -457,10 +489,15 @@ export interface Line {
   words: Word[];
   reading_order: number;
   script: string | null;
+  /** Share of the line's script-bearing characters in `script` (schema 1.1; not a probability). */
+  script_score?: number | null;
   language_hints: string[];
   direction: "ltr" | "rtl";
   score: number;
   low_confidence: boolean;
+  /** Result schema 1.1; absent in older results. Raw scores, not calibrated. */
+  min_token_score?: number | null;
+  low_confidence_spans?: ScoreSpan[];
 }
 
 /** Reference to a source word: `pages[].blocks[].lines[id=line_id].words[word_index]`. */

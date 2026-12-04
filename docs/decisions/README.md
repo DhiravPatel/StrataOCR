@@ -30,6 +30,7 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0024](ADR-0024-mfa-totp.md) | Multi-factor authentication (TOTP) for Studio users | Accepted |
 | [0025](ADR-0025-bundle-signing.md) | Signed model bundles (Ed25519); servers can require trusted signatures | Accepted |
 | [0026](ADR-0026-real-evaluation-wikisource.md) | Real held-out evaluation data from Wikisource validated pages (evaluation only) | Accepted |
+| [0027](ADR-0027-deskew-word-centre-projection.md) | Page deskew from word-centre projection profiles, before orientation | Accepted |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

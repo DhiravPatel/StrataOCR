@@ -135,7 +135,7 @@ def cmd_synthetic_generate(args) -> int:
     print(
         f"validation: {'PASSED' if rep.passed else 'FAILED'} ({len(rep.errors)} errors, {len(rep.warnings)} warnings)"
     )
-    return 0 if rep.passed else 1
+    return 0 if rep.passed else 3
 
 
 def cmd_dataset_validate(args) -> int:
@@ -156,7 +156,7 @@ def cmd_dataset_validate(args) -> int:
                 + (f" ({i.get('record_id')})" if i.get("record_id") else "")
             )
         print("RESULT:", "PASSED" if rep.passed else "FAILED (fail closed)")
-    return 0 if rep.passed else 1
+    return 0 if rep.passed else 3  # spec §18: validation failure
 
 
 def cmd_dataset_card(args) -> int:
@@ -326,7 +326,7 @@ def cmd_evaluate(args) -> int:
     else:
         o = rep["metrics"]["strict"]["overall"]
         print(f"{rep['model']['version']} on {rep['dataset']['id']}:{rep['split']} ({rep['samples']} samples)")
-        print(f"  CER {o['cer']}  GER {o['ger']}  WER {o['wer']}  exact {o['exact_line_accuracy']}")
+        print(f"  CER {o['cer']}  GER {o['ger']}  AER {o['aer']}  WER {o['wer']}  exact {o['exact_line_accuracy']}")
         for lang, m in rep["metrics"]["strict"]["by_language"].items():
             print(f"  [{lang}] CER {m['cer']}  WER {m['wer']}  exact {m['exact_line_accuracy']}  n={m['samples']}")
         print(
@@ -458,16 +458,19 @@ def cmd_evaluate_pages(args) -> int:
     r = evaluate_pages(args.manifest, args.split, artifacts=args.artifacts, device=args.device,
                        max_pages=args.max_pages, write_report=not args.no_report, out_dir=args.out_dir,
                        recognizer_ref=args.recognizer, detector_ref=args.detector, label=args.label,
-                       pipeline_options=_pipeline_options(args.set))
+                       pipeline_options=_pipeline_options(args.set), rotate_deg=args.rotate_deg)
     if args.json:
         _print({k: v for k, v in r.items() if k != "per_page"}, True)
         return 0
     o = r["metrics"]["overall"]
     print(f"{r['dataset']['id']}:{r['split']}  pages={o['pages']} books={o['clusters']}  CER={o['cer']}  "
-          f"WER={o['wer']}  word recall={o['word_recall']} precision={o['word_precision']}")
+          f"AER={o['aer']}  WER={o['wer']}  word recall={o['word_recall']} precision={o['word_precision']}")
+    if (sk := r.get("skew", {})).get("rotate_deg"):
+        print(f"  deskew: rotated {sk['rotate_deg']:+g} deg; error p50 {sk['error_p50']} p95 {sk['error_p95']} "
+              f"max {sk['error_max']}; within 1 deg {sk['within_1deg']:.1%}, 2 deg {sk['within_2deg']:.1%}")
     for lang, m in r["metrics"]["by_language"].items():
         flag = "" if m["comparable"] else "  (too few books to compare)"
-        print(f"  {lang}: CER {m['cer']} CI95 {m['cer_ci95']}  word recall {m['word_recall']}  "
+        print(f"  {lang}: CER {m['cer']} CI95 {m['cer_ci95']}  AER {m['aer']}  word recall {m['word_recall']}  "
               f"pages {m['pages']} books {m['clusters']}{flag}")
     return 0
 
@@ -490,7 +493,9 @@ def cmd_compare_pages(args) -> int:
             print(f"  {g}: not comparable")
             continue
         print(f"  {g:8s} books {r['books']:3d}  CER {c['delta']:+.4f} [{c['ci95'][0]:+.4f}, {c['ci95'][1]:+.4f}] "
-              f"p={c['p_value']}  recall {w['delta']:+.4f} [{w['ci95'][0]:+.4f}, {w['ci95'][1]:+.4f}]  {r['verdict']}")
+              f"p={c['p_value']}  recall {w['delta']:+.4f} [{w['ci95'][0]:+.4f}, {w['ci95'][1]:+.4f}]"
+              + (f"  AER {a['delta']:+.4f} [{a['ci95'][0]:+.4f}, {a['ci95'][1]:+.4f}]" if (a := r.get("aer")) else "")
+              + f"  {r['verdict']}")
     return 0
 
 
@@ -669,12 +674,11 @@ def cmd_ocr_line(args) -> int:
 
 
 def _run_with_pages(pipe, path: str):
-    from strataocr.preprocessing.input import decode_image, sniff_mime
-    from strataocr.preprocessing.pdf import rasterize_pdf
+    from strataocr.preprocessing.input import decode_document, sniff_mime
 
     data = Path(path).read_bytes()
     mime = sniff_mime(data)
-    pages = rasterize_pdf(data, pipe.cfg.limits) if mime == "application/pdf" else [decode_image(data, pipe.cfg.limits)]
+    pages = decode_document(data, pipe.cfg.limits)
     source = {"mime": mime, "bytes": len(data), "filename": Path(path).name, "pages": len(pages)}
     return pipe.process_pages(pages, source=source), pages
 
@@ -695,13 +699,21 @@ def cmd_ocr_image(args) -> int:
     )
     result, pages = _run_with_pages(pipe, args.image)
     _maybe_searchable(args, result, pages)
-    text = result.model_dump_json(indent=2)
+    content = _export(result, args.format)
     if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
+        Path(args.output).write_bytes(content)
         print(f"wrote {args.output}")
     else:
-        print(text)
+        sys.stdout.write(content.decode("utf-8"))
     return 0
+
+
+def _export(result, fmt: str) -> bytes:
+    from strataocr.pipeline.export import export_result
+
+    if fmt == "json":
+        return (result.model_dump_json(indent=2) + "\n").encode("utf-8")
+    return export_result(result, fmt)[0]
 
 
 def cmd_ocr_pdf(args) -> int:
@@ -715,10 +727,13 @@ def cmd_ocr_pdf(args) -> int:
     pipe.cfg.limits = replace(pipe.cfg.limits, pdf_dpi=args.dpi)
     result, pages = _run_with_pages(pipe, args.pdf)
     _maybe_searchable(args, result, pages)
+    from strataocr.pipeline.formats import EXTENSIONS
+
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / (Path(args.pdf).stem + ".json")).write_text(result.model_dump_json(indent=2), encoding="utf-8")
-    print(f"wrote {out_dir / (Path(args.pdf).stem + '.json')} ({len(result.pages)} pages)")
+    out = out_dir / f"{Path(args.pdf).stem}.{EXTENSIONS[args.format]}"
+    out.write_bytes(_export(result, args.format))
+    print(f"wrote {out} ({len(result.pages)} pages)")
     return 0
 
 
@@ -731,7 +746,8 @@ def cmd_batch(args) -> int:
     in_dir, out_dir = Path(args.input), Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     files = sorted(
-        p for p in in_dir.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".pdf")
+        p for p in in_dir.iterdir()
+        if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp", ".pdf")
     )
     failures = 0
     for i, f in enumerate(files, 1):
@@ -743,7 +759,9 @@ def cmd_batch(args) -> int:
             failures += 1
             status = f"failed: {exc.code}: {exc.message}"
         print(f"[{i}/{len(files)}] {f.name}: {status}", flush=True)
-    return 0 if failures == 0 else 3
+    if failures == 0:
+        return 0
+    return 4 if failures < len(files) else 1  # spec §18: 4 = partial success
 
 
 def cmd_visualize(args) -> int:
@@ -856,7 +874,9 @@ def cmd_serve(args) -> int:
     from strataocr.api.settings import Settings
 
     if args.host not in ("127.0.0.1", "localhost", "::1") and not args.allow_public:
-        raise StrataError("refusing to bind a non-loopback address without --allow-public")
+        from strataocr.core.errors import UsageError
+
+        raise UsageError("refusing to bind a non-loopback address without --allow-public")
     settings = Settings.from_env(artifacts=args.artifacts, data_dir=args.data_dir)
     uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="info", proxy_headers=False)
     return 0
@@ -1021,7 +1041,9 @@ def cmd_admin_set_user(args) -> int:
 
 # ----------------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="strataocr", description="StrataOCR command-line interface")
+    p = argparse.ArgumentParser(
+        prog="strataocr", description="StrataOCR command-line interface",
+        epilog="exit codes: 0 ok, 1 runtime error, 2 usage error, 3 validation failure, 4 partial success (batch)")
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.add_argument("--artifacts", default="artifacts", help="artifact root (models, registry, tracking)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1060,6 +1082,9 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--set", action="append", metavar="KEY=VALUE",
                     help="override a pipeline option for this evaluation (experiment; repeatable), e.g. "
                          "--set word_merge_gap=0.15. Recorded in the report; never written to model evaluations")
+    ep.add_argument("--rotate-deg", type=float, metavar="DEG",
+                    help="robustness: rotate every page DEG degrees counter-clockwise before reading (|DEG| <= 45); "
+                         "reports deskew error; report name gets -rot<DEG>; never written to model evaluations")
     cp = sub.add_parser("compare-pages", help="paired book-clustered comparison of two evaluate-pages reports")
     cp.add_argument("report_a")
     cp.add_argument("report_b")
@@ -1180,6 +1205,8 @@ def build_parser() -> argparse.ArgumentParser:
     ol.add_argument("--device", default="auto")
     ol.add_argument("--beam", type=int, default=0)
     ol.set_defaults(fn=cmd_ocr_line)
+    from strataocr.pipeline.formats import FORMATS as export_formats
+
     for name, fn in (("image", cmd_ocr_image), ("pdf", cmd_ocr_pdf)):
         op = o.add_parser(name)
         op.add_argument(name)
@@ -1192,6 +1219,8 @@ def build_parser() -> argparse.ArgumentParser:
         op.add_argument("--detector")
         op.add_argument("--device", default="auto")
         op.add_argument("--searchable-pdf", metavar="OUT.pdf", help="also write image + invisible text layer PDF")
+        op.add_argument("--format", default="json", choices=export_formats,
+                        help="output format (spec §21): json (canonical), txt, md, csv, html, table_csv, alto, hocr")
         op.set_defaults(fn=fn)
 
     b = sub.add_parser("batch")
@@ -1311,9 +1340,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.fn(args) or 0)
     except StrataError as exc:
+        from strataocr.core.errors import exit_code
+
         payload = {"error": {"code": exc.code, "message": exc.message, "details": exc.details}}
         print(json.dumps(payload, ensure_ascii=False, default=str), file=sys.stderr)
-        return 2
+        return exit_code(exc)
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130

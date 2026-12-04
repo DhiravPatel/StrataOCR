@@ -29,9 +29,10 @@ def test_image_ocr_returns_schema_and_honest_warnings(pipe, tiny_pages_dataset):
     assert {"smoke_test_model", "model_not_stable", "accuracy_unmeasured_on_real_documents"} <= codes
     assert res.models["recognizer"].track == "strataocr-scratch"
     OCRResult.model_validate_json(res.model_dump_json())
-    for fmt in ("json", "txt", "md", "csv"):
+    for fmt in ("json", "txt", "md", "csv", "alto", "hocr"):
         content, media = export_result(res, fmt)
         assert content and media
+    assert res.schema_version == "1.1"
 
 
 def test_multipage_pdf(pipe, tiny_pages_dataset):
@@ -43,6 +44,97 @@ def test_multipage_pdf(pipe, tiny_pages_dataset):
     res = pipe.process_bytes(buf.getvalue())
     assert res.source["mime"] == "application/pdf"
     assert [p.index for p in res.pages] == [0, 1]
+
+
+def test_low_confidence_spans_from_recognizer_char_scores(pipe, tiny_pages_dataset, monkeypatch):
+    """REQ-OCR-006: per-character raw scores become grapheme-offset spans on the line (schema 1.1)."""
+    from strataocr.core.unicode import graphemes
+    from strataocr.recognition.inference import RecognitionOutput
+
+    def fake(crops, batch_size=32, **_):
+        return [RecognitionOutput(" कि ab", 0.6, 0.2, [0.99, 0.9, 0.3, 0.99, 0.95, 0.2]) for _ in crops]
+
+    from dataclasses import replace
+
+    from strataocr.detection.postprocess import DetectedBox
+
+    def boxes(gray, **_):  # two words on one line, so the space between words is exercised
+        return [DetectedBox(np.array([[x, 40], [x + 60, 40], [x + 60, 60], [x, 60]], float), 0.9) for x in (20, 100)]
+
+    monkeypatch.setattr(pipe.recognizer, "recognize", fake)
+    monkeypatch.setattr(pipe.detector, "detect", boxes)
+    monkeypatch.setattr(pipe, "cfg", replace(pipe.cfg, detect_orientation=False, use_layout=False))
+    res = pipe.process_pages([np.full((200, 300), 255, np.uint8)], source={})
+    lines = [ln for b in res.pages[0].blocks for ln in b.lines]
+    assert len(lines) == 1 and len(lines[0].words) == 2
+    for ln in lines:
+        assert all(w.text == "कि ab" and w.min_char_score == 0.2 for w in ln.words)
+        assert ln.min_token_score == 0.2
+        assert ln.script == "Devanagari" and ln.script_score == 0.5  # कि (2 Devanagari) vs ab (2 Latin) per word
+        assert not ln.low_confidence  # word-mean flag (0.6 is not below 0.6); spans carry the per-character detail
+        n_words = len(ln.words)
+        expected = []
+        for k in range(n_words):  # each word: graphemes [कि, ' ', a, b]; words separated by one space grapheme
+            base = 5 * k
+            expected += [(base, base + 1, 0.3), (base + 3, base + 4, 0.2)]
+        assert [(s.start, s.end, s.score) for s in ln.low_confidence_spans] == expected
+        assert expected[-1][1] <= len(graphemes(ln.text))
+
+
+def test_skewed_page_is_deskewed_and_mapped_back(pipe, monkeypatch):
+    """REQ-OCR-008 / ADR-0006: a page turned 8 degrees counter-clockwise is straightened before orientation and
+    recognition, and every word polygon comes back on the tilted word in original-page pixels. The stub detector
+    returns axis-aligned boxes around ink blobs, as the real detector does on tilted words."""
+    from dataclasses import replace
+
+    import cv2
+
+    from strataocr.detection.postprocess import DetectedBox
+    from strataocr.recognition.inference import RecognitionOutput
+
+    page = np.full((900, 1100), 255, np.uint8)
+    rects = [(x, 150 + 60 * r, 90 + 10 * ((r + x // 100) % 3), 24) for r in range(10) for x in range(120, 900, 120)]
+    for x, y, w, h in rects:
+        cv2.rectangle(page, (x, y), (x + w, y + h), 0, -1)
+    m = cv2.getRotationMatrix2D((550, 450), 8.0, 1.0)
+    tilted = cv2.warpAffine(page, m, (1100, 900), borderValue=255)
+    truth = [cv2.transform(np.array([[[x + w / 2, y + h / 2]]], float), m)[0, 0] for x, y, w, h in rects]
+
+    def detect(gray, **_):
+        n, _, stats, _ = cv2.connectedComponentsWithStats((gray < 128).astype(np.uint8))
+        return [DetectedBox(np.array([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], float), 0.9)
+                for x, y, w, h, area in stats[1:] if area > 50]
+
+    def recognize(crops, batch_size=32, **_):
+        return [RecognitionOutput("ab", 0.9, 0.1, [0.9, 0.9]) for _ in crops]
+
+    monkeypatch.setattr(pipe.detector, "detect", detect)
+    monkeypatch.setattr(pipe.recognizer, "recognize", recognize)
+    monkeypatch.setattr(pipe, "cfg", replace(pipe.cfg, detect_orientation=False, use_layout=False))
+    res = pipe.process_pages([tilted], source={})
+    pg = res.pages[0]
+    assert abs(pg.quality.skew_degrees + 8.0) <= 0.5 and abs(pg.rotation_applied + 8.0) <= 0.5
+    words = [wd for b in pg.blocks for ln in b.lines for wd in ln.words]
+    assert len(words) == len(rects)
+    for wd in words:
+        poly = np.array(wd.polygon)
+        assert poly.min() >= 0 and poly[:, 0].max() <= 1100 and poly[:, 1].max() <= 900
+        centre = poly.mean(axis=0)
+        assert min(np.hypot(*(centre - t)) for t in truth) <= 3.0
+        top = poly[1] - poly[0]  # clockwise from top-left: the top edge runs along the tilted text line
+        assert abs(np.degrees(np.arctan2(-top[1], top[0])) - 8.0) <= 1.0
+    assert len([ln for b in pg.blocks for ln in b.lines]) == 10  # lines grouped in the deskewed frame
+
+
+def test_multipage_tiff(pipe, tiny_pages_dataset):
+    imgs = [
+        Image.open(p).convert("L") for p in sorted((tiny_pages_dataset.parent / "images" / "test").glob("*.png"))[:2]
+    ]
+    buf = io.BytesIO()
+    imgs[0].save(buf, format="TIFF", save_all=True, append_images=imgs[1:])
+    res = pipe.process_bytes(buf.getvalue())
+    assert res.source["mime"] == "image/tiff" and res.source["pages"] == 2
+    assert [(p.index, p.width, p.height) for p in res.pages] == [(i, *im.size) for i, im in enumerate(imgs)]
 
 
 def test_page_failure_is_isolated(pipe, monkeypatch):
@@ -234,7 +326,7 @@ def test_table_reader_routing(pipe, reader):
     for ruled in (True, False):
         img, unit, groups, wboxes, lines = build(ruled)
         warnings: list = []
-        t = p._table(img, unit, groups, wboxes, lines, 0, img.shape[1], img.shape[0], warnings)
+        t = p._table(img, unit, groups, wboxes, lines, lambda pts: pts, warnings)  # identity: upright page
         learned = reader == "learned" or (reader == "hybrid" and not ruled)
         assert ("learned_structure" in t.warnings) is learned
         assert t.structure_version.startswith("table-structure-learned") is (reader == "learned")

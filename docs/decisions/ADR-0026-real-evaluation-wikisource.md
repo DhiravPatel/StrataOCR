@@ -134,3 +134,20 @@ low-contrast scans, and layouts the synthetic data lacks (posters, verse, tables
 - **Reports:** the options are recorded in the report (`pipeline_options`, `{}` = the served default). Like candidate
   reports, these reports never go into a model's evaluations, because they do not measure the served configuration.
 - **First use:** the word-merge sweep in ADR-0006 amendment 2 (rejected).
+
+## Amendment (2026-12-03): rotation robustness and aksara error rate
+- **Rotation robustness** (spec v2 REQ-OCR-008, §23.4 "robustness report").
+  - `strataocr evaluate-pages --rotate-deg DEG` rotates every held-out page by DEG degrees counter-clockwise
+    (expanded white canvas, bicubic) before the served pipeline reads it.
+  - Each page records the pipeline's `skew_estimate`. A rotated run also records `skew_error = |estimate + DEG|`;
+    the pipeline estimates −DEG for a counter-clockwise rotation, as verified on a synthetic page with zero residual.
+  - The report's `skew` block summarises the error: p50, p95, max, and the share within 1° and 2°.
+  - Real scans have their own small skew. The unrotated report's `abs_estimate_p50/p95` shows how much, so a
+    rotated run's error includes it.
+  - Rotated reports are named `...-rot<DEG>.json`, written only to the report directory and never to model
+    evaluations. `compare-pages unrotated.json rotated.json` gives the paired, book-clustered degradation.
+  - **First use (session 24):** the old skew estimator (median word-box angle) never deskewed real pages. At
+    ±7.5 degrees, the error p50 was 7.5 degrees and 0 % of pages were within 1 degree. The fix is ADR-0027.
+- **Aksara error rate.** Page reports carry `aer` with `aer_ci95` per language (ADR-0004 amendment 2026-12-03), and
+  `compare-pages` adds a paired AER delta when both reports have aksara counts. The verdict is still decided by page
+  CER.

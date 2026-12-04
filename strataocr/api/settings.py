@@ -140,6 +140,7 @@ class Settings:
             max_side=_env_int("MAX_SIDE", base.max_side),
             min_side=base.min_side,
             max_pdf_pages=_env_int("MAX_PDF_PAGES", base.max_pdf_pages),
+            max_total_pixels=_env_int("MAX_TOTAL_PIXELS", base.max_total_pixels),
             pdf_dpi=_env_int("PDF_DPI", base.pdf_dpi),
             pdf_timeout_s=_env_float("PDF_TIMEOUT_S", base.pdf_timeout_s),
         )
