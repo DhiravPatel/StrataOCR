@@ -31,6 +31,8 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0025](ADR-0025-bundle-signing.md) | Signed model bundles (Ed25519); servers can require trusted signatures | Accepted |
 | [0026](ADR-0026-real-evaluation-wikisource.md) | Real held-out evaluation data from Wikisource validated pages (evaluation only) | Accepted |
 | [0027](ADR-0027-deskew-word-centre-projection.md) | Page deskew from word-centre projection profiles, before orientation | Accepted |
+| [0028](ADR-0028-profiles-crop-padding-retry.md) | Pipeline profiles, real-data crop padding, partial jobs and retry | Accepted |
+| [0029](ADR-0029-word-confidence-calibration.md) | Word confidence calibration fitted on real validation pages | Accepted |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

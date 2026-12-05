@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-RESULT_SCHEMA_VERSION = "1.1"  # 1.1 (2026-12-03): additive per-character confidence fields
+RESULT_SCHEMA_VERSION = "1.3"  # 1.1: per-character confidence; 1.2: profile; 1.3 (2026-12-04): calibrated_confidence
 
 Point = tuple[float, float]
 
@@ -38,6 +38,10 @@ class Word(BaseModel):
     script: str | None
     min_char_score: float | None = Field(None, description="lowest raw per-character score in the word, not "
                                                            "calibrated (schema 1.1; None in older results)")
+    calibrated_confidence: float | None = Field(
+        None, description="probability that the word is read correctly, from a calibration fitted on real validation "
+        "pages for exactly this detector, recognizer and configuration (result.calibration); null otherwise "
+        "(schema 1.3)")
 
 
 class ScoreSpan(BaseModel):
@@ -62,6 +66,9 @@ class Line(BaseModel):
                                              "`low_confidence_spans` carry the per-character detail")
     min_token_score: float | None = Field(None, description="lowest raw per-character score in the line, not "
                                                             "calibrated (schema 1.1; None in older results)")
+    calibrated_confidence: float | None = Field(
+        None, description="mean calibrated word confidence of the line (expected share of correctly read words); "
+        "null without an applicable calibration (schema 1.3)")
     low_confidence_spans: list[ScoreSpan] = Field(
         default_factory=list, description="runs of graphemes whose raw score is below the review threshold, in "
                                           "grapheme-cluster offsets of `text` (schema 1.1)")
@@ -174,6 +181,9 @@ class OCRResult(BaseModel):
     source: dict
     models: dict[str, ModelRef]
     preprocessing_version: str
+    profile: str | None = Field(None, description="pipeline profile (fast, balanced, accurate); schema 1.2")
+    calibration: dict | None = Field(None, description="the calibration report behind calibrated_confidence values "
+                                     "(report_id, method, target); null when none applies (schema 1.3)")
     pages: list[Page]
     warnings: list[Warning_]
     timings_ms: dict[str, float]

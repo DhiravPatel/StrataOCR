@@ -1,0 +1,34 @@
+# T-085, second run: the 14-class StrataLayoutNet trained on strata-synth-layout-v2 AND strata-synth-layout-r2 (the
+# 10-class set the active model was judged on), so the 10-class skill is kept. The first 14-class run
+# (configs/layout/v2.yaml) learned the new classes but fell 0.033 F short on layout-r2 (ADR-0015 amendment
+# 2026-12-05). layout-r2's letter signatures (labelled paragraph) count as `signature` for a 14-class model
+# (training.layout.block_regions). 10 epochs over ~4,000 pages = about the page iterations of the first run.
+# Judged on the VALIDATION splits of both datasets first; test once.
+task: layout
+experiment: {name: layout-v2-mix, seed: 42, output_dir: artifacts/experiments, smoke_test: false}
+model:
+  family: strataocr-layout-seg
+  version: 0.1.0
+  input_long_side: 768
+  classes: [title, heading, paragraph, list, table, figure, caption, header, page_number, form_field, footer, footnote,
+            signature, stamp]
+data:
+  train_manifest: datasets/synthetic/strata-synth-layout-v2/manifest.yaml
+  extra_train:
+    - {manifest: datasets/synthetic/strata-synth-layout-r2/manifest.yaml, split: train}
+  validation_manifest: datasets/synthetic/strata-synth-layout-v2/manifest.yaml
+  batch_size: 8
+  workers: 4
+  max_validation_pages: 120
+  loss_reduction: pixel_plus_class_mean
+  class_mean_mix: 0.2
+training:
+  epochs: 10
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 500
+  checkpoint_interval_steps: 250
+  device: auto

@@ -51,13 +51,15 @@ def _word_overlap(ref: str, hyp: str) -> tuple[int, int, int]:
 def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts: str | Path = "artifacts",
                    device: str = "auto", max_pages: int | None = None, write_report: bool = True,
                    out_dir: str | Path = "benchmarks/reports/real", recognizer_ref: str | None = None,
-                   detector_ref: str | None = None, label: str | None = None,
-                   pipeline_options: dict[str, Any] | None = None, rotate_deg: float | None = None) -> dict:
+                   detector_ref: str | None = None, label: str | None = None, layout_ref: str | None = None,
+                   pipeline_options: dict[str, Any] | None = None, rotate_deg: float | None = None,
+                   profile: str = "balanced") -> dict:
     """Evaluate the served pipeline (active models, or ``recognizer_ref``/``detector_ref``: a registered version or an
     artifact directory) on a page-text split. With a ``label`` the report name gets ``-<label>``; reports for models
     that are not registered are written only to ``out_dir`` (never into an artifact's evaluations).
     ``pipeline_options`` override PipelineConfig fields (an experiment: such reports, like candidate reports, never go
-    into an artifact's evaluations, because they do not measure the served configuration)."""
+    into an artifact's evaluations, because they do not measure the served configuration). A ``profile`` other than
+    the default (spec v2 §14.2) gets a ``-<profile>`` report name and is likewise never written there."""
     from strataocr.core.device import detect_device
     from strataocr.core.env import git_commit, runtime_versions
     from strataocr.core.hashing import sha256_file
@@ -82,12 +84,14 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     if max_pages:
         recs = recs[:max_pages]
 
-    try:
-        config = pipeline_config_with(pipeline_options)
+    from strataocr.pipeline.profiles import DEFAULT_PROFILE, profile_config
+
+    try:  # explicit options apply on top of the profile's settings
+        config = pipeline_config_with(pipeline_options, profile_config(profile))
     except ValueError as e:
         raise ValidationFailed(str(e)) from e
     pipe = OCRPipeline.from_registry(artifacts, device=device, recognizer_ref=recognizer_ref,
-                                     detector_ref=detector_ref, config=config)
+                                     detector_ref=detector_ref, layout_ref=layout_ref, config=config)
     if rotate_deg is not None and not -45 <= rotate_deg <= 45:
         raise ValidationFailed("rotate_deg must be within [-45, 45]")
     rows: list[dict[str, Any]] = []
@@ -134,11 +138,13 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         by_lang[lang] |= {"cer_ci95": u["cer_ci95"], "ger_ci95": u["ger_ci95"], "aer_ci95": u["aer_ci95"],
                           "comparable": u["comparable"]}
     models = {f: {"version": m.version, "checkpoint_sha256": m.checkpoint_sha256, "status": m.status}
-              for f, m in (("detector", pipe.det_ref), ("recognizer", pipe.rec_ref)) if m is not None}
+              for f, m in (("detector", pipe.det_ref), ("recognizer", pipe.rec_ref), ("layout", pipe.layout_ref))
+              if m is not None}
     report = {
         "report_version": REPORT_VERSION, "task": "e2e_page", "created_at": datetime.now(UTC).isoformat(),
         "models": models,
-        "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref},  # None = the active model
+        "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref, "layout": layout_ref},  # None = active
+        "profile": profile,  # spec v2 §14.2; release decisions use the default (balanced)
         "pipeline_options": dict(sorted((pipeline_options or {}).items())),  # {} = the served default configuration
         "perturbation": ({"rotate_deg": rotate_deg, "direction": "counter-clockwise", "canvas": "expanded",
                           "fill": "white", "resample": "bicubic"} if rotate_deg else None),
@@ -175,12 +181,14 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     }
     if write_report:
         name = (f"{manifest.dataset.id}-{manifest.dataset.version}-{split}" + (f"-{label}" if label else "")
+                + (f"-{profile}" if profile != DEFAULT_PROFILE else "")
                 + (f"-rot{rotate_deg:+g}" if rotate_deg else ""))
         atomic_write_json(Path(out_dir) / f"{name}.json", report)
         from strataocr.registry.registry import ModelRegistry
 
         reg = ModelRegistry(artifacts)
-        for fam_ref in (pipe.det_ref, pipe.rec_ref) if not pipeline_options and not rotate_deg else ():
+        served = not pipeline_options and not rotate_deg and profile == DEFAULT_PROFILE and layout_ref is None
+        for fam_ref in (pipe.det_ref, pipe.rec_ref) if served else ():
             if fam_ref is None or fam_ref.status == "unregistered":
                 continue
             entry = reg.get(fam_ref.family, fam_ref.version)

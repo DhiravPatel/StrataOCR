@@ -20,6 +20,10 @@ export const BLOCK_TYPE_STYLES: Record<string, BlockTypeStyle> = {
   header: { color: "#4d7c0f", dash: "2 3" },
   page_number: { color: "#be123c", dash: "2 3" },
   form_field: { color: "#0369a1", dash: "6 2 2 2" },
+  footer: { color: "#4d7c0f", dash: "6 3" },
+  footnote: { color: "#6d28d9", dash: "1 3" },
+  signature: { color: "#1d4ed8", dash: "4 2 1 2" },
+  stamp: { color: "#c2410c", dash: "3 2" },
   text: { color: "#475569", dash: "8 4" },
 };
 

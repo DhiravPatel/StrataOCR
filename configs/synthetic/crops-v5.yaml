@@ -1,0 +1,30 @@
+# v5 (T-084): crops-v4 cut at the pipeline's real-data crop padding. ADR-0028 moved the served padding from 0.25 to
+# 0.15 (chosen on the real VALIDATION split), so recognizers trained on 0.25-padded page crops now read 0.15-padded
+# crops. Same seed, fonts, pages and words as crops-v4: the only change is crop_pad, so a recognizer trained on v5
+# instead of v4 isolates the padding (box jitter stays 0.08 of the word height around it).
+generator: crops
+seed: 8484
+dataset:
+  id: strata-synth-crops-v5
+  name: StrataOCR synthetic page word crops v5 (v4 cut at crop padding 0.15)
+  version: 0.1.0
+  description: Word crops (crop padding 0.15) from synthetic book pages with traditional-orthography and letterpress-style OFL fonts, oblique and letter-spaced type, 10 languages.
+output_dir: datasets/synthetic/strata-synth-crops-v5
+font_inventory: configs/fonts/inventory-v3.yaml
+print_realism: 0.6
+letter_spacing: 0.25
+oblique: 0.2
+syllables: v2
+languages: {en: 1.0, hi: 0.7, mr: 0.7, gu: 0.7, bn: 1.0, ta: 2.5, te: 2.5, kn: 1.2, ml: 3.0, pa: 0.7}
+layouts: {book: 3.0, paragraphs: 3.0, letter: 1.0, invoice: 0.5, receipt: 0.5, form: 0.5, table: 0.5}
+mix_language: en
+mix_prob: 0.1
+pages: {train: 2500, validation: 60, test: 60}
+body_font_size: [12, 26]
+words_per_page: 40
+degradation_probability: 0.7
+geometric_probability: 0.3
+crop_pad: 0.15
+crop_pad_x: 0.0
+jitter: 0.08
+workers: 6

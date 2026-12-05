@@ -1,0 +1,30 @@
+# T-085: StrataLayoutNet with the 14 layout classes of spec v2 REQ-LAY-001 (10 earlier classes + footer, footnote,
+# signature, stamp), trained on strata-synth-layout-v2. The T-052 pixel + class-mean loss (rare classes such as
+# page_number, footer and stamp get a gradient floor) and the RC1 schedule. Synthetic evidence only: there is no real
+# layout ground truth; the served-pipeline check on real pages is reading order (page CER on the real validation split).
+task: layout
+experiment: {name: layout-v2, seed: 42, output_dir: artifacts/experiments, smoke_test: false}
+model:
+  family: strataocr-layout-seg
+  version: 0.1.0
+  input_long_side: 768
+  classes: [title, heading, paragraph, list, table, figure, caption, header, page_number, form_field, footer, footnote,
+            signature, stamp]
+data:
+  train_manifest: datasets/synthetic/strata-synth-layout-v2/manifest.yaml
+  validation_manifest: datasets/synthetic/strata-synth-layout-v2/manifest.yaml
+  batch_size: 8
+  workers: 4
+  max_validation_pages: 120
+  loss_reduction: pixel_plus_class_mean
+  class_mean_mix: 0.2
+training:
+  epochs: 15
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 500
+  checkpoint_interval_steps: 250
+  device: auto

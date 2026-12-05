@@ -220,14 +220,16 @@ class JobManager:
                     ctl.cancel.set()
 
     # ------------------------------------------------------------------ preview (synchronous)
-    def run_preview(self, data: bytes, *, filename: str | None, request_id: str | None) -> dict:
+    def run_preview(self, data: bytes, *, filename: str | None, request_id: str | None,
+                    profile: str = "balanced") -> dict:
         """Run a single-image preview in a preview child. Blocking; call from a worker thread."""
         try:
             h = self._idle_preview.get_nowait()
         except queue.Empty:
             raise QueueFull("preview capacity is busy; retry later or use /ocr/jobs") from None
         try:
-            out = h.run({"data": data, "filename": filename, "document_id": None, "request_id": request_id},
+            out = h.run({"data": data, "filename": filename, "document_id": None, "request_id": request_id,
+                         "profile": profile},
                         timeout_s=self.settings.preview_timeout_s, grace_s=self.settings.cancel_grace_s)
         finally:
             self._idle_preview.put(h)
@@ -326,7 +328,8 @@ class JobManager:
             job = self.store.get_job(ws, jid)
             doc = self.store.get_document(ws, job["document_id"])
             payload = {"path": str(self.store.upload_path(ws, doc["id"])), "filename": doc["original_filename"],
-                       "document_id": doc["id"], "request_id": job.get("request_id") or jid}
+                       "document_id": doc["id"], "request_id": job.get("request_id") or jid,
+                       "profile": job.get("profile") or "balanced"}
         except StrataError as exc:
             self.store.finish_job(ws, jid, "failed", error_code=exc.code, error_message=safe_message(exc.message))
             return
@@ -343,11 +346,22 @@ class JobManager:
                                       error_message="worker returned an invalid result")
                 status = "invalid_result"
             else:
-                rel = self.store.write_result(ws, jid, result)
-                self.store.set_document_pages(ws, doc["id"], len(result.get("pages") or []))
-                if not self.store.finish_job(ws, jid, "succeeded", result_path=rel, only_from=("running",)):
-                    self.store.result_path(ws, jid).unlink(missing_ok=True)
-                status = "succeeded"
+                pages = result.get("pages") or []
+                errors = [pg["error"] for pg in pages if pg.get("error")]
+                self.store.set_document_pages(ws, doc["id"], len(pages))
+                if pages and len(errors) == len(pages):
+                    # Nothing was read: a failed job (retryable), with the first page's error. No result is kept.
+                    self.store.finish_job(ws, jid, "failed", error_code=errors[0].get("code") or "internal_error",
+                                          error_message=safe_message(f"all {len(pages)} page(s) failed; first: "
+                                                                     f"{errors[0].get('message') or ''}"),
+                                          only_from=("running",))
+                    status = "failed"
+                else:
+                    # Page-level failure isolation (REQ-BAT-001): failed pages carry their error in the result.
+                    status = "partial" if errors else "succeeded"
+                    rel = self.store.write_result(ws, jid, result)
+                    if not self.store.finish_job(ws, jid, status, result_path=rel, only_from=("running",)):
+                        self.store.result_path(ws, jid).unlink(missing_ok=True)
         elif out.kind == "cancelled" or (out.kind == "error" and out.code == Cancelled.code):
             status = self._finish_cancelled(ws, jid, ctl)
         elif out.kind == "timeout":

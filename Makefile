@@ -103,9 +103,13 @@ deploy-smoke: model-bundle
 docs-check:
 	$(PY) scripts/docs_check.py
 
+# Spec §16.4: regenerate the committed OpenAPI document (then add a changelog note in docs/api/README.md).
+openapi:
+	$(PY) scripts/export_openapi.py
+
 all-checks: lint test docs-check
 
-.PHONY: lock lock-docker audit sbom benchmark onnx-export release-check model-bundle offline-bundle deploy-smoke
+.PHONY: lock lock-docker audit sbom benchmark onnx-export release-check model-bundle offline-bundle deploy-smoke openapi
 
 lock:
 	$(PY) -m piptools compile --quiet --generate-hashes --strip-extras --allow-unsafe -o requirements.lock pyproject.toml

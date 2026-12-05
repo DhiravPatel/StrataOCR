@@ -41,7 +41,7 @@ MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_EXPORT_PAGES = 2_000
 ID_RE = r"^[A-Za-z0-9_.-]{1,64}$"
 CATEGORIES = frozenset({
-    "title", "paragraph", "list", "table", "figure", "caption", "header", "footer", "page_number", "form",
+    "title", "paragraph", "list", "table", "figure", "caption", "header", "footer", "footnote", "page_number", "form",
     "key", "value", "text", "table_cell", "stamp", "signature", "handwriting",
 })
 STATUSES = ("draft", "submitted", "approved", "rejected")

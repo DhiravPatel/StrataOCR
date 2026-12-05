@@ -40,6 +40,7 @@ class Settings:
     render_concurrency: int = 2
     render_timeout_s: float = 120.0
     max_queue: int = 16
+    max_job_attempts: int = 3  # first run plus retries (POST /ocr/jobs/{id}/retry)
     workers: int = 1
     job_timeout_s: float = 300.0
     rate_limit_per_minute: int = 120
@@ -87,6 +88,8 @@ class Settings:
         self.trusted_origins = tuple(self.trusted_origins)
         if self.max_queue < 1:
             raise ValueError("max_queue must be >= 1")
+        if not 1 <= self.max_job_attempts <= 20:
+            raise ValueError("max_job_attempts must be 1-20")
         if self.workers < 1:
             raise ValueError("workers must be >= 1")
         if self.preview_concurrency < 1:
@@ -156,6 +159,7 @@ class Settings:
             render_concurrency=_env_int("RENDER_CONCURRENCY", 2),
             render_timeout_s=_env_float("RENDER_TIMEOUT_S", 120.0),
             max_queue=_env_int("MAX_QUEUE", 16),
+            max_job_attempts=_env_int("MAX_JOB_ATTEMPTS", 3),
             workers=_env_int("WORKERS", 1),
             job_timeout_s=_env_float("JOB_TIMEOUT_S", 300.0),
             cancel_grace_s=_env_float("CANCEL_GRACE_S", 2.0),

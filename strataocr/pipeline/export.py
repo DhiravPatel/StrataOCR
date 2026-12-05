@@ -27,6 +27,11 @@ SCORE_NOTE = "confidence values are raw recognizer scores (mean max posterior), 
 _XML_INVALID = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
+# Block type -> HTML element (spec v2 REQ-LAY-001 classes); every block also carries its type as the class attribute.
+_HTML_TAGS = {"title": "h1", "heading": "h2", "header": "header", "footer": "footer", "caption": "figcaption",
+              "footnote": "aside"}
+
+
 def _tables(result: OCRResult):
     return [b.table for p in result.pages for b in p.blocks if b.table is not None]
 
@@ -98,8 +103,11 @@ def export_result(result: OCRResult, fmt: str, table_index: int = 0) -> tuple[by
                 if b.table is not None:
                     parts.append(_table_html(b.table))
                 elif b.lines:
-                    tag = {"title": "h1", "heading": "h2", "header": "header", "caption": "figcaption"}.get(b.type, "p")
-                    parts.append(f"<{tag}>" + "<br>".join(_html.escape(ln.text) for ln in b.lines) + f"</{tag}>")
+                    tag = _HTML_TAGS.get(b.type, "p")
+                    attrs = f' class="{_html.escape(_ID_UNSAFE.sub("_", b.type))}"'
+                    if b.type == "footnote":
+                        attrs += ' role="note"'
+                    parts.append(f"<{tag}{attrs}>" + "<br>".join(_html.escape(ln.text) for ln in b.lines) + f"</{tag}>")
             parts.append("</section>")
         return ("\n".join(parts) + "\n").encode("utf-8"), "text/html; charset=utf-8"
     if fmt == "table_csv":

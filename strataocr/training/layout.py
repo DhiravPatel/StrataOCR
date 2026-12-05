@@ -60,9 +60,16 @@ class LayoutModelCfg(_Cfg):
     input_long_side: int = 768
 
 
+class ManifestSplit(_Cfg):
+    manifest: str
+    split: str = "train"
+
+
 class LayoutDataCfg(_Cfg):
     train_manifest: str
     train_split: str = "train"
+    # More training data (validated and recorded like the main manifest), e.g. the 10-class set next to a 14-class set.
+    extra_train: list[ManifestSplit] = Field(default_factory=list)
     validation_manifest: str
     validation_split: str = "validation"
     license_purpose: Literal["training-commercial", "training-research"] = "training-commercial"
@@ -110,10 +117,23 @@ def load_layout_config(path: str | Path) -> LayoutTrainConfig:
 
 
 def block_regions(rec: PageRecord, classes: list[str]) -> list[tuple[str, np.ndarray, int]]:
+    """Ground-truth blocks of ``classes``. When the class set has ``signature`` (14-class taxonomy, ADR-0015 amendment
+    2026-12-05), a block made only of ``signature`` words is a signature block, whatever older datasets called it
+    (layout-r2 labels them ``paragraph``); 10-class models see the data exactly as before."""
+    sig_blocks: set[str] = set()
+    if "signature" in classes:
+        cats: dict[str, set[str]] = {}
+        for w in rec.regions:
+            if w.level == "word" and w.group and w.category:
+                cats.setdefault(w.group.split("-")[0], set()).add(w.category)
+        sig_blocks = {k for k, c in cats.items() if c == {"signature"}}
     out = []
     for g in rec.regions:
-        if g.level == "block" and g.category in classes:
-            out.append((g.category, np.array(g.polygon, np.float64), g.order if g.order is not None else 0))
+        if g.level != "block":
+            continue
+        cat = "signature" if g.group in sig_blocks else g.category
+        if cat in classes:
+            out.append((cat, np.array(g.polygon, np.float64), g.order if g.order is not None else 0))
     return out
 
 
@@ -137,8 +157,14 @@ def layout_target(blocks, classes: list[str], scale: float, shape: tuple[int, in
 
 
 class LayoutPageDataset(Dataset):
-    def __init__(self, manifest: Path, split: str, cfg: LayoutTrainConfig, seed: int):
+    def __init__(self, manifest: Path, split: str, cfg: LayoutTrainConfig, seed: int,
+                 extra: list[tuple[Path, str]] | None = None):
         self.root, self.records = load_page_records(manifest, split, cfg.data.max_samples)
+        self.roots = [self.root] * len(self.records)
+        for m, sp in extra or []:
+            root, recs = load_page_records(m, sp, cfg.data.max_samples)
+            self.records = [*self.records, *recs]
+            self.roots += [root] * len(recs)
         self.cfg = cfg
         self.seed = seed
         self.epoch = 0
@@ -150,7 +176,7 @@ class LayoutPageDataset(Dataset):
         i, epoch = split_key(key)
         epoch = self.epoch if epoch is None else epoch
         r = self.records[i]
-        gray = read_gray(safe_join(self.root, r.image))
+        gray = read_gray(safe_join(self.roots[i], r.image))
         rng = np.random.default_rng([self.seed, epoch, i])
         long_side = int(self.cfg.model.input_long_side * rng.uniform(*self.cfg.data.scale_jitter))
         long_side = max(64, long_side // 32 * 32)
@@ -222,6 +248,7 @@ class LayoutTrainer(DetectionTrainer):
         self.dataset_refs, self.reports = [], {}
         for manifest, split in (
             (cfg.data.train_manifest, cfg.data.train_split),
+            *((e.manifest, e.split) for e in cfg.data.extra_train),
             (cfg.data.validation_manifest, cfg.data.validation_split),
         ):
             rep = validate_dataset(
@@ -257,7 +284,8 @@ class LayoutTrainer(DetectionTrainer):
         torch.manual_seed(cfg.experiment.seed)
         self.model = StrataLayoutNet(self.model_cfg).to(self.device)
         self.train_ds = LayoutPageDataset(
-            self._path(cfg.data.train_manifest), cfg.data.train_split, cfg, cfg.experiment.seed
+            self._path(cfg.data.train_manifest), cfg.data.train_split, cfg, cfg.experiment.seed,
+            extra=[(self._path(e.manifest), e.split) for e in cfg.data.extra_train],
         )
         self.class_weights = (class_weights_from_targets(self.train_ds, cfg) if cfg.data.class_weighting != "none"
                               else None)

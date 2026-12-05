@@ -452,13 +452,41 @@ def _pipeline_options(items: list[str] | None) -> dict:
     return out
 
 
+def cmd_calibrate(args) -> int:
+    from strataocr.evaluation.calibration_eval import fit_calibration
+
+    r = fit_calibration(args.manifest, args.split, check_split=args.check_split, artifacts=args.artifacts,
+                        device=args.device, write=not args.no_write)
+    if args.json:
+        _print(r, True)
+        return 0
+    f = r["fit"]
+    print(f"calibration {r['report_id']} ({r['fitted_on']['recognizer']} + {r['fitted_on']['detector']}, "
+          f"profile {r['fitted_on']['profile']}): a={r['params']['a']} b={r['params']['b']}")
+    print(f"  fit on {args.split}: {f['words']} words, accuracy {f['word_accuracy']}; ECE raw {f['raw']['ece']} -> "
+          f"calibrated {f['calibrated']['ece']}; Brier {f['raw']['brier']} -> {f['calibrated']['brier']}")
+    if "check" in r:
+        c = r["check"]
+        print(f"  check on {c['split']}: {c['words']} words, accuracy {c['word_accuracy']}; ECE raw {c['raw']['ece']}"
+              f" -> calibrated {c['calibrated']['ece']}; Brier {c['raw']['brier']} -> {c['calibrated']['brier']}")
+    if not r["accepted"]:
+        print("  REJECTED, not installed: " + "; ".join(r["rejection_reasons"]))
+        return 1
+    if not args.no_write:
+        print("  written next to the active recognizer; results of this exact configuration now carry "
+              "calibrated_confidence")
+    return 0
+
+
 def cmd_evaluate_pages(args) -> int:
     from strataocr.evaluation.pagetext_eval import evaluate_pages
 
     r = evaluate_pages(args.manifest, args.split, artifacts=args.artifacts, device=args.device,
                        max_pages=args.max_pages, write_report=not args.no_report, out_dir=args.out_dir,
                        recognizer_ref=args.recognizer, detector_ref=args.detector, label=args.label,
-                       pipeline_options=_pipeline_options(args.set), rotate_deg=args.rotate_deg)
+                       layout_ref=args.layout,
+                       pipeline_options=_pipeline_options(args.set), rotate_deg=args.rotate_deg,
+                       profile=args.profile)
     if args.json:
         _print({k: v for k, v in r.items() if k != "per_page"}, True)
         return 0
@@ -691,11 +719,18 @@ def _maybe_searchable(args, result, pages) -> None:
         print(f"wrote {args.searchable_pdf} (OCR-derived text layer; may contain recognition errors)")
 
 
+def _profile_config(name: str):
+    from strataocr.pipeline.profiles import profile_config
+
+    return profile_config(name)
+
+
 def cmd_ocr_image(args) -> int:
     from strataocr.pipeline.ocr import OCRPipeline
 
     pipe = OCRPipeline.from_registry(
-        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector
+        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector,
+        config=_profile_config(args.profile),
     )
     result, pages = _run_with_pages(pipe, args.image)
     _maybe_searchable(args, result, pages)
@@ -720,7 +755,8 @@ def cmd_ocr_pdf(args) -> int:
     from strataocr.pipeline.ocr import OCRPipeline
 
     pipe = OCRPipeline.from_registry(
-        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector
+        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector,
+        config=_profile_config(args.profile),
     )
     from dataclasses import replace
 
@@ -741,7 +777,8 @@ def cmd_batch(args) -> int:
     from strataocr.pipeline.ocr import OCRPipeline
 
     pipe = OCRPipeline.from_registry(
-        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector
+        args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector,
+        config=_profile_config(args.profile),
     )
     in_dir, out_dir = Path(args.input), Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -800,8 +837,10 @@ def cmd_restore(args) -> int:
 def cmd_benchmark(args) -> int:
     from strataocr.evaluation.benchmark import run_benchmark
     from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig
+    from strataocr.pipeline.profiles import profile_config
 
-    cfg = PipelineConfig(use_layout=not args.no_layout, detect_orientation=not args.no_orientation)
+    cfg = profile_config(args.profile, PipelineConfig(use_layout=not args.no_layout,
+                                                      detect_orientation=not args.no_orientation))
     pipe = OCRPipeline.from_registry(args.artifacts, device=args.device, config=cfg)
     rep = run_benchmark(pipe, args.manifest, args.split, max_pages=args.max_pages, warmup=args.warmup,
                         artifacts=args.artifacts, out_file=Path(args.output) if args.output else None)
@@ -1040,6 +1079,15 @@ def cmd_admin_set_user(args) -> int:
 
 
 # ----------------------------------------------------------------------------- parser
+def _add_profile(parser: argparse.ArgumentParser, extra: str = "") -> None:
+    from strataocr.pipeline.profiles import DEFAULT_PROFILE, PROFILES
+
+    parser.add_argument("--profile", default=DEFAULT_PROFILE, choices=list(PROFILES),
+                        help=f"pipeline profile (spec §14.2; default {DEFAULT_PROFILE}): "
+                             + "; ".join(f"{p.name}: {p.description.split('.')[0].split(':')[0]}"
+                                         for p in PROFILES.values()) + extra)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="strataocr", description="StrataOCR command-line interface",
@@ -1069,6 +1117,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     v.add_argument("--skip-images", action="store_true", help="skip per-image checksum/decoding (faster)")
     v.set_defaults(fn=cmd_dataset_validate)
+    cal = sub.add_parser("calibrate", help="fit the word confidence calibration of the served pipeline on real "
+                                           "validation pages (ADR-0029)")
+    cal.add_argument("--manifest", required=True)
+    cal.add_argument("--split", default="validation")
+    cal.add_argument("--check-split", metavar="SPLIT", help="also report calibration error on this split (no refit); "
+                                                            "use the test split once per calibration")
+    cal.add_argument("--device", default="auto")
+    cal.add_argument("--no-write", action="store_true", help="report only; do not install the calibration")
+    cal.add_argument("--json", action="store_true")
+    cal.set_defaults(fn=cmd_calibrate)
     ep = sub.add_parser("evaluate-pages", help="page-level end-to-end evaluation on real page-text data (ADR-0026)")
     ep.add_argument("--manifest", required=True)
     ep.add_argument("--split", default="test")
@@ -1077,6 +1135,8 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--no-report", action="store_true", help="do not write reports (exploration)")
     ep.add_argument("--recognizer", help="recognizer version or artifact directory (default: the active model)")
     ep.add_argument("--detector", help="detector version or artifact directory (default: the active model)")
+    ep.add_argument("--layout", help="layout model version or artifact directory (default: the active model); reports "
+                                     "with a non-active layout model are never written to model evaluations")
     ep.add_argument("--label", help="suffix for the report name (e.g. a candidate's name)")
     ep.add_argument("--out-dir", default="benchmarks/reports/real")
     ep.add_argument("--set", action="append", metavar="KEY=VALUE",
@@ -1085,6 +1145,8 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--rotate-deg", type=float, metavar="DEG",
                     help="robustness: rotate every page DEG degrees counter-clockwise before reading (|DEG| <= 45); "
                          "reports deskew error; report name gets -rot<DEG>; never written to model evaluations")
+    _add_profile(ep, "; a non-default profile gets -<profile> in the report name and is never written to model "
+                     "evaluations")
     cp = sub.add_parser("compare-pages", help="paired book-clustered comparison of two evaluate-pages reports")
     cp.add_argument("report_a")
     cp.add_argument("report_b")
@@ -1221,6 +1283,7 @@ def build_parser() -> argparse.ArgumentParser:
         op.add_argument("--searchable-pdf", metavar="OUT.pdf", help="also write image + invisible text layer PDF")
         op.add_argument("--format", default="json", choices=export_formats,
                         help="output format (spec §21): json (canonical), txt, md, csv, html, table_csv, alto, hocr")
+        _add_profile(op)
         op.set_defaults(fn=fn)
 
     b = sub.add_parser("batch")
@@ -1229,6 +1292,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--recognizer")
     b.add_argument("--detector")
     b.add_argument("--device", default="auto")
+    _add_profile(b)
     b.set_defaults(fn=cmd_batch)
 
     vz = sub.add_parser("visualize", help="draw an OCR result's polygons on its page image")
@@ -1256,6 +1320,7 @@ def build_parser() -> argparse.ArgumentParser:
     bm.add_argument("--no-layout", action="store_true")
     bm.add_argument("--no-orientation", action="store_true")
     bm.add_argument("--output", "-o")
+    _add_profile(bm)
     bm.set_defaults(fn=cmd_benchmark)
 
     rel = sub.add_parser("release").add_subparsers(dest="sub", required=True)

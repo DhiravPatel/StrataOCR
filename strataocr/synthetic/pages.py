@@ -124,12 +124,16 @@ class PagesConfig(_Cfg):
     # T-066: "v2" syllable rules (corpus.TextSampler): Tamil without the anusvara and with dead consonants, Malayalam
     # with word-final chillus and viramas. Unset = v1, left out of the recorded config.
     syllables: Literal["v2"] | None = None
+    # T-085 (spec v2 REQ-LAY-001): "v2" adds the layout classes footer, footnote, signature (a pen scribble above the
+    # typed name in letters) and stamp (ring or box with short text) to suitable pages. Drawn from an own RNG stream
+    # after the page layout; unset leaves every earlier dataset byte-identical.
+    layout_classes: Literal["v2"] | None = None
     workers: int = Field(4, ge=1, le=32)
 
 
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
-_ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables")
+_ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables", "layout_classes")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -177,6 +181,23 @@ class _Composer:
     sequence: list[str] = field(default_factory=list)  # block keys in generation (= reading) order
     tracking: float = 0.0  # letter spacing, fraction of the font size (PagesConfig.letter_spacing)
     slant: float = 0.0  # oblique shear, tan of the slant angle (PagesConfig.oblique)
+    marks: list[dict] = field(default_factory=list)  # non-word ink that belongs to a block: {key, box, category}
+    classes_v2: bool = False  # PagesConfig.layout_classes == "v2"
+
+    def free(self, x0: int, y0: int, x1: int, y1: int) -> bool:
+        """True when the rectangle lies on the page and holds no ink yet."""
+        if x0 < 0 or y0 < 0 or x1 > self.width or y1 > self.height or x1 <= x0 or y1 <= y0:
+            return False
+        return not bool(self.ink[y0:y1, x0:x1].any())
+
+    def mark(self, key: str, box: tuple[int, int, int, int], category: str, before: str | None = None) -> None:
+        """Record non-word ink (a scribble, a stamp ring) as part of block ``key`` with a fixed layout category."""
+        self.marks.append({"key": key, "box": box, "category": category})
+        if key not in self.sequence:
+            if before is not None and before in self.sequence:
+                self.sequence.insert(self.sequence.index(before), key)
+            else:
+                self.sequence.append(key)
 
     def __post_init__(self) -> None:
         self.ink = np.zeros((self.height, self.width), np.float32)
@@ -835,6 +856,104 @@ def _layout_book(c: _Composer, body: int) -> None:
     )
 
 
+def _word_box(r: dict) -> tuple[float, float, float, float]:
+    (x0, y0), _, (x1, y1), _ = r["polygon"]
+    return x0, y0, x1, y1
+
+
+def _classes_v2(c: _Composer, layout: str, body: int) -> list[str]:
+    """Footnote, footer, signature and stamp (PagesConfig.layout_classes == "v2"). ``c.rng`` is the v2 stream here.
+    Every element is placed only on free space, so earlier ground truth never changes."""
+    rng = c.rng
+    added: list[str] = []
+    words = [r for r in c.regions if r["level"] == "word"]
+    if not words:
+        return added
+    left = int(min(_word_box(r)[0] for r in words))
+    right = int(max(_word_box(r)[2] for r in words))
+    bottom_marks = [r for r in words if r["category"] == "page_number"]
+    limit = int(min(_word_box(r)[1] for r in bottom_marks)) if bottom_marks else c.height
+    body_words = [r for r in words if r["category"] != "page_number"]
+    text_end = int(max([_word_box(r)[3] for r in body_words] + [f["box"][3] for f in c.figures]))
+    pn_key = _block_key("page_number", bottom_marks[0]["group"]) if bottom_marks else None
+
+    if layout in ("paragraphs", "book") and rng.random() < 0.6:  # footnote: rule + 1-2 small lines above the folio
+        fs = max(9, int(body * rng.uniform(0.6, 0.8)))
+        y = text_end + int(body * 0.8)
+        rule_w = int((right - left) * rng.uniform(0.2, 0.4))
+        if c.free(left, y - 2, right, y + int(fs * 1.6)) and y + int(fs * 1.6) < limit - 2:
+            c.hline(left, left + rule_w, y)
+            base = y + int(fs * 1.3)
+            n = 0
+            for i in range(int(rng.integers(1, 3))):
+                if base + int(fs * 0.4) >= limit - 2 or not c.free(left, base - fs, right, base + int(fs * 0.4)):
+                    break
+                marker = [(str(int(rng.integers(1, 30))), "en")] if i == 0 else []
+                ws = marker + [c.sample_word() for _ in range(int(rng.integers(4, 12)))]
+                n += c.line_of_words(left, right, base, fs, category="footnote", group=f"fn0-l{i}", words=ws)
+                base += int(fs * 1.35)
+            if n:
+                c.mark("fn0", (left, y, left + rule_w, y + 1), "footnote", before=pn_key)
+                added.append("footnote")
+
+    if layout in ("paragraphs", "book", "letter", "invoice", "form") and rng.random() < 0.5:  # footer line
+        fs = max(9, int(body * rng.uniform(0.55, 0.75)))
+        used = int(max(_word_box(r)[3] for r in c.regions if r["level"] == "word"))
+        base = int(rng.uniform(used + fs * 1.4, c.height - fs * 0.5))
+        x1 = c.width // 2 - body * 2 if bottom_marks else right
+        if base < c.height - 2 and c.free(left, base - fs, x1, min(c.height, base + int(fs * 0.4))):
+            ws = [c.sample_word() for _ in range(int(rng.integers(2, 7)))]
+            if c.line_of_words(left, x1, base, fs, category="footer", group="ft0-l0", words=ws):
+                added.append("footer")
+
+    sig = [r for r in words if r["category"] == "signature"]
+    if layout == "letter" and len({r["group"] for r in sig}) == 2:  # pen scribble between closing and name
+        closing = [r for r in sig if r["group"].endswith("-l0")]
+        name = [r for r in sig if r["group"].endswith("-l1")]
+        y0 = int(max(_word_box(r)[3] for r in closing)) + 2
+        y1 = int(min(_word_box(r)[1] for r in name)) - 2
+        x0 = int(min(_word_box(r)[0] for r in name))
+        x1 = x0 + int(body * rng.uniform(4, 9))
+        if y1 - y0 >= max(6, body // 2) and c.free(x0, y0, x1, y1):
+            n = int(rng.integers(10, 24))
+            xs = np.linspace(x0 + 2, x1 - 2, n)
+            ys = np.convolve(rng.uniform(y0 + 2, y1 - 2, n + 2), np.ones(3) / 3, mode="valid")
+            pts = np.stack([xs, ys], 1).astype(np.int32)
+            cv2.polylines(c.ink, [pts], False, float(rng.uniform(0.7, 1.0)), int(rng.integers(1, 3)), cv2.LINE_AA)
+            c.mark(_block_key("signature", name[0]["group"]), (x0, y0, x1, y1), "signature")
+            added.append("signature")
+
+    if layout in ("invoice", "receipt", "form", "letter") and rng.random() < 0.6:  # stamp: ring or box, short text
+        d = int(body * rng.uniform(4.5, 7.5))
+        for _ in range(25):
+            x = int(rng.integers(0, max(1, c.width - d)))
+            y = int(rng.integers(c.height // 3, max(c.height // 3 + 1, c.height - d)))
+            if not c.free(x - 4, y - 4, x + d + 4, y + d + 4):
+                continue
+            level = float(rng.uniform(0.35, 0.9))
+            if rng.random() < 0.6:
+                cv2.circle(c.ink, (x + d // 2, y + d // 2), d // 2, level, 2, cv2.LINE_AA)
+                if rng.random() < 0.6:
+                    cv2.circle(c.ink, (x + d // 2, y + d // 2), int(d * 0.4), level, 1, cv2.LINE_AA)
+                box = (x, y, x + d, y + d)
+            else:
+                box = (x, y + d // 4, x + d, y + 3 * d // 4)
+                cv2.rectangle(c.ink, box[:2], box[2:], level, 2)
+            fs = max(9, int(d * 0.16))
+            lines = int(rng.integers(1, 3))
+            top = y + d // 2 - (lines * int(fs * 1.3)) // 2 + fs
+            for i in range(lines):
+                w, lang = c.sample_word("en" if rng.random() < 0.5 else c.lang)
+                ww = c.word_width(w, fs, True)
+                if ww < d * 0.75:
+                    c.place(w, lang, x + (d - ww) // 2, top + i * int(fs * 1.3), fs, bold=True, category="stamp",
+                            group=f"st0-l{i}")
+            c.mark("st0", box, "stamp")
+            added.append("stamp")
+            break
+    return added
+
+
 LAYOUT_FNS = {
     "paragraphs": _layout_paragraphs,
     "invoice": _layout_invoice,
@@ -863,7 +982,12 @@ WORD_TO_LAYOUT = {
     "salutation": "paragraph",
     "signature": "paragraph",
     "caption": "caption",
+    # layout_classes v2 only (these word categories do not occur otherwise)
+    "footer": "footer",
+    "footnote": "footnote",
+    "stamp": "stamp",
 }
+WORD_TO_LAYOUT_V2 = {**WORD_TO_LAYOUT, "signature": "signature"}
 LAYOUT_CLASSES = (
     "title",
     "heading",
@@ -876,6 +1000,7 @@ LAYOUT_CLASSES = (
     "page_number",
     "form_field",
 )
+LAYOUT_CLASSES_V2 = (*LAYOUT_CLASSES, "footer", "footnote", "signature", "stamp")
 
 
 def _block_regions(comp: _Composer, matrix: np.ndarray, w: int, h: int) -> list[dict]:
@@ -884,15 +1009,21 @@ def _block_regions(comp: _Composer, matrix: np.ndarray, w: int, h: int) -> list[
 
     boxes: dict[str, list[float]] = {}
     cats: dict[str, Counter] = {}
+    mapping = WORD_TO_LAYOUT_V2 if comp.classes_v2 else WORD_TO_LAYOUT
     for r in comp.regions:
         key = _block_key(r["category"], r["group"])
         (x0, y0), _, (x1, y1), _ = r["polygon"]
         b = boxes.setdefault(key, [x0, y0, x1, y1])
         b[0], b[1], b[2], b[3] = min(b[0], x0), min(b[1], y0), max(b[2], x1), max(b[3], y1)
-        cats.setdefault(key, Counter())[WORD_TO_LAYOUT.get(r["category"], "paragraph")] += 1
+        cats.setdefault(key, Counter())[mapping.get(r["category"], "paragraph")] += 1
     for f in comp.figures:
         boxes[f["key"]] = list(f["box"])
         cats[f["key"]] = Counter({"figure": 1})
+    for mk in comp.marks:  # scribbles and stamp rings: widen their block's box and fix its category
+        x0, y0, x1, y1 = mk["box"]
+        b = boxes.setdefault(mk["key"], [x0, y0, x1, y1])
+        b[0], b[1], b[2], b[3] = min(b[0], x0), min(b[1], y0), max(b[2], x1), max(b[3], y1)
+        cats[mk["key"]] = Counter({mk["category"]: 1})
     out = []
     for order, key in enumerate(k for k in comp.sequence if k in boxes):
         x0, y0, x1, y1 = boxes[key]
@@ -941,6 +1072,12 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         if orng.random() < cfg.oblique:
             comp.slant = float(orng.uniform(0.12, 0.30))
     LAYOUT_FNS[layout](comp, body)
+    extras: list[str] = []
+    if cfg.layout_classes == "v2":
+        comp.classes_v2 = True
+        main_rng, comp.rng = comp.rng, np.random.default_rng([cfg.seed, split_idx, index, 19])  # own stream
+        extras = _classes_v2(comp, layout, body)
+        comp.rng = main_rng
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)
     print_ops: list[str] = []
@@ -997,6 +1134,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         meta["letter_spacing"] = round(comp.tracking, 4)
     if comp.slant:
         meta["oblique"] = round(comp.slant, 4)
+    if extras:
+        meta["layout_classes_v2"] = extras
     return to_uint8(img), regions, meta
 
 

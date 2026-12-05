@@ -41,6 +41,7 @@ const STATUS_STYLES: Record<string, string> = {
   live: "bg-green-100 text-green-900 ring-green-700/30",
   completed: "bg-green-100 text-green-900 ring-green-700/30",
   running: "bg-blue-100 text-blue-900 ring-blue-700/30",
+  partial: "bg-amber-100 text-amber-900 ring-amber-700/30",
   queued: "bg-slate-100 text-slate-800 ring-slate-600/30",
   uploaded: "bg-slate-100 text-slate-800 ring-slate-600/30",
   candidate: "bg-blue-100 text-blue-900 ring-blue-700/30",

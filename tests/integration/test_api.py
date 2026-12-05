@@ -932,3 +932,91 @@ def test_worker_hot_reloads_after_activation(tiny_models, tmp_path):
                   (ver + ".copy", fam, ver))
         c.execute("UPDATE active_models SET version=? WHERE family=?", (ver + ".copy", fam))
     assert state.get_pipeline() is not first  # activation changed: reloaded
+
+
+# ----------------------------------------------------------------------------- profiles, partial jobs, retry
+FINAL = ("succeeded", "partial", "failed", "cancelled")
+
+
+def test_partial_job_retry_and_limits(tmp_path, tiny_pages_dataset):
+    """REQ-BAT-001: per-page failures make a job ``partial`` (result kept); failed, cancelled and partial jobs can be
+    retried up to ``max_job_attempts`` runs; a job whose pages all failed is ``failed`` without a result."""
+    from strataocr.core.errors import QueueFull
+
+    s = make_settings(tmp_path / "var", tmp_path / "empty", worker_pipeline_factory="worker_fakes:page_errors")
+    app = create_app(s)
+    with TestClient(app) as c:
+        h, ro = make_key(s, "operator"), make_key(s, "readonly")
+        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+        assert j["profile"] == "balanced" and j["attempts"] == 1
+        final = wait_job(c, h, j["id"], timeout=15, until=FINAL)
+        assert final["status"] == "partial" and final["result_available"] and final["progress"]["fraction"] == 1.0
+        res = c.get(f"/api/v1/ocr/jobs/{j['id']}/result", headers=ro).json()["data"]
+        assert [p["error"] is None for p in res["pages"]] == [True, False]
+        assert c.get(f"/api/v1/documents/{doc['id']}/export?format=txt", headers=h).status_code == 200
+        assert c.post(f"/api/v1/ocr/jobs/{j['id']}/cancel", headers=h).status_code == 409
+
+        assert c.post(f"/api/v1/ocr/jobs/{j['id']}/retry", headers=ro).status_code == 403
+        # a full queue leaves the job exactly as it was
+        real_submit = app.state.jobs.submit
+
+        def full(*a, **kw):
+            raise QueueFull("queue is full")
+
+        app.state.jobs.submit = full
+        r = c.post(f"/api/v1/ocr/jobs/{j['id']}/retry", headers=h)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "queue_full"
+        again = c.get(f"/api/v1/ocr/jobs/{j['id']}", headers=h).json()["data"]
+        assert (again["status"], again["attempts"], again["result_available"]) == ("partial", 1, True)
+        app.state.jobs.submit = real_submit
+
+        for attempt in (2, 3):
+            r = c.post(f"/api/v1/ocr/jobs/{j['id']}/retry", headers=h)
+            assert r.status_code == 202, r.text
+            assert r.json()["data"]["attempts"] == attempt  # status may already be final: the fake worker is fast
+            final = wait_job(c, h, j["id"], timeout=15, until=FINAL)
+            assert final["status"] == "partial" and final["attempts"] == attempt
+        r = c.post(f"/api/v1/ocr/jobs/{j['id']}/retry", headers=h)
+        assert r.status_code == 409 and "limit 3" in r.json()["error"]["message"]
+        audit = c.get("/api/v1/audit?action=job.retry", headers=make_key(s, "admin")).json()["data"]
+        assert sorted(e["detail"]["attempt"] for e in audit) == [2, 3]
+
+        bad = upload(c, h, page_png(tiny_pages_dataset) + b"ALL-PAGES-FAIL").json()["data"]
+        jb = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": bad["id"]}).json()["data"]
+        final = wait_job(c, h, jb["id"], timeout=15, until=FINAL)
+        assert final["status"] == "failed" and final["error"]["code"] == "timeout" and not final["result_available"]
+        assert "all 2 page(s) failed" in final["error"]["message"]
+        assert c.get(f"/api/v1/ocr/jobs/{jb['id']}/result", headers=h).status_code == 409
+        assert c.post(f"/api/v1/ocr/jobs/{jb['id']}/retry", headers=h).status_code == 202
+        assert c.post("/api/v1/ocr/jobs/" + "0" * 32 + "/retry", headers=h).status_code == 404
+
+        # a profile the worker cannot provide fails the job with a validation error, never a silent fallback
+        ja = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"], "profile": "accurate"}).json()
+        final = wait_job(c, h, ja["data"]["id"], timeout=15, until=FINAL)
+        assert final["status"] == "failed" and final["error"]["code"] == "validation_failed"
+        r = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"], "profile": "turbo"})
+        assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"
+
+
+def test_profiles_with_real_models(api, done_job, tiny_pages_dataset):
+    """Spec v2 §14.2: profiles are listed in /capabilities, recorded on the job and in the result."""
+    c, _, keys, _ = api
+    h = keys["operator"]
+    caps = c.get("/api/v1/capabilities", headers=keys["readonly"]).json()["data"]
+    assert [p["name"] for p in caps["profiles"]] == ["fast", "balanced", "accurate"]
+    assert [p["name"] for p in caps["profiles"] if p["default"]] == ["balanced"]
+    doc, job = done_job
+    assert job["profile"] == "balanced"
+    assert c.get(f"/api/v1/ocr/jobs/{job['id']}/result", headers=h).json()["data"]["profile"] == "balanced"
+    for name in ("fast", "accurate"):
+        r = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"], "profile": name})
+        assert r.status_code == 202 and r.json()["data"]["profile"] == name
+        final = wait_job(c, h, r.json()["data"]["id"])
+        assert final["status"] == "succeeded", final
+        res = c.get(f"/api/v1/ocr/jobs/{final['id']}/result", headers=h).json()["data"]
+        assert res["profile"] == name and res["schema_version"] == "1.3"
+    r = c.post("/api/v1/ocr/preview?profile=fast", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
+    assert r.status_code == 200 and r.json()["data"]["profile"] == "fast"
+    assert c.post("/api/v1/ocr/preview?profile=x", headers=h,
+                  files={"file": ("p.png", page_png(tiny_pages_dataset))}).status_code == 422

@@ -151,3 +151,61 @@ with the served pipeline (active RC5 detector), paired over 120 books:
   pa are within noise, and none is worse.
 - **Synthetic held-out CER, paired:** crops-v2-r2 0.0357 → 0.0326, crops-v3-r4 0.118 → 0.096, crops-v4 0.188 → 0.100.
 - **Activation:** RC6 rebuilds it from a clean commit.
+
+## Amendment (2026-12-04): layout classes v2 and crop padding 0.15 data (T-085, T-084)
+
+**`PagesConfig.layout_classes: v2`** (spec v2 REQ-LAY-001). This option adds four layout classes after the page
+layout is drawn:
+- **footnote** (`paragraphs`, `book`; p = 0.6): a short rule and one or two small lines (0.6–0.8 × body size)
+  between the body text and the page number. The first line starts with a footnote marker.
+- **footer** (`paragraphs`, `book`, `letter`, `invoice`, `form`; p = 0.5): one small line in the bottom margin. On
+  pages with a centred page number it stays in the left half.
+- **signature** (every `letter`): a pen scribble between the closing line and the typed name. The signature block
+  covers the scribble and the name, and the `signature` words map to the new class instead of `paragraph`.
+- **stamp** (`invoice`, `receipt`, `form`, `letter`; p = 0.6): a single or double ring, or a box, at a random ink level
+  0.35–0.9, with one or two short bold words inside. It is placed only on blank space.
+
+How it is built:
+- Elements go only where the ink canvas is empty (`_Composer.free`), so earlier ground truth never changes.
+- Non-word ink joins its block through `_Composer.mark`.
+- Footnotes come before the page number in reading order.
+- An own RNG stream (`[seed, split, index, 19]`) is swapped in for the additions. Page meta records
+  `layout_classes_v2`, and the option is left out of recorded configs while unset.
+- `LAYOUT_CLASSES_V2` lists the 14 classes.
+
+Checks:
+- Renders of `crops-v3`, `crops-v2`, `crops-v4`, `pages-smoke`, `pages-v3-book`, `tables-v3b` and `layout-smoke` hash
+  identically before and after the change: 21 pages, image + regions + meta.
+- `tests/unit/test_layout_classes_v2.py` covers:
+  - v2 off changes nothing;
+  - v2 only adds;
+  - added words never overlap earlier words;
+  - reading order stays strictly increasing;
+  - identical output across `PYTHONHASHSEED` values.
+- Dataset `strata-synth-layout-v2` (`configs/synthetic/layout-v2.yaml`) has 2,500 / 120 / 160 pages and validates for
+  commercial training.
+
+**`crops-v5`**: `crops-v4` cut at the served crop padding of 0.15 (ADR-0028); same seed, pages and words. The recognizer
+`rec-v6-pad` is the v5-book recipe with crops-v4 replaced by crops-v5, to isolate the train/serve padding match. On
+real validation it is **not better**:
+- page CER +0.005, CI95 [−0.001, +0.014];
+- ta +0.013 and kn +0.025, both significantly worse;
+- pa −0.016 and mr −0.009, both better.
+
+Recognizers trained on 0.25-padded crops already read 0.15-padded crops well, so `rec-v6-pad` is rejected.
+
+**`rec-v7-h64`** (v6 with input height 48 → 64; same data, schedule and seed) is **not better** either:
+- real validation page CER +0.005, CI95 [−0.002, +0.015];
+- ta +0.014, kn +0.016 and gu +0.010, all significantly worse;
+- mr −0.014, better.
+
+v6 and v7 score the same (0.3241 and 0.3239), and both have a worse AER than the active recognizer.
+
+**Conclusion (T-084).** Neither the crop geometry nor the input resolution limits the recognizer on real books. The
+remaining errors (vowel signs and stacked conjuncts read as the bare letter, Tamil stem confusions) come from the gap
+between synthetic and real typography and orthography. The next recognizer work should change the *data*:
+- more real-world type designs and old orthographies;
+- old English print (long s, which vocabulary v1 cannot even output: 0.6% of English validation characters);
+- not the input pipeline.
+
+Both experiments stay unregistered. Their reports: `benchmarks/reports/real/comparisons/rec-v{6-pad,7-h64}-validation.json`.

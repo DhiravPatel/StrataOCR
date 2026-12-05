@@ -1,57 +1,62 @@
 # NEXT_SESSION
 
-## Last completed (session 24, 2026-12-03): spec v2 conformance, RC6 activated, deskew fixed (T-067…T-079)
-- **Spec v2.0 conformance** (`REQUIREMENTS_TRACEABILITY.md` "Spec v2.0 requirement catalogue"):
-  - aksara error rate (AER) in all reports;
-  - ALTO v4 and hOCR exports;
-  - multi-page TIFF;
-  - confidence spans (result schema 1.1);
-  - CLI exit codes 0–4;
-  - evidence-based language status in `/capabilities`;
-  - perceptual near-duplicate check in the dataset validator.
-- **RC6** (`artifacts/rc/rc6-5ce7853c`):
-  - Its recognizer is bit-identical to `rec-v5-book`.
-  - Real validation check −0.025 (better), so it was **activated**.
-  - Official real test page CER **0.427 → 0.403** (AER 0.481).
-- **Rotation robustness** (validation): the old deskew never worked on real pages. Detected word boxes on tilted
-  pages are axis-aligned, so the median box angle was 0.
-- **ADR-0027 deskew** (word-centre projection profile; deskew before orientation):
-  - ±7.5° CER 0.50 → 0.365;
-  - ±15° CER 0.85 → 0.375 (unrotated 0.342);
-  - unrotated pages, real test and synthetic E2E unchanged.
+## Last completed (session 26, 2026-12-04/05): calibration, Latin prior, text dedup, layout classes, recognizer experiments
+- **Word confidence calibration** (ADR-0029):
+  - `strataocr calibrate` fits on real validation and checks on test;
+  - `calibrated_confidence` (schema 1.3) is filled only for the exact served configuration;
+  - test ECE 0.48 → 0.03.
+- **Latin page prior** (ADR-0005 am. 3, default 0.97): en validation −0.003; test within noise. Official real test
+  CER is **0.3827**.
+- **Near-duplicate text across splits** in the dataset validator (MinHash; ADR-0007 am.).
+- **Layout classes footer/footnote/signature/stamp:**
+  - generator option, dataset, 14-class training, exports and Studio are done;
+  - the first model is not activated (10-class regression);
+  - the second run (`v2-mix`): training in the background (`artifacts/logs/train-layout-v2-mix.log`); evaluation queued (`artifacts/logs/layout-mix-eval.log`).
+- **Recognizer experiments rejected:**
+  - v6: crop padding matched to serving;
+  - v7: input height 64.
+  - The gap is typography/orthography, not geometry.
+- `evaluate-pages --layout` added.
 
 ## Branch / working tree
-`master` @ `5ce7853` plus **uncommitted** session-24 changes. The spec file
-`docs/StrataOCR_Master_Engineering_Specification.md` holds the owner's own v2.0 rewrite. The user commits; do not
-commit or push.
+`master` @ `99c0b2a` plus **uncommitted** session-25 **and** session-26 changes. The user commits; do not commit or
+push.
 
-New report files to commit: `benchmarks/reports/real/robustness/` (rotated reports before and after ADR-0027, ~1.3M) and `benchmarks/reports/real/comparisons/{rotation,deskew-v2}-*.json`.
+New files to commit:
+- ADR-0029;
+- `configs/synthetic/{crops-v5,layout-v2}.yaml`, `configs/recognition/{v6-pad,v7-h64}.yaml`,
+  `configs/layout/{v2,v2-mix}.yaml`;
+- `strataocr/pipeline/calibration.py`, `strataocr/evaluation/calibration_eval.py`;
+- the tests;
+- reports under `benchmarks/reports/{layout-v2,real/calibration,real/comparisons,real/candidates}`.
+
+Gitignored, local:
+- `datasets/synthetic/strata-synth-{crops-v5,layout-v2}`;
+- the experiment models;
+- the installed calibration under the RC6 recognizer's `calibration/` directory.
+  - It is an artifact file. It is rebuilt with `strataocr calibrate --manifest
+    datasets/real/strata-real-wikisource/manifest.yaml --split validation --check-split test`.
 
 ## Next three actions
-1. **T-062/T-066, continued, on validation only.**
-   - Real test is still ml 0.57, en 0.52, te 0.49, ta 0.46.
-   - Re-run the grapheme-aligned error profile on validation with the RC6 recognizer first.
-   - Candidates:
-     - Tamil invalid sequences (a vowel sign after an independent vowel);
-     - old Tamil ligatures (ணா/லை forms);
-     - en display/poster type.
-2. **T-076 layout classes** footer, footnote, signature and stamp (REQ-LAY-001):
-   - a synthetic generator opt-in option with its own RNG stream (ADR-0008 byte-reproducibility; HEAD-vs-new
-     identical pages for existing configs);
-   - then a layout retrain and an RC.
-   - Other T-076 gaps: script ID CNN and n-gram language ID; profiles `fast/balanced/accurate`; LM fusion; per-page
-     retry.
-3. **Rebuild the bundles** from a committed tree (`make model-bundle offline-bundle`, `scripts/deploy_smoke.py`), so P9
-   ships the RC6 recognizer and the ADR-0027 pipeline.
-   - Optional: train the detector with rotated words (ADR-0027 alternatives), judged on the rotated validation
-     reports.
+1. **Commit**, then rebuild the bundles (`make model-bundle offline-bundle PLATFORM=linux-aarch64`).
+   - Then `make deploy-smoke` with colima, so P9 ships the ADR-0027/28/29 pipeline.
+   - The model bundle copies and checksums the whole active artifact directory, so the recognizer's `calibration/`
+     file ships with it (`strataocr/registry/bundle.py`).
+2. **Layout:** read `artifacts/logs/layout-mix-eval.log` and `benchmarks/reports/layout-v2-mix/`.
+   - Compare on the validation splits: mix vs the active model on layout-r2 (within the 0.02 margin?) and on
+     layout-v2 (the new classes).
+   - Check real reading order: `comparisons/layout-v2-mix-validation.json`, which must not be worse.
+   - If it passes, add a layout RC plan with `real_evaluation`, and test once.
+   - Rerun `strataocr release check --run-tests`.
+3. **Recognizer data, judged on real validation:**
+   - typography and orthography variety is the lever (v6/v7 showed geometry is not);
+   - candidates: more Indic book/DTP faces under OFL; old English print with long s (needs vocabulary v2); Tamil stem
+     confusions (ந்→த், எ→ள).
+   - Then an RC, followed by `strataocr calibrate` again: a new recognizer turns calibration off until refitted.
 
 ## Outstanding decisions / inputs for the user
-- Commit the session-24 work.
+- Commit sessions 25 and 26.
 - **T-063: quality targets for P10** (`configs/release/quality-targets.yaml`). These still block readiness on purpose.
-- **T-077 spec v2 deviations:**
-  - upper-case error codes (§16.2) vs the ADR-0010 lower-case codes;
-  - `readonly` export permission (§16.1);
-  - AER as the decision metric for Indic (§13.1).
+- **T-077 spec v2 deviations:** upper-case error codes; `readonly` export; AER as the Indic decision metric.
 - Stable promotion (M7) only after P10 can pass.
-- Modern real documents (forms, receipts, invoices, photos) for evaluation.
+- Modern real documents (forms, receipts, invoices, photos) for evaluation and calibration.

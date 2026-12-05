@@ -6,7 +6,8 @@ import { useAsync, useInterval } from "../lib/hooks";
 import { formatTime } from "../lib/format";
 import { Button, Card, ErrorNotice, Loading, PageHeader, Pagination, StatusBadge } from "../components/ui";
 
-const STATUSES: (JobStatus | "")[] = ["", "queued", "running", "succeeded", "failed", "cancelled"];
+const STATUSES: (JobStatus | "")[] = ["", "queued", "running", "succeeded", "partial", "failed", "cancelled"];
+const RETRYABLE = new Set<JobStatus>(["failed", "cancelled", "partial"]);
 const LIMIT = 25;
 const REFRESH_MS = 5000;
 
@@ -32,6 +33,17 @@ export function Jobs() {
 
   const list = useAsync((s) => api.listJobs({ limit: LIMIT, offset, status }, s), [api, offset, status]);
   useInterval(list.reload, REFRESH_MS, auto);
+
+  async function retry(id: string) {
+    setActionError(null);
+    try {
+      const j = await api.retryJob(id);
+      setNotice(`Job ${id} queued again (attempt ${j.attempts ?? "?"}).`);
+      list.reload();
+    } catch (e) {
+      setActionError(e);
+    }
+  }
 
   async function cancel(id: string) {
     setActionError(null);
@@ -80,7 +92,7 @@ export function Jobs() {
       <p role="status" aria-live="polite" className="mb-2 text-sm text-slate-800">
         {notice}
       </p>
-      <ErrorNotice error={actionError} title="Cancel failed" />
+      <ErrorNotice error={actionError} title="Action failed" />
       <Card>
         {list.loading && !list.data ? <Loading /> : null}
         <ErrorNotice error={list.error} />
@@ -93,6 +105,7 @@ export function Jobs() {
                   <th scope="col" className="py-1 pr-2">Job</th>
                   <th scope="col" className="py-1 pr-2">Document</th>
                   <th scope="col" className="py-1 pr-2">Status</th>
+                  <th scope="col" className="py-1 pr-2">Profile</th>
                   <th scope="col" className="py-1 pr-2">Progress</th>
                   <th scope="col" className="py-1 pr-2">Error</th>
                   <th scope="col" className="py-1 pr-2">Created</th>
@@ -114,7 +127,9 @@ export function Jobs() {
                       <td className="py-1 pr-2">
                         <StatusBadge status={j.status} />
                         {j.cancel_requested && j.status !== "cancelled" ? <span className="ml-1 text-xs">(cancel requested)</span> : null}
+                        {(j.attempts ?? 1) > 1 ? <span className="ml-1 text-xs">(attempt {j.attempts})</span> : null}
                       </td>
+                      <td className="py-1 pr-2 text-xs">{j.profile ?? "balanced"}</td>
                       <td className="py-1 pr-2">
                         {j.progress.fraction === null ? (
                           <span className="text-xs">{j.progress.stage} (unknown %)</span>
@@ -139,6 +154,11 @@ export function Jobs() {
                         {active && can("jobs:write") ? (
                           <Button variant="ghost" onClick={() => void cancel(j.id)} disabled={j.cancel_requested} aria-label={`Cancel job ${j.id}`}>
                             Cancel
+                          </Button>
+                        ) : null}
+                        {RETRYABLE.has(j.status) && can("jobs:write") ? (
+                          <Button variant="ghost" onClick={() => void retry(j.id)} aria-label={`Retry job ${j.id}`}>
+                            Retry
                           </Button>
                         ) : null}
                       </td>

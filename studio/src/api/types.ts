@@ -2,7 +2,10 @@
 // contract (strataocr/pipeline/schema.py). Keep in sync with docs/api/README.md.
 
 export type Role = "admin" | "operator" | "reviewer" | "readonly";
-export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+/** `partial`: some pages failed; the result exists and failed pages carry `error` (REQ-BAT-001). */
+export type JobStatus = "queued" | "running" | "succeeded" | "partial" | "failed" | "cancelled";
+/** Pipeline profile (spec §14.2), listed with descriptions in `/capabilities`. */
+export type ProfileName = "fast" | "balanced" | "accurate";
 export type DocumentStatus = "uploaded" | JobStatus;
 /** Whole-document export formats. "table_csv" exports a single table (see ApiClient.exportTable). */
 export type ExportFormat = "json" | "txt" | "md" | "csv" | "html" | "table_csv" | "alto" | "hocr";
@@ -209,8 +212,17 @@ export interface Capabilities {
   input_mime_types: string[];
   limits: Limits;
   languages: LanguageCapability[];
+  /** Absent from servers before profiles. */
+  profiles?: ProfileInfo[];
   backend: Backend;
   features: Record<string, boolean>;
+}
+
+export interface ProfileInfo {
+  name: ProfileName;
+  description: string;
+  default: boolean;
+  settings: Record<string, unknown>;
 }
 
 export interface SystemInfo {
@@ -394,6 +406,10 @@ export interface Job {
   cancel_requested: boolean;
   result_available: boolean;
   idempotency_key: string | null;
+  /** Absent from servers before profiles; treat as "balanced". */
+  profile?: ProfileName;
+  /** Runs so far, including retries. */
+  attempts?: number;
 }
 
 export interface ExperimentRun {
@@ -473,6 +489,8 @@ export interface Word {
   script: string | null;
   /** Lowest raw per-character score (result schema 1.1; absent in older results). Not calibrated. */
   min_char_score?: number | null;
+  /** Probability the word is correct, only when a calibration for this exact configuration exists (schema 1.3). */
+  calibrated_confidence?: number | null;
 }
 
 /** Grapheme-cluster offsets into `Line.text` (end exclusive) of characters below the review threshold. */
@@ -498,6 +516,8 @@ export interface Line {
   /** Result schema 1.1; absent in older results. Raw scores, not calibrated. */
   min_token_score?: number | null;
   low_confidence_spans?: ScoreSpan[];
+  /** Mean calibrated word confidence (schema 1.3); null without an applicable calibration. */
+  calibrated_confidence?: number | null;
 }
 
 /** Reference to a source word: `pages[].blocks[].lines[id=line_id].words[word_index]`. */
@@ -543,6 +563,10 @@ export type KnownBlockType =
   | "header"
   | "page_number"
   | "form_field"
+  | "footer"
+  | "footnote"
+  | "signature"
+  | "stamp"
   | "text";
 
 export interface Block {
@@ -579,6 +603,10 @@ export interface OCRResult {
   source: Record<string, unknown>;
   models: Record<string, ModelRef>;
   preprocessing_version: string;
+  /** Pipeline profile; schema 1.2 and later. */
+  profile?: ProfileName | null;
+  /** The calibration report behind `calibrated_confidence` values (schema 1.3); null when none applies. */
+  calibration?: { report_id: string; method: string; target: string } | null;
   pages: Page[];
   warnings: OcrWarning[];
   timings_ms: Record<string, number>;

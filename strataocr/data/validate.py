@@ -26,6 +26,7 @@ from strataocr.core.unicode import (
     script_histogram,
     validate_label,
 )
+from strataocr.data.dedup import TEXT_MIN_CHARS
 from strataocr.data.license_policy import Purpose, evaluate_license
 from strataocr.data.manifest import (
     DatasetManifest,
@@ -149,6 +150,29 @@ def _near_duplicates(report: ValidationReport, keys: list[tuple[str, int]], reco
             "oversized_buckets_skipped": skipped}
 
 
+def _near_duplicate_texts(report: ValidationReport, items: list[tuple[str, str]]) -> dict:
+    """Cross-split near-duplicate texts (MinHash, shingle Jaccard >= 0.8, not identical) become review warnings:
+    the same line or page retyped with small differences in two splits leaks the answer. Identical texts are handled
+    by ``leakage_text`` / ``text_shared_across_splits``."""
+    from strataocr.data.dedup import TEXT_JACCARD, TEXT_MIN_CHARS, near_duplicate_texts
+
+    if not items:
+        return {"method": "MinHash-64 char-5-grams", "checked": 0}
+    pairs, skipped = near_duplicate_texts(items)
+    cross = [(a, b, j) for a, b, j in pairs if a.split("/", 1)[0] != b.split("/", 1)[0] and j < 1.0]
+    for a, b, j in cross[:NEAR_DUP_WARNINGS]:
+        report.add("warning", "near_duplicate_text",
+                   f"{a.split('#')[0]} and {b.split('#')[0]} have near-identical text across splits "
+                   f"(Jaccard {j}); review for leakage")
+    if len(cross) > NEAR_DUP_WARNINGS:
+        report.add("warning", "near_duplicate_text",
+                   f"{len(cross) - NEAR_DUP_WARNINGS} more cross-split near-duplicate texts (see stats)")
+    return {"method": "MinHash-64 char-5-grams", "min_chars": TEXT_MIN_CHARS, "jaccard": TEXT_JACCARD,
+            "checked": len(items), "cross_split_pairs": len(cross),
+            "within_split_pairs": sum(1 for a, b, _ in pairs if a.split("/", 1)[0] == b.split("/", 1)[0]),
+            "oversized_buckets_skipped": skipped}
+
+
 def _polygon_area(points: list[tuple[float, float]]) -> float:
     area = 0.0
     for i, (x1, y1) in enumerate(points):
@@ -198,6 +222,7 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
     seen_ids: dict[str, str] = {}
     phashes: dict[Path, int] = {}
     phash_keys: list[tuple[str, int]] = []  # ("split/id", hash) for near-duplicate detection
+    text_items: list[tuple[str, str]] = []  # ("split/id#k", text) of long texts for near-duplicate text detection
     record_sha: dict[str, str] = {}
     lang_counts: dict[str, Counter] = defaultdict(Counter)
     script_counts: dict[str, Counter] = defaultdict(Counter)
@@ -323,6 +348,8 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
                     chars += len(text)
                     grapheme_total += len(graphemes(text))
                     text_split[text].add(split)
+                    if len(text) >= TEXT_MIN_CHARS:
+                        text_items.append((f"{split}/{rid}#{len(text_items)}", text))
                 for key in manifest.split_policy.isolate_by:
                     if key in ("image", "text"):
                         continue
@@ -357,6 +384,7 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
                 report.add("error", f"leakage_{meta_key}", f"{meta_key}={value} occurs in splits {sorted(splits)}")
 
     near = _near_duplicates(report, phash_keys, record_sha)
+    near_text = _near_duplicate_texts(report, text_items)
 
     for declared in manifest.languages:
         if not any(declared in c for c in lang_counts.values()):
@@ -365,4 +393,4 @@ def _validate_records(manifest: DatasetManifest, root: Path, report: ValidationR
         if split not in manifest.splits:
             report.add("warning", "split_absent", f"no {split} split declared")
     report.stats = {"splits": split_stats, "unique_images": len(image_hash_split), "unique_texts": len(text_split),
-                    "near_duplicates": near}
+                    "near_duplicates": near, "near_duplicate_texts": near_text}

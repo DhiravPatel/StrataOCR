@@ -1,0 +1,60 @@
+# T-084: recognizer v7. The v6-pad recipe with input height 48 -> 64. The remaining Indic errors (session-23/26 error
+# profiles on the real VALIDATION split) are attached vowel signs and stacked conjuncts read as the bare letter: marks
+# above and below the line that a 48-pixel crop resolves in few pixels. Tighter crops (ADR-0028) helped for the same
+# reason. Only the input height changes versus v6, so the comparison isolates resolution. Same data, schedule and seed.
+task: recognition
+experiment:
+  name: rec-v7-h64
+  seed: 42
+  output_dir: artifacts/experiments
+  smoke_test: false
+model:
+  family: strataocr-recognition-ctc
+  version: 0.1.0
+  track: strataocr-scratch
+  initialization: random
+  pretrained_weights: false
+  input_height: 64
+  max_width: 1024
+  channels: [32, 64, 128, 256]
+  hidden_size: 256
+  sequence_layers: 2
+  sequence_model: bilstm
+  dropout: 0.1
+  stem_downsample: true
+tokenizer:
+  type: unicode_codepoint
+  vocabulary: configs/recognition/vocab-v1.json
+data:
+  train_manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml
+  train_split: train
+  validation_manifest: datasets/synthetic/strata-synth-crops-v5/manifest.yaml
+  validation_split: validation
+  extra_train:
+    - {manifest: datasets/synthetic/strata-synth-crops-v1-r2/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v2-r2/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v3/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v5/manifest.yaml, split: train}
+  extra_validation:
+    - {manifest: datasets/synthetic/strata-synth-crops-v3/manifest.yaml, split: validation, max_samples: 1000}
+    - {manifest: datasets/synthetic/strata-synth-crops-v2-r2/manifest.yaml, split: validation, max_samples: 1000}
+    - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: validation, max_samples: 500}
+  license_purpose: training-commercial
+  workers: 4
+  batch_size: 32
+training:
+  epochs: 2
+  learning_rate: 0.001
+  optimizer: adamw
+  weight_decay: 0.0001
+  scheduler: cosine
+  warmup_steps: 200
+  gradient_clip_norm: 5.0
+  log_interval_steps: 50
+  eval_interval_steps: 2000
+  checkpoint_interval_steps: 500
+  device: auto
+  mixed_precision: false
+evaluation:
+  normalize_unicode: NFC
+  samples_to_log: 16

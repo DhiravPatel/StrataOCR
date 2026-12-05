@@ -226,3 +226,27 @@ def test_client_timeout_maps_to_sdk_timeout():
     with pytest.raises(TimeoutError) as ei:
         c.get_job("a" * 32)
     assert ei.value.code == "client_timeout"
+
+
+def test_profiles_partial_results_and_retry(tmp_path, tiny_pages_dataset):
+    """REQ-BAT-001 through the SDK: partial jobs return their result (or raise with allow_partial=False); retry."""
+    from strataocr.sdk.client import JobFailedError
+
+    s = Settings(data_dir=tmp_path / "var", artifacts=tmp_path / "none", device="cpu", rate_limit_per_minute=10_000,
+                 worker_pipeline_factory="worker_fakes:page_errors")
+    with TestClient(create_app(s)) as tc:
+        c = StrataOCRClient(BASE, _key(s, "operator"), http_client=tc)
+        res = c.ocr_image(_pages(tiny_pages_dataset)[0], poll_interval=0.05, timeout=20)
+        assert [p.error is None for p in res.pages] == [True, False]
+        with pytest.raises(JobFailedError) as ei:
+            c.ocr_image(_pages(tiny_pages_dataset)[0], poll_interval=0.05, timeout=20, allow_partial=False)
+        assert ei.value.code == "partial"
+        doc = c.upload_document(_pages(tiny_pages_dataset)[0])
+        job = c.wait_for_job(c.create_job(doc.id).id, poll_interval=0.05, timeout=20)
+        assert (job.status, job.profile, job.attempts) == ("partial", "balanced", 1)
+        again = c.retry_job(job.id)
+        # the fake worker may finish the retry before the response is built: only the attempt count is certain
+        assert again.attempts == 2 and again.status in ("queued", "running", "partial")
+        assert c.wait_for_job(job.id, poll_interval=0.05, timeout=20).status == "partial"
+        with pytest.raises(ValidationError):
+            c.create_job(doc.id, profile="turbo")

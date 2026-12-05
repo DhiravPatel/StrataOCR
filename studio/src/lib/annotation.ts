@@ -4,7 +4,7 @@ import type { AnnotationContent, AnnRegion, AnnTable, Identity, Point, RegionLev
 
 export const LANGUAGES = ["bn", "en", "gu", "hi", "kn", "ml", "mr", "pa", "ta", "te"] as const;
 export const CATEGORIES = [
-  "title", "paragraph", "list", "table", "figure", "caption", "header", "footer", "page_number", "form",
+  "title", "paragraph", "list", "table", "figure", "caption", "header", "footer", "footnote", "page_number", "form",
   "key", "value", "text", "table_cell", "stamp", "signature", "handwriting",
 ] as const;
 export const LEVELS: RegionLevel[] = ["block", "line", "word"];

@@ -377,6 +377,11 @@ export function ResultViewer({ result, imageUrl: localImageUrl, noImageReason, d
                           #{l.reading_order + 1}
                         </button>
                         <span>score {formatScore(l.score)}</span>
+                        {l.calibrated_confidence != null ? (
+                          <span title="Calibrated on real validation pages for this exact model and configuration: expected share of correctly read words">
+                            calibrated {formatScore(l.calibrated_confidence)}
+                          </span>
+                        ) : null}
                         {l.low_confidence ? <StatusBadge status="failed" label="low confidence" /> : null}
                         {l.script ? <span>{l.script}</span> : null}
                         {l.language_hints.length ? <span>hints: {l.language_hints.join(", ")}</span> : null}

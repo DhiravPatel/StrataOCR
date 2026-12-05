@@ -73,6 +73,13 @@ or artifacts that actually ran. See IMPLEMENTATION_STATUS.md for the latest meas
 | R-63 | CLI exit codes 0/1/2/3/4 (spec v2 §18) | `strataocr/core/errors.py::exit_code`, `UsageError`; `strataocr/cli/main.py` | `tests/unit/test_cli_exit_codes.py` | – | met |
 | R-64 | Perceptual near-duplicate detection across splits (spec v2 Phase 1 dedup, §10.8) | `strataocr/data/dedup.py` (pHash-64, banded index), `data/validate.py::_near_duplicates`; ADR-0007 amendment 2026-12-03 | `tests/unit/test_dedup.py` | real Wikisource set: 0 near-duplicate pairs (435 pages); synthetic crops-v2-r2: 612 cross-split pairs, 603 the same word | met (warnings for review; byte-identical stays an error) |
 | R-65 | Deskew of real pages within ±15° (spec v2 REQ-OCR-008, §23.4 robustness report) | `strataocr/pipeline/deskew.py` (`estimate_skew`, `rotate_expanded`), `OCRPipeline._process_page` (deskew before orientation, polygons mapped back); `evaluate-pages --rotate-deg`; ADR-0027 | `tests/unit/test_deskew.py` (10), `tests/integration/test_pipeline.py::test_skewed_page_is_deskewed_and_mapped_back`, rotation test in `tests/integration/test_pagetext_eval.py` | `benchmarks/reports/real/robustness/deskew-v2/`, `benchmarks/reports/real/comparisons/deskew-v2-*.json`: rotated CER 0.50–0.85 → 0.36–0.38 (unrotated 0.342), unrotated within noise | met |
+| R-66 | Partial jobs and job retry (spec v2 REQ-BAT-001, §15 job states) | `strataocr/api/jobs.py` (page errors → `partial`/`failed`), `api/storage.py` (migration 5, `requeue_job`/`restore_job`), `POST /ocr/jobs/{id}/retry`, `STRATAOCR_MAX_JOB_ATTEMPTS`; SDK `retry_job`, `allow_partial`; Studio Retry buttons; ADR-0028 | `tests/integration/test_api.py::test_partial_job_retry_and_limits`, `tests/integration/test_sdk.py::test_profiles_partial_results_and_retry`, `studio/src/test/Jobs.test.tsx` | – | met |
+| R-67 | Pipeline profiles fast/balanced/accurate (spec v2 §14.2) and real-data crop padding | `strataocr/pipeline/profiles.py`, `PipelineConfig.rec_tta_pads`/`profile`, `OCRPipeline.with_config`; job/preview `profile`, `/capabilities` `profiles`, result schema 1.2; CLI `--profile`; ADR-0028 | `tests/unit/test_profiles.py`, `tests/integration/test_pipeline.py::test_recognition_tta_keeps_the_highest_scoring_reading`, `test_profiles_with_real_models` | `benchmarks/reports/real/profiles/`, `comparisons/profile-*.json`, `crop-pad-15-test.json` | met (presets over one model size; see deviation 4) |
+| R-68 | Committed OpenAPI document with change notes (spec v2 §16.4) | `docs/api/openapi.json`, `scripts/export_openapi.py`, `make openapi`; changelog in `docs/api/README.md` | `tests/unit/test_openapi.py` | – | met |
+| R-69 | Layout classes footer, footnote, signature, stamp (spec v2 REQ-LAY-001) | `strataocr/synthetic/pages.py` (`layout_classes: v2`, `LAYOUT_CLASSES_V2`), `configs/synthetic/layout-v2.yaml`, `configs/layout/v2.yaml`; HTML export tags; Studio styles; annotation category `footnote`; ADR-0008 am. 2026-12-04 | `tests/unit/test_layout_classes_v2.py`, `test_html_block_types_including_layout_v2_classes` | synthetic held-out F (class-aware IoU 0.5): layout-v2 test 0.889 (active smoke model 0.802); new classes footer 0.884, footnote 0.865, signature 0.982, stamp 1.0; layout-r2 test 0.922 vs active 0.955 (−0.033, beyond the 0.02 RC margin; part is the signature label change); real validation reading order +0.005 CER [0.000, +0.011] (`benchmarks/reports/layout-v2/`, `comparisons/layout-v2-validation.json`) | partial: model not yet non-inferior on the 10-class set |
+| R-70 | Latin page prior | `PipelineConfig.page_latin_min_share`, `OCRPipeline.page_script`; ADR-0005 am. 3 | `tests/unit/test_page_script_prior.py` | `benchmarks/reports/real/comparisons/latin-prior-*.json` | met |
+| R-71 | Near-duplicate text across splits | `strataocr/data/dedup.py` (`near_duplicate_texts`), `data/validate.py::_near_duplicate_texts`; ADR-0007 am. 2026-12-04 | `tests/unit/test_dedup.py` | real set: 0 cross-split pairs | met |
+| R-72 | Word confidence calibration (spec v2 §7.7, §14.4) | `strataocr/pipeline/calibration.py`, `strataocr/evaluation/calibration_eval.py`, `strataocr calibrate`; result schema 1.3; Studio; ADR-0029 | `tests/unit/test_calibration.py` (6), `studio/src/test/ResultViewer.test.tsx` | `benchmarks/reports/real/calibration/word-calibration-9175285e188671a8.json`: real test ECE 0.481 → 0.033 | met |
 
 ## Spec v2.0 requirement catalogue (§2): status, 2026-12-03
 
@@ -86,20 +93,20 @@ IDs. The rows above cite v1 section numbers. This table maps each v2 ID to them;
 | REQ-OCR-003 word boxes | met | `Word.polygon` (R-18) | – |
 | REQ-OCR-004 reading order, blocks + lines | met | R-18, R-27 | – |
 | REQ-OCR-005 script + language hints with scores | partial | `Line.script` + `Line.script_score` (share of the line's letters in that script, schema 1.1), `language_hints` (candidate list) | no script ID model (§3.5 CNN); no language ID model or language scores (§3.5 character n-gram) |
-| REQ-OCR-006 raw scores + low-confidence spans | met | R-62 | calibration (§14.4) not done |
+| REQ-OCR-006 raw scores + low-confidence spans | met | R-62, R-72 (calibrated_confidence, ADR-0029) | one global calibration (per-language ECE up to 0.14) |
 | REQ-OCR-007 orientation 0/90/180/270 | met | `pipeline/ocr.py` orientation, `benchmarks/reports/benchmark-orientation-*.json`, `test_rotated_page_polygons_map_back` | – |
 | REQ-OCR-008 deskew within ±15° | met | R-65 (ADR-0027): word-centre projection estimate, deskew before orientation; real validation ±7.5/±15° error p50 0.3–0.5°, 90–96 % within 2° | residual 0.02–0.035 CER at ±7.5–15° vs unrotated; > ±20° out of range |
 | REQ-OCR-009 mixed-script lines | partial | R-51 (script-consistent words), multi-script recognizer | no real mixed-script held-out evaluation |
 | REQ-OCR-010 vertical/rotated lines (SHOULD) | not verified | detector polygons are rotated boxes | no test or evaluation |
-| REQ-LAY-001 region classes | partial | R-27: 10 classes | footer, footnote, signature, stamp missing |
+| REQ-LAY-001 region classes | partial | R-27: 10 classes served; R-69: all 14 classes in data, training and outputs | the 14-class model is not yet non-inferior on the 10-class held-out set, so the served model still has 10 classes |
 | REQ-LAY-002 multi-column order | met | R-27 | – |
 | REQ-TAB-001/002/003 | met | R-28, R-45, `csv_valid` refusal | – |
 | REQ-CLS-001 (SHOULD) | met | R-29 (synthetic-trained) | real evaluation |
 | REQ-KIE-001 schema-driven fields (SHOULD) | partial | R-29: generic key-values and entities with source words | no client-supplied field schema |
 | REQ-EXP-001 all export formats | met | R-20, R-60 | – |
-| REQ-BAT-001 batch jobs | partial | R-19, R-30 (progress, cancel, page isolation) | no retry endpoint (resubmit creates a new job) |
+| REQ-BAT-001 batch jobs | met | R-19, R-30 (progress, cancel, page isolation), R-66 (`partial` status, `POST /ocr/jobs/{id}/retry`, attempt limit) | per-page progress while running is not reported |
 | REQ-ANN-001 | met | R-47 | – |
-| REQ-DAT-001, REQ-SYN-001, REQ-REG-001 | met | R-05/R-06, R-44, R-02/R-23/R-53, R-64 (perceptual near-duplicates) | text near-duplicates (MinHash) not implemented; identical text across splits is an error |
+| REQ-DAT-001, REQ-SYN-001, REQ-REG-001 | met | R-05/R-06, R-44, R-02/R-23/R-53, R-64 (perceptual near-duplicates), R-71 (near-duplicate text) | – |
 | REQ-TRN-001 | partial | R-13; RC builds resume from `state.json` | see R-13 |
 | NFR-PERF-001 CPU p50 ≤ 4 s, A4 @300 DPI, 8-core x86 | not measured | only Apple M4/MPS reports (`benchmark-full-pipeline-v3-mps.json`: p50 593 ms at 832×1176 px) | needs an x86 host |
 | NFR-PERF-002 GPU ≥ 5 pages/s | blocked | – | no CUDA hardware |
@@ -118,8 +125,10 @@ IDs. The rows above cite v1 section numbers. This table maps each v2 ID to them;
    `results:export` to reviewer, operator and admin, not to readonly.
 3. **Recognition tokens.** Spec §3.3 makes a hybrid aksara + code-point vocabulary the v1 recognition unit. The
    recognizer uses code points (ADR-0005). Changing it is a model change for a future RC, judged on real validation.
-4. **Missing models.** Spec §3.5 asks for a script ID CNN and a character n-gram language ID. §14.2 asks for
-   `fast`/`balanced`/`accurate` profiles and §0.2 for LM fusion. None exist yet.
+4. **Missing models.** Spec §3.5 asks for a script ID CNN and a character n-gram language ID; §0.2 asks for LM
+   fusion. None exist yet. The §14.2 profiles exist (R-67, ADR-0028) as presets over one model size: there are no
+   small/large models, no beam search in `balanced` (greedy script-consistent decoding validated better), no
+   multi-scale detection TTA and no LM fusion in `accurate`.
 5. **Headline metric.** Spec §13.1 makes aksara CER the headline Indic metric. AER is now reported everywhere (R-59),
    but release and candidate decisions are still stated in CER.
 

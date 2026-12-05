@@ -1,13 +1,16 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { DocumentInfo, Job, Limits, OCRResult } from "../api/types";
+import type { DocumentInfo, Job, Limits, OCRResult, ProfileName } from "../api/types";
 import { useApi, useAuth } from "../lib/auth";
 import { formatBytes, formatTime } from "../lib/format";
 import { ResultViewer } from "../components/ResultViewer";
 import { Button, Card, ErrorNotice, ExperimentalBanner, KeyValue, LiveStatus, PageHeader, StatusBadge } from "../components/ui";
 
-const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
+const TERMINAL = new Set(["succeeded", "partial", "failed", "cancelled"]);
+/** Statuses with a stored result; a partial result has pages that carry an error. */
+const WITH_RESULT = new Set(["succeeded", "partial"]);
+const RETRYABLE = new Set(["failed", "cancelled", "partial"]);
 const POLL_MS = 1000;
 
 /** Client-side mirror of the server's upload limits (the server still enforces them). */
@@ -27,6 +30,8 @@ export function Workspace() {
   const { capabilities, can } = useAuth();
   const [params, setParams] = useSearchParams();
   const fileInputId = useId();
+  const profileId = useId();
+  const [profile, setProfile] = useState<ProfileName>("balanced");
 
   const [file, setFile] = useState<File | null>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
@@ -71,9 +76,9 @@ export function Workspace() {
         return;
       }
       setJob(latest);
-      if (latest.status === "succeeded") {
+      if (WITH_RESULT.has(latest.status)) {
         setResult(await api.jobResult(latest.id, ctrl.signal));
-        setStatus("Loaded latest succeeded result.");
+        setStatus(latest.status === "partial" ? "Loaded latest result (partial: some pages failed)." : "Loaded latest succeeded result.");
       } else if (!TERMINAL.has(latest.status)) {
         setStatus(`Latest job is ${latest.status}; polling…`);
         poll(latest.id);
@@ -110,10 +115,10 @@ export function Workspace() {
       try {
         const j = await api.getJob(jobId);
         setJob(j);
-        if (j.status === "succeeded") {
-          setStatus("Job succeeded. Fetching result…");
+        if (WITH_RESULT.has(j.status)) {
+          setStatus(`Job ${j.status}. Fetching result…`);
           setResult(await api.jobResult(j.id));
-          setStatus("Result loaded.");
+          setStatus(j.status === "partial" ? "Result loaded. Some pages failed; their errors are shown on those pages." : "Result loaded.");
           return;
         }
         if (TERMINAL.has(j.status)) {
@@ -143,7 +148,7 @@ export function Workspace() {
       const d = await api.uploadDocument(file);
       setDoc(d);
       setStatus("Uploaded. Creating OCR job…");
-      const j = await api.createJob(d.id, newIdempotencyKey());
+      const j = await api.createJob(d.id, newIdempotencyKey(), profile);
       setJob(j);
       setStatus(`Job ${j.status}…`);
       poll(j.id);
@@ -152,6 +157,20 @@ export function Workspace() {
       setStatus("");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function retry() {
+    if (!job) return;
+    setError(null);
+    try {
+      const j = await api.retryJob(job.id);
+      setJob(j);
+      setResult(null);
+      setStatus(`Retry queued (attempt ${j.attempts ?? "?"}).`);
+      poll(j.id);
+    } catch (e) {
+      setError(e);
     }
   }
 
@@ -214,6 +233,30 @@ export function Workspace() {
                 </p>
               ) : null}
               {fileCheck.warning ? <p className="mt-2 text-sm text-amber-900">{fileCheck.warning}</p> : null}
+              {capabilities?.profiles?.length ? (
+                <div className="mt-3">
+                  <label htmlFor={profileId} className="block text-sm font-medium">
+                    Profile
+                  </label>
+                  <select
+                    id={profileId}
+                    value={profile}
+                    onChange={(e) => setProfile(e.target.value as ProfileName)}
+                    className="mt-1 rounded border border-slate-400 px-2 py-1 text-sm"
+                    aria-describedby={`${profileId}-help`}
+                  >
+                    {capabilities.profiles.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
+                        {p.default ? " (default)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p id={`${profileId}-help`} className="mt-1 text-xs text-slate-600">
+                    {capabilities.profiles.find((p) => p.name === profile)?.description}
+                  </p>
+                </div>
+              ) : null}
               <div className="mt-3">
                 <Button variant="primary" onClick={() => void runOcr()} disabled={!file || !!fileCheck.error || busy || (!!job && !TERMINAL.has(job.status))}>
                   Upload and run OCR
@@ -243,6 +286,8 @@ export function Workspace() {
                 items={[
                   ["Job", <span className="font-mono text-xs">{job.id}</span>],
                   ["Status", <StatusBadge status={job.status} />],
+                  ["Profile", job.profile ?? "balanced"],
+                  ["Attempts", String(job.attempts ?? 1)],
                   ["Progress", job.progress.fraction === null ? `${job.progress.stage} (per-page progress not reported by the API)` : `${Math.round(job.progress.fraction * 100)}%`],
                   ["Error", job.error ? `${job.error.code}: ${job.error.message}` : "—"],
                   ["Created", formatTime(job.created_at)],
@@ -252,6 +297,11 @@ export function Workspace() {
               {!TERMINAL.has(job.status) && can("jobs:write") ? (
                 <Button className="mt-2" variant="danger" onClick={() => void cancel()} disabled={job.cancel_requested}>
                   {job.cancel_requested ? "Cancel requested" : "Cancel job"}
+                </Button>
+              ) : null}
+              {RETRYABLE.has(job.status) && can("jobs:write") ? (
+                <Button className="mt-2" onClick={() => void retry()}>
+                  Retry job
                 </Button>
               ) : null}
             </div>

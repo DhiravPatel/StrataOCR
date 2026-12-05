@@ -8,6 +8,7 @@ does not affect other pages.
 
 from __future__ import annotations
 
+import copy
 import json
 import threading
 import time
@@ -63,7 +64,9 @@ class PipelineConfig:
     max_side: int = 1280
     det_threshold: float = 0.3
     det_box_threshold: float = 0.5
-    crop_pad: float = 0.25  # tuned on the validation split (see IMPLEMENTATION_STATUS.md)
+    # Vertical crop padding (x word height). 0.15 chosen on the REAL validation split (ADR-0028): 0.25, tuned on
+    # synthetic data, reads real books worse (page CER 0.342 vs 0.319).
+    crop_pad: float = 0.15
     crop_pad_x: float = 0.0
     low_confidence: float = 0.6
     deskew_min_degrees: float = 1.0
@@ -76,6 +79,9 @@ class PipelineConfig:
     # validation (max 0-degree score of a rotated page 0.737). Skipping 180 as well failed 1/84 held-out trials.
     orientation_accept: float = 0.80
     rec_batch_size: int = 64
+    # Recognition test-time augmentation (spec v2 §14.2 "accurate"): every word is read again with each of these
+    # vertical crop paddings, and the reading with the highest recognizer score is kept. () = off.
+    rec_tta_pads: tuple[float, ...] = ()
     # Page-level script prior (ADR-0005 amendment 2). Real pages are written in one Indic script plus Latin. When one
     # non-Latin script holds >= page_script_min_share of the page's recognised non-Latin letters (and there are at
     # least page_script_min_letters of them), words containing letters of another non-Latin script are re-read with
@@ -83,6 +89,12 @@ class PipelineConfig:
     page_script_prior: bool = True
     page_script_min_share: float = 0.75
     page_script_min_letters: int = 20
+    # Latin page prior (T-086): when no non-Latin script dominates and Latin holds >= this share of ALL recognised
+    # letters (at least page_script_min_letters), words containing non-Latin letters are re-read restricted to Latin.
+    # Real English book pages carry stray Indic letters from recognizer confusions (a->ટ). 0.97 chosen on the real
+    # validation split (en CER -0.003, others unchanged; 0.90 gained a little more but risks bilingual pages, which the
+    # evaluation set does not contain). None = off.
+    page_latin_min_share: float | None = 0.97
     # Join same-line detector boxes closer than this x their height before recognition: fragments of one word
     # (ADR-0006 amendment 2). None = off: rejected on real validation (gaps inside letterpress words overlap the
     # spaces between words).
@@ -92,21 +104,29 @@ class PipelineConfig:
     table_reader: str = "hybrid"
     document_timeout_s: float = 300.0
     limits: InputLimits = InputLimits()
+    # Name of the profile these settings came from (pipeline/profiles.py); recorded in every result.
+    profile: str = "balanced"
 
 
-def pipeline_config_with(options: dict[str, Any] | None) -> PipelineConfig:
+def pipeline_config_with(options: dict[str, Any] | None, base: PipelineConfig | None = None) -> PipelineConfig:
     """The default PipelineConfig with ``options`` applied (evaluation experiments). Unknown names, ``limits`` and
     values of the wrong type are refused; ints are accepted for float fields and ``None`` only where the default
-    is None (an optional stage that stays off)."""
-    cfg = PipelineConfig()
+    is None (an optional stage that stays off). ``base`` (default: the default settings) is what the options
+    change, e.g. a profile's settings."""
+    cfg = base or PipelineConfig()
     if not options:
         return cfg
-    known = {f.name for f in fields(PipelineConfig)} - {"limits"}
+    known = {f.name for f in fields(PipelineConfig)} - {"limits", "profile"}
     out: dict[str, Any] = {}
     for k, v in options.items():
         if k not in known:
             raise ValueError(f"unknown pipeline option {k!r}; known: {', '.join(sorted(known))}")
         default = getattr(cfg, k)
+        if isinstance(default, tuple):
+            if not isinstance(v, list | tuple) or any(isinstance(x, bool) or not isinstance(x, int | float) for x in v):
+                raise ValueError(f"pipeline option {k!r} needs a list of numbers, got {v!r}")
+            out[k] = tuple(float(x) for x in v)
+            continue
         if default is None or isinstance(default, float):
             if v is None and default is None:
                 out[k] = None
@@ -226,10 +246,31 @@ class OCRPipeline:
         self.cfg = config or PipelineConfig()
         self.det_ref = _model_ref(detector.provenance, det_status)
         self.rec_ref = _model_ref(recognizer.provenance, rec_status)
+        self.rec_dir = rec_dir
+        self._cal_cache: tuple[str, Any] | None = None
         self.real_eval = bool(
             rec_dir and det_dir and _has_real_heldout_eval(rec_dir) and _has_real_heldout_eval(det_dir)
         )
         self._lock = threading.Lock()  # models are not re-entrant across threads on all backends
+
+    def calibration(self):
+        """The word calibration fitted on exactly this detector, recognizer and configuration, or None (ADR-0029)."""
+        from strataocr.pipeline.calibration import config_fingerprint, load_calibration
+
+        fp = config_fingerprint(self.cfg)
+        if self._cal_cache is None or self._cal_cache[0] != fp:
+            cal = load_calibration(self.rec_dir, self.det_ref.checkpoint_sha256, self.rec_ref.checkpoint_sha256, fp)
+            self._cal_cache = (fp, cal)
+        return self._cal_cache[1]
+
+    def with_config(self, config: PipelineConfig) -> OCRPipeline:
+        """The same loaded models with other settings (a profile): no second copy of any model; calls on both
+        pipelines share one model lock."""
+        if config.table_reader not in ("rules", "learned", "hybrid"):
+            raise ValueError("table_reader must be rules, learned or hybrid")
+        other = copy.copy(self)
+        other.cfg = config
+        return other
 
     @classmethod
     def from_registry(
@@ -401,6 +442,9 @@ class OCRPipeline:
                 **({"table": self.table_ref} if self.table_ref else {}),
             },
             preprocessing_version=PIPELINE_VERSION,
+            profile=self.cfg.profile,
+            calibration=({"report_id": cal.report_id, "method": "platt-on-logit", "target": "word correct"}
+                         if (cal := self.calibration()) is not None else None),
             pages=out_pages,
             warnings=warnings,
             timings_ms={**(extra_timings or {}), "total": round((time.perf_counter() - t0) * 1000, 2)},
@@ -437,7 +481,8 @@ class OCRPipeline:
         )
 
     def page_script(self, texts: list[str]) -> str | None:
-        """The page's dominant non-Latin script, if it clearly dominates (see ``PipelineConfig.page_script_prior``)."""
+        """The page's dominant non-Latin script if it clearly dominates, else "Latin" for a clearly Latin page when
+        ``page_latin_min_share`` is set, else None (see ``PipelineConfig.page_script_prior``)."""
         from collections import Counter
 
         from strataocr.core.unicode import script_histogram
@@ -445,13 +490,18 @@ class OCRPipeline:
         hist: Counter[str] = Counter()
         for text in texts:
             hist.update(script_histogram(text))
-        hist.pop("Latin", None)
+        latin = hist.pop("Latin", 0)
         hist.pop("Unknown", None)
         total = sum(hist.values())
-        if total < self.cfg.page_script_min_letters:
-            return None
-        script, n = hist.most_common(1)[0]
-        return script if n / total >= self.cfg.page_script_min_share else None
+        if total >= self.cfg.page_script_min_letters:
+            script, n = hist.most_common(1)[0]
+            if n / total >= self.cfg.page_script_min_share:
+                return script
+        share = self.cfg.page_latin_min_share
+        if share is not None and total and latin + total >= self.cfg.page_script_min_letters \
+                and latin / (latin + total) >= share:
+            return "Latin"
+        return None
 
     def _page_script_prior(self, crops: list[np.ndarray], recs: list) -> list:
         if not self.cfg.page_script_prior or not recs:
@@ -461,7 +511,7 @@ class OCRPipeline:
         script = self.page_script([r.text for r in recs])
         if script is None:
             return recs
-        allowed = frozenset({script, "Latin"})
+        allowed = frozenset({script, "Latin"})  # {"Latin"} for a Latin page
         redo = [i for i, r in enumerate(recs) if set(script_histogram(r.text)) - allowed]
         if not redo:
             return recs
@@ -471,6 +521,19 @@ class OCRPipeline:
         for i, r in zip(redo, again, strict=True):
             out[i] = r
         return out
+
+    def _tta(self, img: np.ndarray, boxes, crops: list[np.ndarray], recs: list) -> tuple[list, list]:
+        """Re-read every word at each ``rec_tta_pads`` padding; keep the highest-scoring reading per word (ties keep
+        the earlier one, so the default padding wins a tie). Returns the chosen crops with their readings, so the
+        page script prior re-reads the same crop that was kept. Call with the model lock held."""
+        crops, recs = list(crops), list(recs)
+        for pad in self.cfg.rec_tta_pads:
+            alt = [crop_word(img, b.polygon, pad, self.cfg.crop_pad_x) for b in boxes]
+            again = self.recognizer.recognize(alt, batch_size=self.cfg.rec_batch_size)
+            for i, r in enumerate(again):
+                if r.text.strip() and r.score > recs[i].score:
+                    crops[i], recs[i] = alt[i], r
+        return crops, recs
 
     def _detect(self, gray: np.ndarray):
         c = self.cfg
@@ -605,9 +668,12 @@ class OCRPipeline:
         crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x) for b in boxes]
         with self._lock:
             recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size) if crops else []
+            if crops and self.cfg.rec_tta_pads:
+                crops, recs = self._tta(work, boxes, crops, recs)
             recs = self._page_script_prior(crops, recs)
         timings["recognize"] = (time.perf_counter() - t) * 1000
 
+        cal = self.calibration()
         words: list[Word] = []
         word_scores: list[list[float]] = []  # per code point of each word's text (raw, uncalibrated)
         upright_boxes: list[Box] = []
@@ -626,6 +692,7 @@ class OCRPipeline:
                     detection_score=round(b.score, 4),
                     script=dominant_script(r.text),
                     min_char_score=round(min(cs), 4) if cs else None,
+                    calibrated_confidence=cal(r.score) if cal is not None else None,
                 )
             )
 
@@ -672,6 +739,8 @@ class OCRPipeline:
                         score=round(score, 4),
                         low_confidence=low,
                         min_token_score=min_tok,
+                        calibrated_confidence=(round(float(np.mean([wd.calibrated_confidence for wd in ws])), 4)
+                                               if cal is not None and ws else None),
                         low_confidence_spans=[ScoreSpan(start=s, end=e, score=v) for s, e, v in spans],
                     )
                 )

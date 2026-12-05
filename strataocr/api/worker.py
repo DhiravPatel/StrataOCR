@@ -114,6 +114,7 @@ class _ChildState:
     def __init__(self, cfg: WorkerConfig):
         self.cfg = cfg
         self.pipeline: Any = None
+        self.profiled: dict[str, Any] = {}  # profile name -> the same models with that profile's settings
         self.active_fingerprint: tuple | None = None
 
     def _active_fingerprint(self) -> tuple | None:
@@ -126,11 +127,30 @@ class _ChildState:
         with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)) as c:
             return tuple(sorted(c.execute("SELECT family, version FROM active_models").fetchall()))
 
-    def get_pipeline(self):
+    def get_pipeline(self, profile: str = "balanced"):
+        """The pipeline for ``profile`` (spec v2 §14.2). Models are loaded once; each profile is the same models
+        with that profile's settings (``OCRPipeline.with_config``)."""
+        from strataocr.core.errors import ValidationFailed
+        from strataocr.pipeline.profiles import PROFILES, profile_config
+
+        if profile not in PROFILES:
+            raise ValidationFailed(f"profile must be one of {', '.join(PROFILES)}")
+        base = self._base_pipeline()
+        if profile not in self.profiled:
+            if not hasattr(base, "with_config"):  # a test factory without profile support
+                if profile != "balanced":
+                    raise ValidationFailed(f"profile {profile!r} is not available in this worker")
+                self.profiled[profile] = base
+            else:
+                self.profiled[profile] = base.with_config(profile_config(profile, base.cfg))
+        return self.profiled[profile]
+
+    def _base_pipeline(self):
         # Hot reload after `models activate|promote|rollback`: the next job uses the newly active models.
         if (not self.cfg.pipeline_factory and self.pipeline is not None
                 and self._active_fingerprint() != self.active_fingerprint):
             self.pipeline = None
+            self.profiled = {}
         if self.pipeline is None:
             if self.cfg.pipeline_factory:
                 mod, _, attr = self.cfg.pipeline_factory.partition(":")
@@ -157,9 +177,9 @@ class _ChildState:
         task = payload.get("task", "ocr")
         if task != "ocr":
             return self.render(task, payload, data)
-        result = self.get_pipeline().process_bytes(data, filename=payload.get("filename"),
-                                                   document_id=payload.get("document_id"), cancel=cancel,
-                                                   request_id=payload.get("request_id"))
+        pipe = self.get_pipeline(payload.get("profile") or "balanced")
+        result = pipe.process_bytes(data, filename=payload.get("filename"), document_id=payload.get("document_id"),
+                                    cancel=cancel, request_id=payload.get("request_id"))
         return result.model_dump_json()
 
     def _pages(self, data: bytes) -> list:

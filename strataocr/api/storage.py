@@ -24,8 +24,10 @@ from strataocr.core.errors import NotFound, ValidationFailed
 from strataocr.core.io import atomic_write_bytes, atomic_write_json, safe_join
 
 ROLES = ("admin", "operator", "reviewer", "readonly")
-JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
-TERMINAL = ("succeeded", "failed", "cancelled")
+JOB_STATUSES = ("queued", "running", "succeeded", "partial", "failed", "cancelled")
+TERMINAL = ("succeeded", "partial", "failed", "cancelled")
+WITH_RESULT = ("succeeded", "partial")  # a stored result exists (partial: some pages failed, spec v2 REQ-BAT-001)
+RETRYABLE = ("failed", "cancelled", "partial")
 MFA_POLICIES = ("none", "admin", "all")
 KEY_PREFIX = "sk_strata_"
 _KEY_RE = re.compile(r"^sk_strata_[A-Za-z0-9_-]{20,128}$")
@@ -208,6 +210,11 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX mfa_challenges_user ON mfa_challenges(user_id);
     ALTER TABLE workspaces ADD COLUMN require_mfa_for TEXT NOT NULL DEFAULT 'none'
+    """,
+    # 5: pipeline profiles and job retry (spec v2 §14.2, REQ-BAT-001, ADR-0028)
+    """
+    ALTER TABLE jobs ADD COLUMN profile TEXT NOT NULL DEFAULT 'balanced';
+    ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1
     """,
 ]
 
@@ -1074,7 +1081,7 @@ class Store:
 
     # ------------------------------------------------------------------ jobs
     def create_job(self, workspace_id: str, document_id: str, idempotency_key: str | None,
-                   request_id: str | None) -> tuple[dict, bool]:
+                   request_id: str | None, profile: str = "balanced") -> tuple[dict, bool]:
         """Insert a queued job. Returns ``(job, created)``; ``created`` is False on idempotent replay."""
         with self._tx() as c:
             if idempotency_key is not None:
@@ -1087,9 +1094,10 @@ class Store:
             if doc is None:
                 raise NotFound("document not found")
             jid = uuid.uuid4().hex
-            c.execute("INSERT INTO jobs(id,workspace_id,document_id,status,idempotency_key,request_id,created_at) "
-                      "VALUES(?,?,?,?,?,?,?)", (jid, workspace_id, document_id, "queued", idempotency_key,
-                                                 request_id, now_iso()))
+            c.execute("INSERT INTO jobs(id,workspace_id,document_id,status,idempotency_key,request_id,created_at,"
+                      "profile) "
+                      "VALUES(?,?,?,?,?,?,?,?)", (jid, workspace_id, document_id, "queued", idempotency_key,
+                                                   request_id, now_iso(), profile))
         return self.get_job(workspace_id, jid), True
 
     def discard_job(self, workspace_id: str, job_id: str) -> None:
@@ -1126,6 +1134,34 @@ class Store:
                              [*args, limit, offset]).fetchall()
         return [dict(r) for r in rows], total
 
+    def requeue_job(self, workspace_id: str, job_id: str, max_attempts: int) -> dict:
+        """Put a failed, cancelled or partial job back in the queue (REQ-BAT-001). Returns the previous row, so a
+        caller that cannot enqueue can restore it. The whole document is processed again with the job's profile;
+        a previous partial result stays on disk until the new attempt replaces it, but is no longer served."""
+        from strataocr.api.security import Conflict
+
+        with self._tx() as c:
+            row = c.execute("SELECT * FROM jobs WHERE id=? AND workspace_id=?", (job_id, workspace_id)).fetchone()
+            if row is None:
+                raise NotFound("job not found")
+            if row["status"] not in RETRYABLE:
+                raise Conflict(f"only {', '.join(RETRYABLE)} jobs can be retried (status is {row['status']})")
+            if row["attempts"] >= max_attempts:
+                raise Conflict(f"job already ran {row['attempts']} times (limit {max_attempts})")
+            c.execute("UPDATE jobs SET status='queued', attempts=attempts+1, error_code=NULL, error_message=NULL, "
+                      "result_path=NULL, started_at=NULL, finished_at=NULL WHERE id=? AND workspace_id=?",
+                      (job_id, workspace_id))
+        return dict(row)
+
+    def restore_job(self, previous: dict) -> None:
+        """Undo :meth:`requeue_job` when the job could not be enqueued (queue full)."""
+        with self._tx() as c:
+            c.execute("UPDATE jobs SET status=?, attempts=?, error_code=?, error_message=?, result_path=?, "
+                      "started_at=?, finished_at=? WHERE id=? AND workspace_id=? AND status='queued'",
+                      (previous["status"], previous["attempts"], previous["error_code"], previous["error_message"],
+                       previous["result_path"], previous["started_at"], previous["finished_at"], previous["id"],
+                       previous["workspace_id"]))
+
     def mark_running(self, workspace_id: str, job_id: str) -> bool:
         with self._tx() as c:
             cur = c.execute("UPDATE jobs SET status='running', started_at=? WHERE id=? AND workspace_id=? "
@@ -1157,7 +1193,8 @@ class Store:
 
     def latest_succeeded_job(self, workspace_id: str, document_id: str) -> dict | None:
         with self._ro() as c:
-            row = c.execute("SELECT * FROM jobs WHERE workspace_id=? AND document_id=? AND status='succeeded' "
+            row = c.execute("SELECT * FROM jobs WHERE workspace_id=? AND document_id=? "
+                            "AND status IN ('succeeded','partial') "
                             "AND result_path IS NOT NULL ORDER BY finished_at DESC, rowid DESC LIMIT 1",
                             (workspace_id, document_id)).fetchone()
         return dict(row) if row else None

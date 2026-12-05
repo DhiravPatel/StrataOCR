@@ -62,6 +62,32 @@ class _Spinning:
         raise Cancelled("unreachable")
 
 
+class _PageErrors:
+    """Returns a schema-valid two-page result. ``failing`` pages carry a page error (per-page isolation, REQ-BAT-001);
+    a document containing ``ALL-PAGES-FAIL`` fails both. It has no ``with_config``, so only "balanced" runs."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+
+    def process_bytes(self, data, *, cancel, request_id=None, document_id=None, **kw):
+        from datetime import UTC, datetime
+
+        from strataocr.pipeline.schema import OCRResult, Page, PageQuality, Warning_
+
+        bad = {0, 1} if b"ALL-PAGES-FAIL" in data else {1}
+        pages = [Page(index=i, width=10, height=10, quality=PageQuality(blur_variance=0, contrast=0, skew_degrees=0),
+                      blocks=[], text="" if i in bad else "ok", warnings=[], timings_ms={},
+                      error=Warning_(code="timeout", message="page took too long") if i in bad else None)
+                 for i in range(2)]
+        return OCRResult(request_id=request_id or "r", document_id=document_id, created_at=datetime.now(UTC),
+                         source={}, models={}, preprocessing_version="fake", pages=pages, warnings=[],
+                         timings_ms={})
+
+
+def page_errors(cfg):
+    return _PageErrors(cfg)
+
+
 def grandchild_pid_file(api_pid: int) -> Path:
     return Path(tempfile.gettempdir()) / f"strataocr-test-grandchild-{api_pid}.pid"
 

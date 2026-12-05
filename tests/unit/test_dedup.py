@@ -80,3 +80,39 @@ def test_validator_warns_on_cross_split_near_duplicates(copy_dataset):
     assert near and "look alike across splits" in near[0].message
     assert rep.stats["near_duplicates"]["cross_split_pairs"] >= 1
     assert "leakage_image" not in {i.code for i in rep.errors}  # not byte-identical: a warning for review
+
+
+# ----------------------------------------------------------------------------- near-duplicate text (T-087)
+def test_text_near_duplicates_found_short_texts_ignored():
+    from strataocr.data.dedup import TEXT_MIN_CHARS, near_duplicate_texts
+
+    base = "The quick brown fox jumps over the lazy dog near the river bank today."
+    items = [("train/a", base), ("test/b", base.replace("lazy", "lazzy")),
+             ("test/c", "Completely different sentence about OCR engines and scanned book pages."),
+             ("train/d", "short line"), ("test/e", "short line")]
+    pairs, skipped = near_duplicate_texts(items)
+    assert [(a, b) for a, b, _ in pairs] == [("test/b", "train/a")] and skipped == 0
+    assert 0.8 <= pairs[0][2] < 1.0
+    assert len("short line") < TEXT_MIN_CHARS
+
+
+def test_text_minhash_is_independent_of_hash_seed():
+    import subprocess
+    import sys
+
+    code = ("from strataocr.data.dedup import minhash; "
+            "print(minhash('नमस्ते दुनिया, यह एक लंबी पंक्ति है जो चालीस अक्षरों से अधिक है।').tolist())")
+    outs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env={**__import__("os").environ, "PYTHONHASHSEED": seed}).stdout for seed in ("0", "7")}
+    assert len(outs) == 1
+
+
+def test_validator_warns_on_cross_split_near_duplicate_text(tmp_path):
+    """A line retyped with a small change in another split is a review warning, never silent."""
+    from strataocr.data.validate import ValidationReport, _near_duplicate_texts
+
+    rep = ValidationReport(manifest_path="m", dataset_id="d")
+    line = "A long enough line of text that appears in two splits with one small edit."
+    stats = _near_duplicate_texts(rep, [("train/1#0", line), ("test/9#1", line.replace("small", "smal"))])
+    assert stats["cross_split_pairs"] == 1
+    assert [i.code for i in rep.issues] == ["near_duplicate_text"]

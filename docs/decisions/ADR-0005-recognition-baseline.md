@@ -96,3 +96,28 @@ The held-out confirmation is recorded in IMPLEMENTATION_STATUS (session 21).
 **Risk.** A page that genuinely mixes two Indic scripts with one dominating at 75% or more would have its minority
 script rewritten. That is rare in print, but possible in dictionaries or bilingual primers. Callers can turn the prior
 off per pipeline.
+
+## Amendment 3 (2026-12-04): Latin page prior (T-086)
+
+**Finding.** The session-26 error profile on the real validation split showed that English book pages carry stray
+Indic letters (`a→ટ` 23 times, among others). The page script prior (amendment 2) leaves Latin-only pages alone,
+so nothing corrected them. On all 18 English validation pages the ground truth is 100% Latin.
+
+**Decision.** The Latin page prior (`PipelineConfig.page_latin_min_share`, default **0.97**) works like amendment 2.
+- **Trigger:** no non-Latin script dominates, and Latin holds at least 97% of *all* recognised letters (at least
+  `page_script_min_letters`).
+- **Action:** words containing non-Latin letters are recognised again, restricted to Latin (plus neutral
+  characters).
+
+**Evidence** (real validation, RC6 recognizer, crop padding 0.15; paired over books):
+
+| Threshold | Overall CER Δ | en CER Δ |
+|---|---|---|
+| 0.97 | −0.0003 [−0.0005, −0.0001] | −0.003 [−0.005, −0.002] |
+| 0.90 | −0.0004 [−0.0008, −0.0001] | −0.005 [−0.009, −0.002] |
+
+Other languages are unchanged. 0.97 is kept because the evaluation set has no bilingual pages to measure the risk of
+0.90.
+
+**Risk.** An English document that quotes a little Indic text (under 3% of its letters) has those words forced into
+Latin. Set `page_latin_min_share: null` to turn the prior off for such documents.

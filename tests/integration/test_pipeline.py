@@ -32,7 +32,7 @@ def test_image_ocr_returns_schema_and_honest_warnings(pipe, tiny_pages_dataset):
     for fmt in ("json", "txt", "md", "csv", "alto", "hocr"):
         content, media = export_result(res, fmt)
         assert content and media
-    assert res.schema_version == "1.1"
+    assert res.schema_version == "1.3" and res.profile == "balanced" and res.calibration is None
 
 
 def test_multipage_pdf(pipe, tiny_pages_dataset):
@@ -124,6 +124,40 @@ def test_skewed_page_is_deskewed_and_mapped_back(pipe, monkeypatch):
         top = poly[1] - poly[0]  # clockwise from top-left: the top edge runs along the tilted text line
         assert abs(np.degrees(np.arctan2(-top[1], top[0])) - 8.0) <= 1.0
     assert len([ln for b in pg.blocks for ln in b.lines]) == 10  # lines grouped in the deskewed frame
+
+
+def test_recognition_tta_keeps_the_highest_scoring_reading(pipe, monkeypatch):
+    """Spec v2 §14.2 accurate profile: each word is re-read at every rec_tta_pads padding; the best score wins (ties
+    keep the default padding); with_config shares the loaded models."""
+    from dataclasses import replace
+
+    from strataocr.detection.postprocess import DetectedBox
+    from strataocr.pipeline.profiles import profile_config
+    from strataocr.recognition.inference import RecognitionOutput
+
+    def detect(gray, **_):
+        return [DetectedBox(np.array([[x, 40], [x + 60, 40], [x + 60, 60], [x, 60]], float), 0.9) for x in (20, 100)]
+
+    def recognize(crops, batch_size=32, **_):
+        # crop height encodes the padding: taller crop = more padding. Word 0 reads best when padded most.
+        out = []
+        for k, c in enumerate(crops):
+            h = c.shape[0]
+            out.append(RecognitionOutput(f"w{h}", 0.5 + h / 1000 if k % 2 == 0 else 0.9, 0.5, [0.9] * len(f"w{h}")))
+        return out
+
+    monkeypatch.setattr(pipe.detector, "detect", detect)
+    monkeypatch.setattr(pipe.recognizer, "recognize", recognize)
+    base = replace(pipe.cfg, detect_orientation=False, use_layout=False, page_script_prior=False)
+    page = np.full((200, 300), 255, np.uint8)
+    plain = pipe.with_config(base).process_pages([page], source={})
+    tta = pipe.with_config(profile_config("accurate", base)).process_pages([page], source={})
+    assert tta.profile == "accurate" and plain.profile == "balanced"
+    w_plain = [w.text for b in plain.pages[0].blocks for ln in b.lines for w in ln.words]
+    w_tta = [w.text for b in tta.pages[0].blocks for ln in b.lines for w in ln.words]
+    assert w_tta[0] != w_plain[0] and int(w_tta[0][1:]) > int(w_plain[0][1:])  # word 0: the taller crop won
+    assert w_tta[1] == w_plain[1]  # word 1: equal scores keep the default padding
+    assert pipe.with_config(base).recognizer is pipe.recognizer
 
 
 def test_multipage_tiff(pipe, tiny_pages_dataset):

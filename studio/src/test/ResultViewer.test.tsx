@@ -310,3 +310,19 @@ describe("ResultViewer: export menu", () => {
     expect(screen.queryByRole("button", { name: /Export TABLE_CSV/i })).toBeNull();
   });
 });
+
+describe("ResultViewer: calibrated confidence (schema 1.3)", () => {
+  it("shows the calibrated value only when the result carries one", () => {
+    const calibrated: OCRResult = JSON.parse(JSON.stringify(result));
+    calibrated.calibration = { report_id: "abc", method: "platt-on-logit", target: "word correct" };
+    calibrated.pages[0]!.blocks[0]!.lines[0]!.calibrated_confidence = 0.631;
+    render(
+      <MemoryRouter>
+        <AuthProvider fetchImpl={mockFetch([]) as unknown as typeof fetch}>
+          <ResultViewer result={calibrated} imageUrl={null} noImageReason="test" documentId="doc1" exportFormats={ALL_FORMATS} canExport />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText(/^calibrated /)).toHaveLength(1);
+  });
+});

@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from strataocr.pipeline.schema import OCRResult
 
 API_PREFIX = "/api/v1"
-TERMINAL_STATUSES = ("succeeded", "failed", "cancelled")
+TERMINAL_STATUSES = ("succeeded", "partial", "failed", "cancelled")
 
 
 # ============================================================================ exceptions
@@ -141,6 +141,8 @@ class Job(_Model):
     cancel_requested: bool = False
     result_available: bool = False
     idempotency_key: str | None = None
+    profile: str = "balanced"
+    attempts: int = 1
 
     @property
     def done(self) -> bool:
@@ -261,11 +263,16 @@ class StrataOCRClient:
         return resp.content
 
     # ------------------------------------------------------------------ jobs
-    def create_job(self, document_id: str, idempotency_key: str | None = None) -> Job:
+    def create_job(self, document_id: str, idempotency_key: str | None = None, profile: str = "balanced") -> Job:
+        """Queue an OCR job. ``profile`` is ``fast``, ``balanced`` (default) or ``accurate`` (see ``/capabilities``)."""
         key = idempotency_key or f"sdk-{uuid.uuid4().hex}"
-        data = self._json("POST", "/ocr/jobs", json={"document_id": document_id},
+        data = self._json("POST", "/ocr/jobs", json={"document_id": document_id, "profile": profile},
                           headers={"Idempotency-Key": key})
         return Job.model_validate(data)
+
+    def retry_job(self, job_id: str) -> Job:
+        """Run a failed, cancelled or partial job again (same document and profile; the server limits attempts)."""
+        return Job.model_validate(self._json("POST", f"/ocr/jobs/{job_id}/retry"))
 
     def get_job(self, job_id: str) -> Job:
         return Job.model_validate(self._json("GET", f"/ocr/jobs/{job_id}"))
@@ -287,24 +294,30 @@ class StrataOCRClient:
         return OCRResult.model_validate(self._json("GET", f"/ocr/jobs/{job_id}/result"))
 
     # ------------------------------------------------------------------ conveniences
-    def _ocr_file(self, path: str | Path, poll_interval: float, timeout: float) -> OCRResult:
+    def _ocr_file(self, path: str | Path, poll_interval: float, timeout: float, profile: str,
+                  allow_partial: bool) -> OCRResult:
         doc = self.upload_document(path)
-        job = self.wait_for_job(self.create_job(doc.id).id, poll_interval=poll_interval, timeout=timeout)
-        if job.status != "succeeded":
+        job = self.wait_for_job(self.create_job(doc.id, profile=profile).id, poll_interval=poll_interval,
+                                timeout=timeout)
+        if job.status != "succeeded" and not (allow_partial and job.status == "partial"):
             err = job.error or JobError(code=job.status, message=None)
             raise JobFailedError(err.message or f"job {job.status}", code=err.code)
         return self.get_result(job.id)
 
-    def ocr_image(self, path: str | Path, *, poll_interval: float = 0.5, timeout: float = 300.0) -> OCRResult:
+    def ocr_image(self, path: str | Path, *, poll_interval: float = 0.5, timeout: float = 300.0,
+                  profile: str = "balanced", allow_partial: bool = True) -> OCRResult:
         """Upload an image, run an OCR job, wait for it and return the result."""
-        return self._ocr_file(path, poll_interval, timeout)
+        return self._ocr_file(path, poll_interval, timeout, profile, allow_partial)
 
-    def ocr_pdf(self, path: str | Path, *, poll_interval: float = 1.0, timeout: float = 900.0) -> OCRResult:
-        """Upload a PDF, run an OCR job, wait for it and return the result."""
-        return self._ocr_file(path, poll_interval, timeout)
+    def ocr_pdf(self, path: str | Path, *, poll_interval: float = 1.0, timeout: float = 900.0,
+                profile: str = "balanced", allow_partial: bool = True) -> OCRResult:
+        """Upload a PDF, run an OCR job, wait for it and return the result. A ``partial`` job (some pages failed)
+        returns its result, whose failed pages carry ``error``; with ``allow_partial=False`` it raises instead."""
+        return self._ocr_file(path, poll_interval, timeout, profile, allow_partial)
 
-    def preview(self, path_or_bytes: str | Path | bytes, filename: str | None = None) -> OCRResult:
+    def preview(self, path_or_bytes: str | Path | bytes, filename: str | None = None,
+                profile: str = "balanced") -> OCRResult:
         """Synchronous single-image OCR (strict size limits; nothing is stored server-side)."""
         name, data = self._file_payload(path_or_bytes, filename)
         files = {"file": (name, data, "application/octet-stream")}
-        return OCRResult.model_validate(self._json("POST", "/ocr/preview", files=files))
+        return OCRResult.model_validate(self._json("POST", "/ocr/preview", files=files, params={"profile": profile}))

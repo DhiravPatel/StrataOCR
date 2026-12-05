@@ -48,6 +48,7 @@ import type {
   Identity,
   Job,
   JobStatus,
+  ProfileName,
   Meta,
   MetricPoint,
   ModelFamily,
@@ -424,10 +425,10 @@ export class ApiClient {
   }
 
   // ------------------------------------------------------------ jobs
-  async createJob(documentId: string, idempotencyKey: string = newIdempotencyKey()): Promise<Job> {
+  async createJob(documentId: string, idempotencyKey: string = newIdempotencyKey(), profile?: ProfileName): Promise<Job> {
     return (
       await this.request<Job>("POST", "/ocr/jobs", {
-        json: { document_id: documentId },
+        json: profile ? { document_id: documentId, profile } : { document_id: documentId },
         headers: { "Idempotency-Key": idempotencyKey },
       })
     ).data;
@@ -440,6 +441,10 @@ export class ApiClient {
   }
   async cancelJob(id: string): Promise<Job> {
     return (await this.request<Job>("POST", `/ocr/jobs/${encodeURIComponent(id)}/cancel`)).data;
+  }
+  /** Run a failed, cancelled or partial job again (same document and profile). 409 at the server's attempt limit. */
+  async retryJob(id: string): Promise<Job> {
+    return (await this.request<Job>("POST", `/ocr/jobs/${encodeURIComponent(id)}/retry`)).data;
   }
   jobResult(id: string, signal?: AbortSignal) {
     return this.get<OCRResult>(`/ocr/jobs/${encodeURIComponent(id)}/result`, undefined, signal);

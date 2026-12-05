@@ -53,3 +53,29 @@ Putting the rules in code and tests makes "unverified data is blocked" a propert
   - band-index recall up to distance 3;
   - degenerate buckets are skipped;
   - the validator warns on a re-encoded cross-split copy.
+
+## Amendment (2026-12-04): near-duplicate text across splits (T-087)
+
+Exact text across splits is already `leakage_text` (an error when splits isolate by text) or
+`text_shared_across_splits` (a warning). The validator now also finds **near-identical** texts across splits, such as
+a line retyped with a few changes or a corrected re-issue of a page.
+
+**Method** (`strataocr/data/dedup.py`):
+- MinHash over character 5-grams: 64 multiply-shift hash functions over 64-bit BLAKE2b shingle hashes. Python's
+  `hash()` is not used, so results do not depend on `PYTHONHASHSEED` (tested).
+- LSH with 16 bands of 4 rows finds a pair at Jaccard 0.8 with probability above 0.999.
+- Every candidate pair is checked exactly against Jaccard ≥ 0.8.
+- Only texts of at least 40 code points (lines and pages) take part. Words and short labels repeat legitimately
+  across splits; in the synthetic crop sets they share one lexicon.
+- Buckets with more than 64 members are counted and skipped, which keeps the cost linear.
+
+**Output:**
+- Cross-split pairs that are not identical become `near_duplicate_text` warnings for human review: at most 20
+  listed, then a summary.
+- `stats.near_duplicate_texts` records `checked`, `cross_split_pairs`, `within_split_pairs` and
+  `oversized_buckets_skipped`.
+
+**Findings:**
+- Real Wikisource set: 1,872 long lines checked, **0** cross-split pairs. The 142 within-split pairs are repeated
+  running headers inside one book.
+- `strata-synth-lines-multiscript-smoke`: 116 long lines checked, 0 pairs.

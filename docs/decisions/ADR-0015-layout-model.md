@@ -144,3 +144,32 @@ page_number restored on the r2 test split, and the overall F not worse than RC1 
   (History: the run was paused at step 1685 of 2805. The host became too loaded to train (about 3 steps per hour after step 1600; even
   `memory_pressure` hung), so the run was stopped with SIGINT. Resume state was saved and no artifact exported. It was resumed
   with `--resume <run dir>` in a quiet window and completed.)
+
+## Amendment (2026-12-05): 14 layout classes (spec v2 REQ-LAY-001, T-085)
+
+**Data.** `strata-synth-layout-v2` (ADR-0008 amendment 2026-12-04) adds footer, footnote, signature and stamp. Its
+`signature` blocks cover the scribble and the typed name; layout-r2 labels the same words `paragraph`. The training
+config is `configs/layout/v2.yaml`: 14 classes, the T-052 pixel + class-mean loss (mix 0.2) and 15 epochs.
+
+**Model `layout-v2-20261204-113028`** (unregistered experiment). Synthetic test results, class-aware F at IoU 0.5:
+
+| Test set | layout-v2 | Active smoke model |
+|---|---|---|
+| layout-v2 (14 classes) | **0.889** | 0.802 |
+| layout-r2 (10 classes) | 0.922 | **0.955** |
+
+- **New classes:** footer 0.884, footnote 0.865, signature 0.982, stamp 1.0.
+- **On layout-r2:** paragraph 0.850 vs 0.917, page_number 0.815 vs 0.963, table 0.832 vs 0.913.
+  - The model predicts `signature` where layout-r2 says `paragraph`, so part of this is the label change, not a loss
+    of skill.
+- **Served pipeline on real validation books** (reading order, paired over books): page CER +0.005 [+0.000, +0.011].
+  Word recall is unchanged, so only the reading order differs.
+
+**Decision.**
+- **Not activated.** The 10-class held-out set drops by more than the 0.02 margin the RC process applies, and real
+  reading order is not better. The served model keeps its 10 classes.
+- **Outputs are ready for the new classes:** HTML tags, Studio styles and the annotation category `footnote`.
+- **Test-split use:** these test numbers were read once to compare the models. The next run must be tuned on the
+  validation splits.
+- **Next step:** train on layout-r2 and layout-v2 together, with the `signature` label of layout-r2 remapped, so the
+  10-class skill is kept. Then build a layout RC with `real_evaluation` (page CER as the reading-order check).

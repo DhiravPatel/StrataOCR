@@ -1,0 +1,23 @@
+# T-085 (spec v2 REQ-LAY-001): synthetic pages with block-level layout regions in 14 classes and reading order, for
+# StrataLayoutNet. layout-smoke's mix plus layout_classes v2 (footer, footnote, signature, stamp), more letters,
+# invoices and forms (where signatures and stamps occur), the inventory-v3 fonts and print realism of the book data.
+# A different seed from every earlier dataset.
+generator: pages
+seed: 24680
+dataset:
+  id: strata-synth-layout-v2
+  name: StrataOCR synthetic layout pages v2 (14 classes)
+  version: 0.1.0
+  description: Synthetic documents with word boxes plus block regions (title, heading, paragraph, list, table, figure, caption, header, page_number, form_field, footer, footnote, signature, stamp) and reading order.
+output_dir: datasets/synthetic/strata-synth-layout-v2
+font_inventory: configs/fonts/inventory-v3.yaml
+print_realism: 0.3
+languages: {en: 3.0, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.0, ta: 1.0, te: 1.0, kn: 1.0, ml: 1.0, pa: 1.0}
+mix_language: en
+mix_prob: 0.1
+layouts: {paragraphs: 3.0, invoice: 1.5, receipt: 1.0, form: 1.5, table: 1.0, letter: 2.0, book: 2.0}
+splits: {train: 2500, validation: 120, test: 160}
+figure_probability: 0.35
+emit_blocks: true
+layout_classes: v2
+workers: 6

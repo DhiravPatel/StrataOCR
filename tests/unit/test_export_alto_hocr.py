@@ -117,3 +117,16 @@ def test_ids_are_sanitized_xml_names():
     assert "p0_b_1__x_" in ids and len(ids) == len(set(ids))
     assert all(i.replace("_", "").replace("-", "").replace(".", "").isalnum() for i in ids)
     assert b'id="p0_b_1__x_"' in export_result(r, "hocr")[0]
+
+
+def test_html_block_types_including_layout_v2_classes():
+    r = _result()
+    page = r.pages[0]
+    for t in ("footer", "footnote", "signature", "stamp"):
+        page.blocks.append(Block(id=f"x{t}", type=t, polygon=_rect(0, 0, 5, 5), reading_order=9,
+                                 lines=[_line(f"l{t}", 9, t, [], _rect(0, 0, 5, 5))]))
+    html_doc = export_result(r, "html")[0].decode()
+    assert '<h1 class="title">' in html_doc and '<p class="paragraph">' in html_doc
+    assert '<footer class="footer">footer</footer>' in html_doc
+    assert '<aside class="footnote" role="note">footnote</aside>' in html_doc
+    assert '<p class="signature">signature</p>' in html_doc and '<p class="stamp">stamp</p>' in html_doc

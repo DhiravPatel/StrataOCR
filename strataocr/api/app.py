@@ -46,7 +46,7 @@ from strataocr.api.security import (
     TokenBucket,
 )
 from strataocr.api.settings import Settings
-from strataocr.api.storage import JOB_STATUSES, MFA_POLICIES, ROLES, Store
+from strataocr.api.storage import JOB_STATUSES, MFA_POLICIES, ROLES, WITH_RESULT, Store
 from strataocr.core.errors import (
     Forbidden,
     InputRejected,
@@ -60,6 +60,7 @@ from strataocr.core.errors import (
     ValidationFailed,
 )
 from strataocr.core.io import atomic_write_bytes
+from strataocr.pipeline.profiles import DEFAULT_PROFILE, PROFILES
 from strataocr.preprocessing.input import sniff_mime
 
 API_VERSION = "v1"
@@ -182,6 +183,7 @@ class RequestContextMiddleware:
 class JobCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     document_id: str = Field(min_length=1, max_length=64)
+    profile: str = Field(DEFAULT_PROFILE, description=f"pipeline profile: {', '.join(PROFILES)} (spec v2 §14.2)")
 
 
 class KeyCreate(BaseModel):
@@ -261,15 +263,17 @@ def doc_out(d: dict) -> dict:
 
 def job_out(j: dict, cancel_requested: bool = False) -> dict:
     status = j["status"]
-    fraction = {"queued": 0.0, "running": None, "succeeded": 1.0}.get(status)
+    fraction = {"queued": 0.0, "running": None, "succeeded": 1.0, "partial": 1.0}.get(status)
     return {
         "id": j["id"], "document_id": j["document_id"], "status": status,
         "error": {"code": j["error_code"], "message": j["error_message"]} if j["error_code"] else None,
         "created_at": j["created_at"], "started_at": j["started_at"], "finished_at": j["finished_at"],
         "progress": {"stage": status, "fraction": fraction},
         "cancel_requested": cancel_requested or status == "cancelled",
-        "result_available": status == "succeeded" and bool(j.get("result_path")),
+        "result_available": status in WITH_RESULT and bool(j.get("result_path")),
         "idempotency_key": j.get("idempotency_key"),
+        "profile": j.get("profile") or DEFAULT_PROFILE,
+        "attempts": j.get("attempts") or 1,
     }
 
 
@@ -1013,6 +1017,7 @@ def create_app(settings: Settings) -> FastAPI:
     @router.get("/capabilities")
     def capabilities(request: Request, p: Principal = require("capabilities:read")):
         from strataocr.pipeline.export import FORMATS
+        from strataocr.pipeline.profiles import describe as profiles_describe
         from strataocr.preprocessing.input import SIGNATURES
 
         lim = settings.limits
@@ -1028,6 +1033,7 @@ def create_app(settings: Settings) -> FastAPI:
                        "max_queue": settings.max_queue, "job_timeout_s": settings.job_timeout_s,
                        "rate_limit_per_minute": settings.rate_limit_per_minute},
             "languages": language_status(),
+            "profiles": profiles_describe(),
             "backend": backend(),
             "features": {"async_jobs": True, "preview": True, "searchable_pdf_export": True, "tables": False,
                          "training_api": False, "model_promotion_api": False},
@@ -1494,12 +1500,16 @@ def create_app(settings: Settings) -> FastAPI:
                    p: Principal = require("jobs:write")):
         if idempotency_key is not None and not _IDEMPOTENCY_RE.match(idempotency_key):
             raise ValidationFailed("Idempotency-Key must match [A-Za-z0-9_.:-]{1,128}")
+        if body.profile not in PROFILES:
+            raise ValidationFailed(f"profile must be one of {', '.join(PROFILES)}")
         try:
-            job, created = store.create_job(p.workspace_id, body.document_id, idempotency_key, rid(request))
+            job, created = store.create_job(p.workspace_id, body.document_id, idempotency_key, rid(request),
+                                            body.profile)
         except sqlite3.IntegrityError:  # concurrent request with the same Idempotency-Key won the insert
-            job, created = store.create_job(p.workspace_id, body.document_id, idempotency_key, rid(request))
+            job, created = store.create_job(p.workspace_id, body.document_id, idempotency_key, rid(request),
+                                            body.profile)
         if not created:
-            if job["document_id"] != body.document_id:
+            if job["document_id"] != body.document_id or (job.get("profile") or DEFAULT_PROFILE) != body.profile:
                 raise Conflict("Idempotency-Key was already used with a different request body")
             return ok(request, job_out(job, manager.cancel_requested(job["id"])), 200, idempotent_replay=True)
         try:
@@ -1508,7 +1518,7 @@ def create_app(settings: Settings) -> FastAPI:
             store.discard_job(p.workspace_id, job["id"])
             raise
         audit(p, "job.create", job["id"], request,
-                    {"document_id": body.document_id})
+                    {"document_id": body.document_id, "profile": body.profile})
         return ok(request, job_out(store.get_job(p.workspace_id, job["id"])), 202)
 
     @router.get("/ocr/jobs")
@@ -1528,7 +1538,7 @@ def create_app(settings: Settings) -> FastAPI:
     @router.post("/ocr/jobs/{job_id}/cancel")
     def cancel_job(job_id: str, request: Request, p: Principal = require("jobs:write")):
         job = store.get_job(p.workspace_id, job_id)
-        if job["status"] in ("succeeded", "failed"):
+        if job["status"] in ("succeeded", "partial", "failed"):
             raise Conflict(f"job already finished with status {job['status']}")
         if job["status"] != "cancelled":
             job = manager.cancel(p.workspace_id, job_id)
@@ -1538,13 +1548,31 @@ def create_app(settings: Settings) -> FastAPI:
     @router.get("/ocr/jobs/{job_id}/result")
     def job_result(job_id: str, request: Request, p: Principal = require("results:read")):
         job = store.get_job(p.workspace_id, job_id)
-        if job["status"] != "succeeded":
-            raise ResultNotReady(f"job status is {job['status']}; a result exists only for succeeded jobs")
+        if job["status"] not in WITH_RESULT:
+            raise ResultNotReady(f"job status is {job['status']}; a result exists only for succeeded or partial jobs")
         return ok(request, store.read_result(p.workspace_id, job))
+
+    @router.post("/ocr/jobs/{job_id}/retry")
+    def retry_job(job_id: str, request: Request, p: Principal = require("jobs:write")):
+        """Run a failed, cancelled or partial job again (REQ-BAT-001): same document, same profile, whole document.
+        Limited to ``max_job_attempts`` runs in total."""
+        store.get_job(p.workspace_id, job_id)  # 404 for unknown ids and other workspaces
+        previous = store.requeue_job(p.workspace_id, job_id, settings.max_job_attempts)
+        try:
+            manager.submit(p.workspace_id, job_id)
+        except QueueFull:
+            store.restore_job(previous)
+            raise
+        audit(p, "job.retry", job_id, request, {"previous_status": previous["status"],
+                                                "attempt": previous["attempts"] + 1})
+        return ok(request, job_out(store.get_job(p.workspace_id, job_id)), 202)
 
     # ------------------------------------------------------------------ synchronous preview
     @router.post("/ocr/preview")
-    async def preview(request: Request, p: Principal = require("preview:run")):
+    async def preview(request: Request, profile: str = Query(DEFAULT_PROFILE, max_length=32),
+                      p: Principal = require("preview:run")):
+        if profile not in PROFILES:
+            raise ValidationFailed(f"profile must be one of {', '.join(PROFILES)}")
         lim = settings.preview_limits
         data, filename = await read_upload(request, lim.max_bytes)
         if sniff_mime(data) == "application/pdf":
@@ -1557,7 +1585,7 @@ def create_app(settings: Settings) -> FastAPI:
         try:
             # decoding and inference happen in a preview worker child process with a hard timeout
             result = await anyio.to_thread.run_sync(
-                lambda: manager.run_preview(data, filename=filename, request_id=request_id))
+                lambda: manager.run_preview(data, filename=filename, request_id=request_id, profile=profile))
         finally:
             preview_sem.release()
         return ok(request, result)

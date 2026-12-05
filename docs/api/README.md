@@ -28,6 +28,7 @@ the OpenAPI schema is at `GET /api/v1/openapi.json` (unauthenticated, contains n
 | `STRATAOCR_MAX_TOTAL_PIXELS` | 200000000 | decoded pixels across all frames of a multi-page TIFF (checked from headers before decoding) |
 | `STRATAOCR_PREVIEW_MAX_BYTES` / `STRATAOCR_PREVIEW_TIMEOUT_S` | 10 MB / 60 | `/ocr/preview` limits |
 | `STRATAOCR_MAX_QUEUE` | 16 | bounded job queue; full queue => 503 `queue_full` |
+| `STRATAOCR_MAX_JOB_ATTEMPTS` | 3 | runs per job including retries (`POST /ocr/jobs/{id}/retry`), 1-20 |
 | `STRATAOCR_WORKERS` | 1 | OCR worker processes (one supervised child process each) |
 | `STRATAOCR_JOB_TIMEOUT_S` | 300 | per-job wall-clock limit; the worker child is killed => job `failed` / `timeout` |
 | `STRATAOCR_RENDER_CONCURRENCY` | 2 | render child processes for page images and `format=pdf` export (started on first use); a request waits up to `STRATAOCR_RENDER_TIMEOUT_S` for a free one, then 503 `queue_full` |
@@ -170,11 +171,12 @@ down), `worker_crashed` (the worker child process died while processing the job)
 | DELETE | `/documents/{id}` | operator | deletes upload + all results, cancels queued jobs, audited |
 | GET | `/documents/{id}/export?format=json\|txt\|md\|csv\|html\|table_csv\|alto\|hocr\|pdf` | reviewer | latest succeeded job; file download (not enveloped). `alto` is ALTO v4 XML (`<id>.alto.xml`, validated against the ALTO 4.4 XSD), `hocr` is hOCR HTML (`<id>.hocr.html`); both carry boxes in original-page pixels and raw, uncalibrated scores. `pdf` (searchable PDF) is built in a render child process |
 | GET | `/documents/{id}/pages/{n}/image` | any key | page `n` (0-based) as grayscale PNG, decoded with the job limits so it matches result geometry; rendered in a render child and cached on disk; 404 `not_found` if out of range |
-| POST | `/ocr/jobs` | operator | body `{"document_id": "…"}`, optional `Idempotency-Key` header; 202 (200 on replay) |
+| POST | `/ocr/jobs` | operator | body `{"document_id": "…", "profile": "fast"\|"balanced"\|"accurate"}` (`profile` optional, default `balanced`), optional `Idempotency-Key` header; 202 (200 on replay) |
 | GET | `/ocr/jobs` | any key | `limit`, `offset`, `status`, `document_id` |
-| GET | `/ocr/jobs/{id}` | any key | status, error, timestamps, `progress` |
+| GET | `/ocr/jobs/{id}` | any key | status, error, timestamps, `progress`, `profile`, `attempts` |
 | POST | `/ocr/jobs/{id}/cancel` | operator | queued: cancelled immediately; running: signalled (takes effect at the next pipeline checkpoint) |
-| GET | `/ocr/jobs/{id}/result` | any key | versioned `OCRResult` (409 unless succeeded) |
+| GET | `/ocr/jobs/{id}/result` | any key | versioned `OCRResult` (409 unless `succeeded` or `partial`) |
+| POST | `/ocr/jobs/{id}/retry` | operator | run a `failed`, `cancelled` or `partial` job again: same document, same profile, whole document; 202. 409 for other statuses or at `STRATAOCR_MAX_JOB_ATTEMPTS`; 503 `queue_full` leaves the job unchanged. Audited (`job.retry`) |
 | POST | `/ocr/preview` | operator | synchronous single image, max 10 MB, PDFs rejected, one at a time, time-limited; nothing stored |
 | GET | `/experiments` | admin | runs from `artifacts/tracking.sqlite` (run directories omitted) |
 | GET | `/experiments/{run_id}/metrics` | admin | metric series |
@@ -215,6 +217,28 @@ down), `worker_crashed` (the worker child process died while processing the job)
 
 Job `progress` is `{"stage": <status>, "fraction": 0.0 | null | 1.0}`. The pipeline does not report
 per-page progress yet, so `fraction` is `null` while running.
+
+Job statuses: `queued`, `running`, `succeeded`, `partial`, `failed`, `cancelled` (REQ-BAT-001).
+- **`partial`**: at least one page failed and at least one was read. The result is stored and served; each failed
+  page has `error` (`{code, message}`) and no blocks. Exports use it like a succeeded result.
+- **`failed`** when every page failed: the job error is the first page's error and no result is kept.
+- **Retry** (`POST /ocr/jobs/{id}/retry`) reprocesses the whole document. Processing is deterministic, so pages that
+  succeeded before produce the same output. A previous partial result is not served while the retry runs.
+
+### Pipeline profiles (spec §14.2, ADR-0028)
+`/capabilities` lists `profiles` with descriptions and settings. A profile is a preset over the **same** active
+models (StrataOCR has one detector and one recognizer size). The job's profile is recorded on the job and in the result
+(`profile`, result schema 1.2). Measured on the real validation split (220 pages, ADR-0028):
+
+| Profile | Settings | Real page CER (validation / test) | Time vs balanced |
+|---|---|---|---|
+| `fast` | no layout model (geometric reading order, rule-based tables), axis-vote orientation | 0.340\* / 0.383 | about 0.85–0.95× |
+| `balanced` (default) | all stages; crop padding 0.15 | 0.319 / 0.383 | 1× |
+| `accurate` | balanced + recognition TTA (crop paddings 0.10 and 0.20, highest score kept) | 0.314 / 0.377 | about 2.5–3× |
+
+\*Measured with the previous crop padding (0.25). Times come from one process on a shared Apple M4 host and are
+indicative only. `fast` gives no layout block types and no learned tables. No profile changes the models, and none
+uses a language model.
 
 Idempotency: the same `Idempotency-Key` in the same workspace returns the original job (even if it
 has finished); with a different `document_id` it returns 409 `conflict`. Keys are per workspace. A request
@@ -261,10 +285,12 @@ with StrataOCRClient("http://127.0.0.1:8765", api_key=KEY, timeout=30.0) as clie
     print(result.text, [w.code for w in result.warnings])
 
     doc = client.upload_document("scan.pdf")
-    job = client.create_job(doc.id)                # Idempotency-Key auto-generated
+    job = client.create_job(doc.id, profile="balanced")  # Idempotency-Key auto-generated
     job = client.wait_for_job(job.id, poll_interval=1.0, timeout=600)
-    if job.status == "succeeded":
+    if job.status in ("succeeded", "partial"):      # partial: failed pages carry `error`
         md = client.export(doc.id, "md")
+    elif job.status == "failed":
+        client.retry_job(job.id)                   # same document and profile; limited attempts
     client.delete_document(doc.id)
 ```
 
@@ -272,7 +298,8 @@ SDK exceptions (all subclass `StrataOCRError` with `.code`, `.status`, `.request
 `AuthenticationError` (401), `PermissionDeniedError` (403), `NotFoundError` (404), `ConflictError` (409),
 `RateLimitError` (429, `.retry_after`), `ValidationError` (400/413/422), `ServerError` (5xx incl.
 `queue_full`, `model_unavailable`), `TimeoutError` (client timeout, `wait_for_job` timeout, 504; also a
-builtin `TimeoutError`), `JobFailedError` (from `ocr_image`/`ocr_pdf` when the job fails).
+builtin `TimeoutError`), `JobFailedError` (from `ocr_image`/`ocr_pdf` when the job fails; a `partial` job
+returns its result unless `allow_partial=False`).
 
 The SDK never retries automatically. To retry `create_job` safely, pass the same `idempotency_key`.
 Uploads are not idempotent; retrying an upload creates a second document. Inject a transport with
@@ -290,6 +317,23 @@ additive, and older stored results still validate.
     deterministic, not a probability.
   These are raw per-character recognizer scores (not calibrated). A span marks characters whose score is below the
   review threshold. `Line.low_confidence` keeps its meaning (line or word mean below the threshold).
+- **1.2** (2026-12-04, spec v2 §14.2): `profile`, the pipeline profile that produced the result (`null` in older
+  results).
+- **1.3** (2026-12-04, spec v2 §7.7/§14.4, ADR-0029):
+  - `Word.calibrated_confidence`: the probability that the word is read correctly;
+  - `Line.calibrated_confidence`: the mean over the line's words;
+  - `OCRResult.calibration`: `{report_id, method, target}`.
+  These are filled only when a calibration fitted on real validation pages (`strataocr calibrate`) exists for
+  exactly the detector, recognizer and settings that produced the result. Otherwise they are `null`. The current
+  calibration covers the default `balanced` profile: ECE on the real test split went from 0.48 (raw) to 0.03.
+
+## OpenAPI document and changelog (spec §16.4)
+`docs/api/openapi.json` is generated from the app (`make openapi`, sorted keys, byte-stable) and committed. The
+test `tests/unit/test_openapi.py` fails when it is stale, or when its SHA-256 prefix has no line below: every API
+change needs a note.
+- `f3d47df6f9ae` (2026-12-04): first committed document. Since the previous release: `profile` on `POST /ocr/jobs`
+  and `POST /ocr/preview`; `POST /ocr/jobs/{id}/retry`; job statuses `partial`; job fields `profile` and `attempts`;
+  `/capabilities` `profiles`.
 
 ## Operational notes and known limitations
 
