@@ -16,7 +16,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 export function Card({ title, children, className = "", actions }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={title ? id : undefined} className={`rounded-xl border border-slate-200 bg-card p-5 ${className}`}>
+    <section aria-labelledby={title ? id : undefined} className={`border border-slate-200 bg-card p-5 ${className}`}>
       {title || actions ? (
         <div className="mb-3 flex items-center justify-between gap-2">
           {title ? (
@@ -107,7 +107,7 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = "secondary", className = "", ...props }, ref) {
   const base =
-    "inline-flex items-center justify-center gap-1 rounded-full px-4 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-clay disabled:cursor-not-allowed disabled:opacity-50";
+    "inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-clay disabled:cursor-not-allowed disabled:opacity-50";
   const styles = {
     primary: "bg-slate-900 text-slate-50 hover:bg-clay-dark",
     secondary: "border border-slate-300 bg-card text-slate-900 hover:border-slate-900",
@@ -271,7 +271,7 @@ export const EXPERIMENTAL_BANNER_TEXT =
 
 export function ExperimentalBanner({ details }: { details?: ReactNode }) {
   return (
-    <div role="note" aria-label="Model quality warning" className="mb-4 rounded-md border-l-4 border-amber-600 bg-amber-50 p-3 text-sm text-amber-950">
+    <div role="note" aria-label="Model quality warning" className="mb-5 border border-l-4 border-amber-200 border-l-amber-600 bg-amber-50 p-4 text-sm text-amber-950">
       <p className="font-semibold">{EXPERIMENTAL_BANNER_TEXT}</p>
       {details ? <div className="mt-1">{details}</div> : null}
     </div>

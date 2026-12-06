@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StrataOCR: Production Setup Guide</title>
+<!-- Source of studio/public/strataocr-setup-guide.pdf. Rebuild with: cd studio && npm run guide:pdf
+     Every command comes from README.md, the Makefile, docs/deployment/README.md or docs/operations/production.md.
+     Change those first, then this file. No external assets: system fonts only. -->
+<style>
+  @page { size: A4; margin: 20mm 18mm 20mm 18mm; }
+  :root { --ink:#17150f; --muted:#5c5648; --line:#d8d0bd; --paper:#f5f1e8; --clay:#b04a2a; --ochre:#c28424; --sand:#dcb877; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink); margin: 0; }
+  h1, h2, h3 { font-family: ui-serif, "New York", "Iowan Old Style", Palatino, Georgia, serif; font-weight: 500; letter-spacing: -0.01em; }
+  h2 { font-size: 20pt; line-height: 1.15; margin: 0 0 4mm; padding-top: 2mm; break-before: page; }
+  h2 .n { display: block; font: 600 8.5pt ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--clay); margin-bottom: 2mm; }
+  h3 { font-size: 13pt; margin: 7mm 0 2mm; break-after: avoid; }
+  p { margin: 0 0 3mm; }
+  ul, ol { margin: 0 0 3mm; padding-left: 5.5mm; }
+  li { margin-bottom: 1.2mm; }
+  code { font: 9pt ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #ebe5d6; padding: 0.3mm 1.2mm; }
+  pre { font: 8.6pt/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--ink); color: #efe9da; padding: 3.5mm 4mm; margin: 0 0 4mm; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; }
+  pre code { background: none; padding: 0; color: inherit; font: inherit; }
+  pre .c { color: #a39b88; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 4mm; font-size: 9.5pt; break-inside: avoid; }
+  th { text-align: left; font: 600 8pt ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--ink); padding: 1.5mm 2mm 1.5mm 0; }
+  td { border-bottom: 1px solid var(--line); padding: 1.8mm 2mm 1.8mm 0; vertical-align: top; }
+  .note { border: 1px solid var(--line); border-left: 4px solid var(--ochre); background: #fbf9f3; padding: 3mm 4mm; margin: 0 0 4mm; break-inside: avoid; }
+  .note.warn { border-left-color: var(--clay); }
+  .note strong { display: block; margin-bottom: 0.5mm; }
+  .check { list-style: none; padding: 0; }
+  .check li { padding-left: 7mm; position: relative; margin-bottom: 2mm; break-inside: avoid; }
+  .check li::before { content: ""; position: absolute; left: 0; top: 0.8mm; width: 3.4mm; height: 3.4mm; border: 1px solid var(--ink); }
+
+  /* cover */
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: space-between; break-after: page; }
+  .brand { display: flex; align-items: center; gap: 3mm; font-weight: 650; font-size: 13pt; }
+  .cover h1 { font-size: 40pt; line-height: 1.02; letter-spacing: -0.025em; margin: 0 0 6mm; }
+  .cover h1 em { color: var(--clay); }
+  .cover .lead { font-size: 13pt; line-height: 1.5; color: var(--muted); max-width: 135mm; }
+  .strata { display: grid; gap: 1.5mm; margin-top: 12mm; }
+  .strata i { display: block; height: 5mm; }
+  .meta { font: 8.5pt ui-monospace, Menlo, Consolas, monospace; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 3mm; }
+  .toc { break-after: page; }
+  .toc h2 { break-before: auto; }
+  .toc ol { list-style: none; padding: 0; margin: 0; }
+  .toc li { display: flex; gap: 4mm; border-bottom: 1px solid var(--line); padding: 2.6mm 0; margin: 0; font-size: 11.5pt; }
+  .toc li span { font: 9pt ui-monospace, Menlo, Consolas, monospace; color: var(--clay); width: 8mm; padding-top: 0.6mm; }
+  .first { break-before: auto; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 32 32"><rect width="32" height="32" fill="#17150f"/><path d="M7 10.5h18" stroke="#dcb877" stroke-width="3" stroke-linecap="round"/><path d="M7 16h13" stroke="#c28424" stroke-width="3" stroke-linecap="round"/><path d="M7 21.5h18" stroke="#b04a2a" stroke-width="3" stroke-linecap="round"/></svg>
+    StrataOCR
+  </div>
+  <div>
+    <h1>Production<br>setup guide. <em>End to end.</em></h1>
+    <p class="lead">How to install StrataOCR, train and check its models, package them, and run the API and Studio on your own servers, including the parts that keep it safe to operate.</p>
+    <div class="strata"><i style="background:#dcb877;width:100%"></i><i style="background:#c28424;width:82%"></i><i style="background:#b04a2a;width:64%"></i><i style="background:#3d5361;width:46%"></i></div>
+  </div>
+  <div class="meta"><span>Open source · Apache 2.0 · self-hosted</span><span>For developers and operators</span></div>
+</section>
+
+<section class="toc">
+  <h2><span class="n">Contents</span>What this guide covers</h2>
+  <ol>
+    <li><span>01</span>What you are deploying, and its current limits</li>
+    <li><span>02</span>Requirements</li>
+    <li><span>03</span>Install and verify</li>
+    <li><span>04</span>Train, evaluate and promote models</li>
+    <li><span>05</span>Package the models as a signed bundle</li>
+    <li><span>06</span>Deploy: container, plain process, or offline</li>
+    <li><span>07</span>Studio and the HTTPS reverse proxy</li>
+    <li><span>08</span>Users, API keys and two-factor sign-in</li>
+    <li><span>09</span>Configuration</li>
+    <li><span>10</span>Monitoring and capacity</li>
+    <li><span>11</span>Backup, restore, upgrades and rollback</li>
+    <li><span>12</span>Incident response</li>
+    <li><span>13</span>Go-live checklist</li>
+  </ol>
+</section>
+
+<h2 class="first"><span class="n">01</span>What you are deploying, and its current limits</h2>
+<p>StrataOCR is a self-hosted OCR system. Its text detector and line recogniser are neural networks whose architecture lives in the repository and whose weights you train yourself from random initialisation. No external OCR engine, cloud service or pretrained OCR weights are used, and nothing calls out to the network while it runs.</p>
+<table>
+  <tr><th>Part</th><th>What it is</th><th>Where it runs</th></tr>
+  <tr><td>CLI (<code>strataocr</code>)</td><td>Training, evaluation, model registry, one-off OCR, administration</td><td>Build machine and servers</td></tr>
+  <tr><td>API (<code>strataocr serve</code>)</td><td>REST API under <code>/api/v1</code> with supervised worker processes</td><td>Server</td></tr>
+  <tr><td>Studio</td><td>Static web app for upload, review, correction and administration</td><td>Served by your web server</td></tr>
+  <tr><td>Model bundle</td><td>The active model versions plus a registry, checksummed and optionally signed</td><td>Mounted read-only on servers</td></tr>
+  <tr><td>Data directory</td><td>Metadata database, uploads, results, page cache</td><td>Server volume; back it up</td></tr>
+</table>
+<div class="note warn"><strong>The deployment machinery is ready. The models are not.</strong>The project is a research build. Models have so far been trained on synthetic pages and measured on real scanned books, where the character error rate is still high. No language is marked as supported. Deploy it to evaluate, to build on, or for work where you check the output, and measure it on your own documents (section 04) before depending on it. <code>strataocr release check</code> is the only production-readiness verdict, and today it does not pass.</div>
+<p>The ten languages under evaluation are English, Hindi, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam and Punjabi. The measured error for each is reported by the running server at <code>GET /api/v1/capabilities</code> and in Studio.</p>
+
+<h2><span class="n">02</span>Requirements</h2>
+<table>
+  <tr><th>Need</th><th>Detail</th></tr>
+  <tr><td>Python</td><td>3.11 to 3.13 for a source install. The offline bundle targets Python 3.13 with <code>venv</code>.</td></tr>
+  <tr><td>Disk</td><td>About 3 GB for the install and smoke models; more for datasets and release-candidate training runs.</td></tr>
+  <tr><td>Memory</td><td>Each OCR worker holds its own copy of the models: about 1.5 to 2 GB measured for the full model stack. The compose file caps the container at 6 GB.</td></tr>
+  <tr><td>Text shaping</td><td>Indic scripts need libraqm. macOS: <code>brew install fribidi</code>. Debian or Ubuntu: <code>apt install libraqm0</code>.</td></tr>
+  <tr><td>Compute</td><td>CPU works everywhere and is what containers use. Apple MPS and CUDA are detected automatically for training and inference.</td></tr>
+  <tr><td>Studio build</td><td>Node 22 and npm 10 on the machine that builds Studio. Not needed on the server.</td></tr>
+  <tr><td>Containers</td><td>Docker with the compose plugin, only if you choose the container deployment.</td></tr>
+</table>
+<p>A sensible layout is two roles: a <strong>build machine</strong> (has the repository, trains and evaluates models, produces bundles and the image) and one or more <strong>servers</strong> (run the API and serve Studio, never train, never modify models).</p>
+
+<h2><span class="n">03</span>Install and verify</h2>
+<pre><code>git clone https://github.com/DhiravPatel/StrataOCR.git
+cd StrataOCR
+make install                  <span class="c"># virtual environment, editable install, pinned open fonts</span>
+.venv/bin/strataocr doctor    <span class="c"># backend (CPU / MPS / CUDA), text shaping, fonts</span>
+make test-unit                <span class="c"># optional: confirm the installation is healthy</span></code></pre>
+<p><code>make install</code> downloads the open-licence fonts pinned by SHA-256 in <code>configs/fonts/inventory.yaml</code>; they are used to generate training pages. <code>doctor</code> reports anything missing in plain language. Resolve its findings before training.</p>
+
+<h2><span class="n">04</span>Train, evaluate and promote models</h2>
+<p>The repository contains no weights. A server needs at least a detector and a recogniser that you trained.</p>
+<h3>Smoke models: prove the chain works</h3>
+<pre><code>make synthetic-smoke            <span class="c"># synthetic text lines, deterministic and seed-pinned</span>
+make dataset-validate           <span class="c"># licence, integrity, Unicode and leakage checks (fails closed)</span>
+make train-recognition-smoke    <span class="c"># trains the recogniser; exports and registers an artifact</span>
+make synthetic-pages-smoke
+make train-detection-smoke      <span class="c"># trains the detector</span>
+
+.venv/bin/strataocr models list
+.venv/bin/strataocr models activate &lt;version&gt;        <span class="c"># once for each family</span>
+.venv/bin/strataocr ocr image page.png -o result.json</code></pre>
+<p>Smoke models take minutes and are only good for testing the installation. Studio and the API label them as experimental.</p>
+<h3>Release candidates: models worth measuring</h3>
+<pre><code>make release-rc     <span class="c"># = strataocr release build-rc --plan configs/release/rc1.yaml</span></code></pre>
+<p>A release candidate is trained, evaluated and exported in a clean <code>git worktree</code> of the current commit under <code>artifacts/rc/</code>, so edits in your checkout cannot leak into it. The build is long (hours), resumable, and writes <code>report.md</code> with what it measured. Commit your tree first: a model trained from a dirty tree cannot be promoted to stable.</p>
+<h3>Measure on real pages</h3>
+<p>Synthetic scores say little about real documents. Evaluate on real, licence-verified pages that the model has never seen. Tune on the validation split and use the test split once for the final number.</p>
+<pre><code>.venv/bin/strataocr evaluate-pages --manifest &lt;real manifest.yaml&gt; --split validation
+.venv/bin/strataocr compare-pages A.json B.json      <span class="c"># paired comparison of two candidates</span></code></pre>
+<p>Every dataset needs a manifest that passes <code>strataocr dataset validate</code>. Data with an unknown or unverified licence is refused.</p>
+<h3>Promote deliberately</h3>
+<pre><code>.venv/bin/strataocr models compare &lt;current&gt; &lt;new&gt;
+.venv/bin/strataocr models promote &lt;new&gt; --to candidate
+.venv/bin/strataocr release check --run-tests -o benchmarks/reports/release-gates.json
+.venv/bin/strataocr models promote &lt;new&gt; --to stable --yes     <span class="c"># audited; a human decision</span></code></pre>
+<p><code>release check</code> exits 0 only when every required gate passes: tests, real-data evaluation, a clean training commit, a verified container build, deployment evidence, and quality targets that you declare in <code>configs/release/quality-targets.yaml</code>. Treat its output as the answer to "is this ready?".</p>
+
+<h2><span class="n">05</span>Package the models as a signed bundle</h2>
+<p>Servers do not get your whole <code>artifacts/</code> directory. They get a <strong>model bundle</strong>: only the active versions, each verified against its provenance checksum, plus a fresh registry that lists only them.</p>
+<pre><code>make model-bundle      <span class="c"># writes and verifies dist/model-bundle</span></code></pre>
+<p><code>BUNDLE_MANIFEST.json</code> records the SHA-256 of every model file and the expected registry content. <code>strataocr models verify-bundle</code> rejects missing, changed or extra files and registry edits.</p>
+<h3>Sign it (recommended for production)</h3>
+<pre><code><span class="c"># once, on the build machine; keep the private key off servers</span>
+export STRATAOCR_SIGNING_PASSPHRASE=...     <span class="c"># encrypts the private key</span>
+.venv/bin/strataocr models keygen --out ~/.config/strataocr/keys
+
+make model-bundle
+.venv/bin/strataocr models sign-bundle dist/model-bundle \
+    --key ~/.config/strataocr/keys/signing-&lt;id&gt;.pem
+.venv/bin/strataocr models verify-bundle dist/model-bundle \
+    --trusted-keys &lt;dir containing &lt;id&gt;.pub&gt;</code></pre>
+<p>On servers, place the <code>.pub</code> files in a directory and set <code>STRATAOCR_TRUSTED_KEYS</code> to it (compose: <code>STRATAOCR_TRUSTED_KEYS_DIR</code>). The server then refuses to start unless the bundle is signed by a trusted key, and <code>/api/v1/health/ready</code> reports <code>bundle_signed_by</code>.</p>
+
+<h2><span class="n">06</span>Deploy: container, plain process, or offline</h2>
+<h3>Option A: container with compose</h3>
+<pre><code>make docker-build       <span class="c"># hash-locked, digest-pinned image, smoke-tested</span>
+make model-bundle
+export STRATAOCR_SECRET_KEY=$(.venv/bin/strataocr admin secret-keygen | cut -d= -f2)
+docker compose -f deployment/compose/docker-compose.yml up -d --wait</code></pre>
+<p>What the compose file gives you:</p>
+<ul>
+  <li>the port published on <code>127.0.0.1</code> only (default 8765, change with <code>STRATAOCR_PORT</code>);</li>
+  <li>the model bundle mounted read-only (<code>STRATAOCR_BUNDLE</code>, default <code>dist/model-bundle</code>);</li>
+  <li>a non-root user, read-only root filesystem, <code>no-new-privileges</code>, all capabilities dropped, CPU and memory limits (<code>STRATAOCR_CPUS</code>, <code>STRATAOCR_MEMORY</code>);</li>
+  <li>a refusal to start without <code>STRATAOCR_SECRET_KEY</code>, so the key that protects two-factor seeds never sits on the data volume. Keep it in your secret store.</li>
+</ul>
+<p>Two volumes matter: <code>/data</code> (metadata, uploads, results: back it up) and <code>/artifacts</code> (the bundle, read-only).</p>
+<h3>Option B: plain process</h3>
+<pre><code>.venv/bin/strataocr --artifacts &lt;bundle or artifacts dir&gt; serve \
+    --host 127.0.0.1 --port 8765 --data-dir /var/lib/strataocr</code></pre>
+<p>The server binds loopback by default. Binding any other address needs the explicit <code>--allow-public</code> flag; prefer keeping it on loopback behind the reverse proxy from section 07. Run it under your service manager so it restarts on failure.</p>
+<h3>Option C: a host with no network</h3>
+<p>On a connected machine with a clean, committed tree:</p>
+<pre><code>make offline-bundle PLATFORM=linux-x86_64      <span class="c"># or linux-aarch64</span></code></pre>
+<p>The bundle holds every Python wheel (downloaded with hash checking), the source, the pinned fonts, a model bundle, an installer and checksums. Copy the directory to the target, then:</p>
+<pre><code>sh install.sh /opt/strataocr
+/opt/strataocr/venv/bin/strataocr --artifacts /opt/strataocr/artifacts \
+    serve --data-dir /opt/strataocr/data</code></pre>
+<p>The installer verifies <code>SHA256SUMS</code>, installs with <code>--no-index --require-hashes</code> and verifies the models. No network is used during installation or at inference time. For signed bundles, build with <code>scripts/offline_bundle.py --sign-key &lt;pem&gt;</code> and install with <code>STRATAOCR_TRUSTED_KEYS=&lt;dir&gt; sh install.sh</code>.</p>
+
+<h2><span class="n">07</span>Studio and the HTTPS reverse proxy</h2>
+<p>Studio is a static single-page app with no backend of its own. Build it on the build machine and copy <code>studio/dist</code> to the server.</p>
+<pre><code>cd studio
+npm install
+npm run build        <span class="c"># type-checks, then writes studio/dist</span></code></pre>
+<p>Serve Studio and the API from <strong>one origin</strong>: the proxy sends <code>/api/</code> to the API and serves Studio for everything else, returning <code>index.html</code> for unknown paths.</p>
+<pre><code>server {
+    listen 443 ssl;
+    server_name ocr.example.internal;
+    <span class="c"># ssl_certificate / ssl_certificate_key for your certificate</span>
+
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'" always;
+
+    location /api/ { proxy_pass http://127.0.0.1:8765; client_max_body_size 51m; }
+    location /     { root /srv/strataocr-studio/dist; try_files $uri /index.html; }
+}</code></pre>
+<ul>
+  <li><strong>TLS is required</strong> for anything other than <code>localhost</code>: session cookies are marked <code>Secure</code>.</li>
+  <li>If the proxy rewrites the <code>Host</code> header, list the public origin in <code>STRATAOCR_TRUSTED_ORIGINS</code>. Otherwise sign-in works but every change is rejected with 403 <code>csrf_failed</code>.</li>
+  <li><code>client_max_body_size</code> must be at least the upload limit (50 MB by default).</li>
+  <li>People reach the sign-in screen at <code>/signin</code>. The setup guide stays public at <code>/help</code>.</li>
+</ul>
+
+<h2><span class="n">08</span>Users, API keys and two-factor sign-in</h2>
+<p>People sign in to Studio with a username and password. Programs use API keys. Both belong to a workspace and carry one of four roles.</p>
+<table>
+  <tr><th>Role</th><th>Meant for</th></tr>
+  <tr><td><code>admin</code></td><td>Manages users, keys, policy and sees system details and the audit log</td></tr>
+  <tr><td><code>operator</code></td><td>Uploads documents and runs, retries and cancels jobs</td></tr>
+  <tr><td><code>reviewer</code></td><td>Corrects and approves annotations</td></tr>
+  <tr><td><code>readonly</code></td><td>Views documents and results only</td></tr>
+</table>
+<pre><code><span class="c"># first administrator (the password is generated and shown once)</span>
+strataocr admin create-user --workspace main --username alice --role admin \
+    --generate-password --data-dir /var/lib/strataocr
+
+<span class="c"># a key for an integration</span>
+strataocr admin create-key --workspace main --role operator --name billing-app \
+    --data-dir /var/lib/strataocr
+
+<span class="c"># require two-factor sign-in for admins (or: all)</span>
+strataocr admin mfa-policy --workspace main --set admin</code></pre>
+<p>With compose, run the same commands inside the container, for example <code>docker compose -f deployment/compose/docker-compose.yml exec strataocr strataocr admin create-key --workspace main --role admin --name ops --data-dir /data</code>.</p>
+<ul>
+  <li>Passwords and keys are shown once. Only hashes are stored.</li>
+  <li>Accounts lock for 15 minutes after 5 wrong passwords (both configurable).</li>
+  <li>Give each integration its own key with the lowest role that works, so one key can be revoked without affecting the rest.</li>
+  <li>Further users, password resets and key revocation can be done in Studio under Settings.</li>
+</ul>
+
+<h2><span class="n">09</span>Configuration</h2>
+<p>All settings are environment variables prefixed <code>STRATAOCR_</code>. The complete table is in <code>docs/api/README.md</code>. These are the ones that matter in production:</p>
+<table>
+  <tr><th>Variable</th><th>Default</th><th>What it controls</th></tr>
+  <tr><td><code>WORKERS</code></td><td>1</td><td>OCR worker processes. Each loads its own models (about 1.5 to 2 GB).</td></tr>
+  <tr><td><code>MAX_QUEUE</code></td><td>16</td><td>Waiting jobs. Beyond this, requests get 503 <code>queue_full</code>.</td></tr>
+  <tr><td><code>JOB_TIMEOUT_S</code></td><td>300</td><td>Hard time limit per job. The worker is killed and restarted on expiry.</td></tr>
+  <tr><td><code>MAX_UPLOAD_BYTES</code></td><td>50 MB</td><td>Upload limit. Keep the proxy limit at or above it.</td></tr>
+  <tr><td><code>MAX_PDF_PAGES</code></td><td>50</td><td>Pages per document.</td></tr>
+  <tr><td><code>RATE_LIMIT_PER_MINUTE</code></td><td>120</td><td>Requests per API key.</td></tr>
+  <tr><td><code>RETENTION_DAYS</code></td><td>0 (keep)</td><td>Delete documents older than this many days.</td></tr>
+  <tr><td><code>DEVICE</code></td><td>auto</td><td><code>cpu</code> in containers; MPS and CUDA are detected otherwise.</td></tr>
+  <tr><td><code>SECRET_KEY</code></td><td>none</td><td>Encrypts two-factor seeds. Supply it from a secret store.</td></tr>
+  <tr><td><code>TRUSTED_KEYS</code></td><td>none</td><td>Directory of public keys. When set, only signed bundles are served.</td></tr>
+  <tr><td><code>TRUSTED_ORIGINS</code></td><td>empty</td><td>Public origin, when the proxy rewrites <code>Host</code>.</td></tr>
+  <tr><td><code>SESSION_IDLE_MINUTES</code> / <code>SESSION_MAX_HOURS</code></td><td>30 / 12</td><td>Browser session lifetime.</td></tr>
+</table>
+<p>Memory is not capped by the application. Use the container or cgroup limit. Three pipeline profiles (<code>fast</code>, <code>balanced</code>, <code>accurate</code>) can be chosen per job; all return the same result format.</p>
+
+<h2><span class="n">10</span>Monitoring and capacity</h2>
+<table>
+  <tr><th>Endpoint</th><th>Use</th></tr>
+  <tr><td><code>GET /api/v1/health/live</code></td><td>Process is up. Use for restarts and the container health check.</td></tr>
+  <tr><td><code>GET /api/v1/health/ready</code></td><td>Models resolve and workers are available; 503 otherwise. Use for load balancer checks.</td></tr>
+  <tr><td><code>GET /api/v1/metrics</code></td><td>Prometheus text, admin only: request counts and latency by route, queue depth, jobs by status, worker restarts.</td></tr>
+  <tr><td><code>GET /api/v1/system</code></td><td>Admin only: backend, CPU, memory, worker processes.</td></tr>
+</table>
+<p>Logs are JSON lines on standard error with a request id, route, status and duration. Document text, keys and full file names are never logged.</p>
+<p><strong>Alert on:</strong> rising <code>strataocr_worker_restarts</code> (crashes or timeouts), <code>strataocr_queue_depth</code> near capacity, and a high rate of 5xx responses.</p>
+<p><strong>Capacity:</strong> run <code>make benchmark</code> on your own hardware with your own documents. It reports pages per second, latency percentiles, per-stage time and peak memory. Do not plan from another machine's numbers.</p>
+
+<h2><span class="n">11</span>Backup, restore, upgrades and rollback</h2>
+<pre><code>strataocr backup --data-dir /var/lib/strataocr -o backups/strata-$(date +%F).tar.gz
+strataocr restore backups/strata-2026-11-25.tar.gz /srv/strataocr-restored   <span class="c"># target must be empty</span></code></pre>
+<ul>
+  <li>Backups are safe to take while the service runs. Every file in the archive is checksummed, and restore refuses tampered archives and non-empty targets.</li>
+  <li>Backups contain password and key hashes. Store and move them as sensitive data.</li>
+  <li><strong>The two-factor key is deliberately not in the backup.</strong> Keep <code>STRATAOCR_SECRET_KEY</code> in your secret store. If you restore without it, enrolled users see 503 <code>mfa_unavailable</code> until an admin runs <code>strataocr admin reset-mfa --username &lt;user&gt;</code> and they enrol again.</li>
+  <li>Browser sessions are never archived: after a restore, everyone signs in again.</li>
+  <li>Schedule daily backups and test a restore at least monthly.</li>
+</ul>
+<h3>Upgrades</h3>
+<p>Back up first. Model artifacts are immutable and versioned; a new model reaches servers as a new bundle. Promotion and rollback are command-line only and are audited.</p>
+<h3>Rollback</h3>
+<pre><code>strataocr models rollback &lt;family&gt; --yes</code></pre>
+<p>Workers check the active versions before each job and reload on their own. No restart is needed.</p>
+
+<h2><span class="n">12</span>Incident response</h2>
+<ol>
+  <li><strong>Start from the request id.</strong> Clients receive <code>X-Request-ID</code>; filter the logs by it, and check <code>/metrics</code>.</li>
+  <li><strong>Workers crash repeatedly.</strong> The job error is <code>worker_crashed</code>. Isolate the input document: parsing and decoding faults stay inside the child process.</li>
+  <li><strong>A key may have leaked.</strong> Revoke it at once with <code>DELETE /api/v1/admin/keys/{id}</code> or in Studio, then review <code>GET /api/v1/audit</code>.</li>
+  <li><strong>An account may be compromised.</strong> Disable it with <code>strataocr admin set-user --username &lt;user&gt; --disable</code>, which signs out every session, then <code>strataocr admin reset-password --username &lt;user&gt; --generate-password</code>, and review the audit log for that user. Repeated <code>auth.login_failed</code> events marked locked mean someone is guessing passwords.</li>
+  <li><strong>A model release is bad.</strong> Roll back as in section 11.</li>
+</ol>
+
+<h2><span class="n">13</span>Go-live checklist</h2>
+<ul class="check">
+  <li>Models were trained from a clean commit and evaluated on real, held-out pages from your own kind of documents.</li>
+  <li><code>strataocr release check --run-tests</code> was run, and you have read every gate it reports. Any gate you accept as failing is a written, deliberate decision.</li>
+  <li>The model bundle is signed, and servers have <code>STRATAOCR_TRUSTED_KEYS</code> set. The private signing key is not on any server.</li>
+  <li>The API listens on loopback only, behind an HTTPS reverse proxy that serves Studio from the same origin.</li>
+  <li><code>STRATAOCR_SECRET_KEY</code> comes from a secret store and is kept separately from backups.</li>
+  <li>The first admin has changed the generated password. Two-factor sign-in is required for admins.</li>
+  <li>Each integration has its own API key with the lowest role that works.</li>
+  <li>Worker count and memory limits match what you measured with <code>make benchmark</code>.</li>
+  <li>Readiness, queue depth, worker restarts and 5xx rate are monitored and alert someone.</li>
+  <li>Backups run daily, and a restore has been tested.</li>
+  <li>A retention period is set if documents must not be kept forever.</li>
+  <li>The people using the output know the measured error for their language and document type.</li>
+</ul>
+
+</body>
+</html>

@@ -10,7 +10,7 @@ import { CodeField, MfaEnrollmentPanel, RecoveryCodesPanel } from "../components
 type Method = "password" | "api_key";
 
 const INPUT =
-  "mt-1 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-clay";
+  "mt-1 w-full border border-slate-400 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-clay";
 
 /** Seconds left until `until` (ms since epoch), ticking once per second; 0 when no wait is pending. */
 function useCountdown(until: number | null): number {
@@ -267,7 +267,7 @@ export function SignIn() {
 
   return (
     <main id="main" className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <div className="studio-enter w-full max-w-md rounded-2xl border border-slate-200 bg-card p-8">
+      <div className="studio-enter w-full max-w-md border border-slate-200 bg-card p-8">
         <Link to="/" className="mb-3 inline-block text-sm text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline">
           ← About StrataOCR
         </Link>

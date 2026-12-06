@@ -43,6 +43,7 @@ requests same-origin `/api/v1/...`, so no CORS configuration is needed on the AP
 | `npm test` | `vitest run` (jsdom, mocked `fetch`; no server needed) |
 | `npm run build` | typecheck + production build into `studio/dist` |
 | `npm run preview` | serve `dist/` on http://127.0.0.1:4173 with the same `/api` proxy |
+| `npm run guide:pdf` | renders `../docs/guide/setup-guide.html` to `public/strataocr-setup-guide.pdf` (headless Chromium, no network); the PDF is the download on the public `/help` page, so rerun it after editing the guide |
 | `npm run e2e` | real-browser journeys against the real API and real models (see below); also `make studio-e2e` |
 
 ## End-to-end tests (real API, real models, headless Chromium)

@@ -5,6 +5,7 @@ import { Layout } from "./components/Layout";
 import { Loading } from "./components/ui";
 import { SignIn } from "./pages/SignIn";
 import { Landing } from "./pages/Landing";
+import { Help } from "./pages/Help";
 import { Dashboard } from "./pages/Dashboard";
 import { Workspace } from "./pages/Workspace";
 import { Documents } from "./pages/Documents";
@@ -28,6 +29,8 @@ export function AppRoutes() {
       </main>
     );
   }
+  // The setup guide is public documentation: the same page signed in or out.
+  if (pathname === "/help") return <Help />;
   if (!identity) {
     // Signed out: "/" is the public landing page; every other path (deep links, /signin) asks to sign in and
     // keeps the URL, so the user lands where they were going. An ended session goes straight back to sign-in.

@@ -57,9 +57,33 @@ describe("landing page", () => {
     expect(main.textContent ?? "").not.toMatch(/\d+(\.\d+)?\s*% (accura|precis)/i);
   });
 
-  it("leads to sign-in, and back", async () => {
+  it("offers setup help instead of sign-in: the product is self-hosted", async () => {
     renderAt("/", [SIGNED_OUT, READY]);
-    await userEvent.click(await screen.findByRole("link", { name: "Sign in" }));
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("link", { name: /sign in/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /open studio/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download the PDF guide" })).toHaveAttribute("href", "/strataocr-setup-guide.pdf");
+    await userEvent.click(screen.getByRole("link", { name: "Help" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /From a clone to your own OCR server/ })).toBeInTheDocument();
+  });
+
+  it("the help page lists the seven setup steps, real commands and the PDF download", async () => {
+    renderAt("/help", [SIGNED_OUT, READY]);
+    const steps = within(await screen.findByRole("navigation", { name: "Steps" })).getAllByRole("link");
+    expect(steps).toHaveLength(7);
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(7);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("main")).toHaveTextContent("make install");
+    expect(screen.getByRole("main")).toHaveTextContent("strataocr admin create-user");
+    for (const link of screen.getAllByRole("link", { name: /PDF/ })) {
+      expect(link).toHaveAttribute("href", "/strataocr-setup-guide.pdf");
+      expect(link).toHaveAttribute("download");
+    }
+    expect(screen.getByRole("button", { name: "Copy Install commands" })).toBeInTheDocument();
+  });
+
+  it("sign-in stays reachable at /signin and links back to the landing page", async () => {
+    renderAt("/signin", [SIGNED_OUT, READY]);
     expect(await screen.findByRole("heading", { name: "Sign in to StrataOCR Studio" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: /About StrataOCR/ }));
     expect(await screen.findByRole("heading", { level: 1, name: /Read every layer of the page/ })).toBeInTheDocument();

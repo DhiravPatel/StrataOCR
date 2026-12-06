@@ -29,3 +29,108 @@
 .studio-enter {
   animation: studio-enter 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+
+/* ---------------------------------------------------------------- form controls
+   One look for every text field, dropdown and text area in Studio. Written as element selectors (not utilities) so
+   the many per-page class strings do not need to agree; widths and margins set by those classes still apply. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+select,
+textarea {
+  appearance: none;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid #c2b9a3;
+  border-radius: 0;
+  background-color: #fff;
+  color: #17150f;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  box-shadow: inset 0 1px 0 rgba(23, 21, 15, 0.03);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background-color 0.15s;
+}
+textarea {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  line-height: 1.5;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #8f8775;
+  opacity: 1;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+  border-color: #17150f;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #b04a2a;
+  box-shadow: 0 0 0 3px rgba(176, 74, 42, 0.22);
+}
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background-color: #ebe5d6;
+  color: #736c5c;
+  cursor: not-allowed;
+}
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: #b91c1c;
+}
+
+/* Dropdowns: our own chevron instead of the platform arrow. */
+select:not([multiple]):not([size]) {
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%2317150f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  cursor: pointer;
+}
+
+/* File pickers: a dashed drop area with a solid button. */
+input[type="file"] {
+  max-width: 100%;
+  padding: 0.375rem;
+  border: 1px dashed #c2b9a3;
+  background: #fff;
+  font-size: 0.875rem;
+  color: #5c5648;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+input[type="file"]:hover {
+  border-color: #17150f;
+}
+input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 0;
+  background: #17150f;
+  color: #f5f1e8;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+input[type="file"]:hover::file-selector-button {
+  background: #8f3a1f;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #b04a2a;
+  cursor: pointer;
+}
+input[type="range"] {
+  accent-color: #b04a2a;
+}

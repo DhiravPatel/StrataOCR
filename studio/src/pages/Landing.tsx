@@ -472,7 +472,10 @@ const LANGS: [string, string][] = [
   ["ਪੰਜਾਬੀ", "pa"],
 ];
 
-function Mark() {
+/** The full production guide, built from `docs/guide/setup-guide.html` by `npm run guide:pdf`. */
+export const GUIDE_PDF = "/strataocr-setup-guide.pdf";
+
+export function Mark() {
   return (
     <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
       <rect width="32" height="32" rx="7" fill="#17150f" />
@@ -483,7 +486,7 @@ function Mark() {
   );
 }
 
-const Arrow = () => (
+export const Arrow = () => (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
     <path d="M2 7h10M8 3l4 4-4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
@@ -536,9 +539,10 @@ export function Landing() {
             <a href="#features">Why it's different</a>
             <a href="#developers">Developers</a>
             <a href="#status">Status</a>
+            <Link to="/help">Help</Link>
           </nav>
-          <Link to="/signin" className="lp-btn lp-btn-ink lp-btn-sm">
-            Sign in
+          <Link to="/help" className="lp-btn lp-btn-ink lp-btn-sm">
+            Set it up <Arrow />
           </Link>
         </div>
       </header>
@@ -549,7 +553,7 @@ export function Landing() {
             <div>
               <p className="lp-pill lp-eyebrow lp-rise" style={delay(0)}>
                 <i className="lp-dot" aria-hidden="true" />
-                Self-hosted OCR · research build
+                Open source · self-hosted OCR · research build
               </p>
               <h1 id="lp-title" className="lp-h1 lp-rise" style={delay(1)}>
                 Read every layer of the page. <em>On your own machine.</em>
@@ -559,8 +563,8 @@ export function Landing() {
                 repository. No cloud OCR, no borrowed weights, and no network calls while it runs.
               </p>
               <div className="lp-cta lp-rise" style={delay(3)}>
-                <Link to="/signin" className="lp-btn lp-btn-ink">
-                  Open Studio <Arrow />
+                <Link to="/help" className="lp-btn lp-btn-ink">
+                  Set it up on your server <Arrow />
                 </Link>
                 <a href="#how" className="lp-btn lp-btn-line">
                   See how it works
@@ -761,13 +765,18 @@ export function Landing() {
         <section className="lp-close" aria-labelledby="lp-close">
           <div className="lp-wrap" data-reveal>
             <h2 id="lp-close" className="lp-h2">
-              Put a page through it.
+              Run it on your own server.
             </h2>
-            <p className="lp-lead mx-auto mt-5">Sign in, upload a scan, and look at each layer of the result for yourself.</p>
+            <p className="lp-lead mx-auto mt-5">
+              StrataOCR is open source under the Apache 2.0 licence. Clone it, train the models, and host the API and Studio yourself.
+            </p>
             <div className="lp-cta">
-              <Link to="/signin" className="lp-btn lp-btn-ink">
-                Open Studio <Arrow />
+              <Link to="/help" className="lp-btn lp-btn-ink">
+                Read the setup guide <Arrow />
               </Link>
+              <a href={GUIDE_PDF} download className="lp-btn lp-btn-line">
+                Download the PDF guide
+              </a>
             </div>
           </div>
         </section>

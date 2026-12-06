@@ -191,7 +191,7 @@
   align-items: center;
   gap: 8px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 0;
   padding: 6px 12px 6px 10px;
   background: var(--card);
 }
@@ -228,7 +228,7 @@
 .lp-sheet {
   position: absolute;
   inset: 0;
-  border-radius: 6px;
+  border-radius: 0;
   transform: translateZ(calc(var(--i) * var(--gap, 0px) + var(--lift, 0px)));
   transition:
     transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -344,7 +344,7 @@
 .lp-steps li {
   position: relative;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 0;
   overflow: hidden;
   background: transparent;
   transition:
@@ -405,7 +405,7 @@
 
 .lp-preview {
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 0;
   background: var(--paper-2);
   padding: 28px 24px 20px;
   display: flex;
@@ -421,7 +421,7 @@
   margin: 0 auto;
   background: #fffdf8;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 0;
   box-shadow: 0 24px 44px -22px rgba(23, 21, 15, 0.4);
   overflow: hidden;
 }
@@ -466,7 +466,7 @@
   line-height: 1.6;
   background: var(--ink);
   color: #efe9da;
-  border-radius: 10px;
+  border-radius: 0;
   padding: 12px 14px;
   white-space: pre;
   overflow-x: auto;
@@ -625,7 +625,7 @@
 }
 .lp-card {
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 0;
   background: var(--card);
   padding: 28px;
   display: flex;
@@ -658,7 +658,7 @@
   font-family: var(--mono);
   font-size: 12.5px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--paper);
   overflow: hidden;
 }
@@ -685,7 +685,7 @@
   line-height: 1.6;
   background: var(--ink);
   color: #efe9da;
-  border-radius: 12px;
+  border-radius: 0;
   padding: 14px 16px;
   overflow-x: auto;
   white-space: pre;
@@ -705,7 +705,7 @@
   font-family: var(--mono);
   font-size: 12.5px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 0;
   padding: 5px 11px;
   background: var(--paper);
 }
@@ -752,7 +752,7 @@
 }
 .lp-code {
   border: 1px solid #38342a;
-  border-radius: 16px;
+  border-radius: 0;
   background: #1f1c15;
   overflow: hidden;
   min-width: 0;
@@ -813,7 +813,7 @@
 }
 .lp-langs li {
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 0;
   padding: 7px 14px;
   font-size: 15px;
   background: var(--card);
@@ -827,7 +827,7 @@
 /* Live server console: the anonymous readiness probe, shown as a terminal whose answer is a stack of strata. */
 .lp-live {
   position: relative;
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--ink);
   color: #efe9da;
   overflow: hidden;
@@ -1163,4 +1163,206 @@
 .lp-section.lp-wrap {
   padding-left: 24px;
   padding-right: 24px;
+}
+
+/* ================================================================ help page ("/help") */
+.hp-current {
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--clay);
+}
+.hp-hero {
+  padding: 64px 0 40px;
+  max-width: 900px;
+}
+.hp-hero .lp-h1 {
+  font-size: clamp(2.3rem, 5vw, 4rem);
+}
+.hp-hero .lp-lead {
+  margin-top: 22px;
+}
+.hp-note {
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--ochre);
+  background: var(--card);
+  padding: 18px 22px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 900px;
+}
+.hp-note strong {
+  color: var(--ink);
+}
+.hp-note code,
+.hp-step-body p code,
+.hp-step-body li code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--paper-2);
+  padding: 1px 5px;
+  color: var(--ink);
+}
+.hp-body {
+  display: grid;
+  gap: 40px;
+  padding: 56px 0 96px;
+}
+@media (min-width: 980px) {
+  .hp-body {
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 64px;
+    align-items: start;
+  }
+  .hp-toc {
+    position: sticky;
+    top: 96px;
+  }
+}
+.hp-toc ol {
+  margin-top: 14px;
+  border-left: 1px solid var(--line);
+}
+.hp-toc a {
+  display: flex;
+  gap: 12px;
+  padding: 9px 14px;
+  margin-left: -1px;
+  border-left: 3px solid transparent;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--muted);
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s;
+}
+.hp-toc a span {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding-top: 1px;
+}
+.hp-toc a:hover {
+  color: var(--ink);
+}
+.hp-toc a[aria-current="step"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-left-color: var(--clay);
+  background: var(--card);
+}
+.hp-steps {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.hp-step {
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 30px 30px 26px;
+  scroll-margin-top: 88px;
+  min-width: 0;
+}
+.hp-step-head {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+.hp-num {
+  font-family: var(--serif);
+  font-size: 2.6rem;
+  line-height: 0.9;
+  color: var(--clay);
+  min-width: 56px;
+}
+.hp-step h2 {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 1.75rem;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  margin-bottom: 6px;
+}
+.hp-step-body {
+  margin-top: 18px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.hp-step-body p,
+.hp-list {
+  font-size: 15.5px;
+  line-height: 1.65;
+  color: var(--muted);
+  max-width: 70ch;
+}
+.hp-list {
+  display: grid;
+  gap: 8px;
+}
+.hp-list li {
+  display: flex;
+  gap: 12px;
+}
+.hp-list li::before {
+  content: "";
+  width: 14px;
+  height: 2px;
+  background: var(--clay);
+  margin-top: 12px;
+  flex: none;
+}
+.hp-cta {
+  padding-top: 6px;
+}
+.hp-code {
+  background: var(--ink);
+  color: #efe9da;
+  min-width: 0;
+}
+.hp-code-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid #38342a;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a39b88;
+}
+.hp-code-bar button {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  border: 1px solid #38342a;
+  color: #efe9da;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.hp-code-bar button:hover {
+  background: #38342a;
+  border-color: var(--sand);
+}
+.hp-code :focus-visible {
+  outline-color: var(--sand);
+}
+.hp-code pre {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.7;
+  padding: 16px 18px;
+  overflow-x: auto;
+}
+@media (max-width: 640px) {
+  .hp-step {
+    padding: 22px 18px;
+  }
+  .hp-num {
+    min-width: 44px;
+    font-size: 2.1rem;
+  }
 }
