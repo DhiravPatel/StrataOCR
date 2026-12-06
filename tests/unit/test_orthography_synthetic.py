@@ -92,3 +92,38 @@ def test_new_options_pass_through_crops_and_stay_out_of_the_hash_when_unset():
     assert PagesConfig.model_validate(opted).syllables == "v2"
     with pytest.raises(ValueError):
         PagesConfig.model_validate({**opted, "syllables": "v9"})
+
+
+def test_long_s_rule():
+    from strataocr.synthetic.pages import long_s_word
+
+    assert [long_s_word(w) for w in ("state", "business", "was", "offset", "sister", "ass")] == \
+        ["ſtate", "buſineſs", "was", "offset", "ſiſter", "aſs"]
+
+
+def test_long_s_pages_only_touch_english_and_are_recorded():
+    from strataocr.synthetic.pages import PagesConfig, config_dict, render_page
+
+    base = {"seed": 77, "dataset": {"id": "ls", "name": "t", "description": "t"}, "output_dir": "unused",
+            "languages": {"en": 1, "hi": 1}, "splits": {"train": 1}, "layouts": {"paragraphs": 1}, "mix_prob": 0.0}
+    assert "long_s" not in config_dict(PagesConfig.model_validate(base))
+    d = config_dict(PagesConfig.model_validate({**base, "long_s": 1.0}))
+    seen_en = seen_other = False
+    for i in range(8):
+        img, regions, meta = render_page(d, 2, i)
+        text = "".join(r["text"] for r in regions if r["level"] == "word")
+        if meta["language"] == "en":
+            seen_en = True
+            assert meta.get("long_s") is True and "ſ" in text
+        else:
+            seen_other = True
+            assert "long_s" not in meta and "ſ" not in text
+    assert seen_en and seen_other
+
+
+def test_vocab_v2_is_v1_plus_long_s():
+    from strataocr.recognition.tokenizer import CodepointTokenizer
+
+    v1 = CodepointTokenizer.load("configs/recognition/vocab-v1.json")
+    v2 = CodepointTokenizer.load("configs/recognition/vocab-v2.json")
+    assert list(v2.tokens) == [*v1.tokens, "ſ"] and v2.encode("caſe")

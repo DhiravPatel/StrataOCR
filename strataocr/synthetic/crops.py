@@ -71,6 +71,7 @@ class CropsConfig(BaseModel):
     letter_spacing: float | None = Field(None, ge=0, le=1)  # T-062; see PagesConfig.letter_spacing
     oblique: float | None = Field(None, ge=0, le=1)  # T-066; see PagesConfig.oblique
     syllables: Literal["v2"] | None = None  # T-066; see PagesConfig.syllables
+    long_s: float | None = Field(None, ge=0, le=1)  # T-089; see PagesConfig.long_s
     workers: int = Field(4, ge=1, le=32)
 
 
@@ -95,6 +96,7 @@ def _page_config(cfg: CropsConfig) -> dict:
         **({"letter_spacing": cfg.letter_spacing} if cfg.letter_spacing else {}),
         **({"oblique": cfg.oblique} if cfg.oblique else {}),
         **({"syllables": cfg.syllables} if cfg.syllables else {}),
+        **({"long_s": cfg.long_s} if cfg.long_s else {}),
     }
 
 

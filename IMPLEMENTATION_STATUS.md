@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-05 (session 26). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-06 (session 27). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
@@ -68,6 +68,20 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 27 (2026-12-05/06): bundles after commit, 14-class layout second run, typography experiment (T-085, T-089)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Bundles from clean `26ea606` | Model bundle (5 models, verified; includes the recognizer's calibration file) and Linux aarch64 offline bundle (`source_dirty: false`). The container deploy smoke test was not re-run (host load ~190; P9 evidence still current: deployment files unchanged) | `dist/`, `artifacts/logs/bundles-s27.log` |
+| Layout 14 classes, second run (`v2-mix`: + layout-r2 data, signature relabelling, `extra_train` support) | layout-r2 **validation** F 0.930 vs active 0.954; `list` collapses (0.378 vs 0.933); real reading order +0.0037 [0.000, +0.0085]. **Not activated**; served model keeps 10 classes | ADR-0015 am. 2026-12-05, `benchmarks/reports/layout-v2-mix/` |
+| inventory-v4 (17 OFL book/text faces, pinned google/fonts `4662aa0`, licenses read from name tables; Gidugu excluded), `long_s` page option, vocabulary v2 (+ ſ), crops-v6 | Earlier datasets byte-identical (21 sample pages); 70/70 font pins verified | ADR-0008 am. 2026-12-05, `tests/unit/test_orthography_synthetic.py` |
+| **rec-v8-type** (v5-book recipe, crops-v4 → crops-v6, vocab v2) | Real validation +0.0004 [−0.003, +0.004]; bn better, en −0.011 (p 0.056), kn and gu worse. **Rejected**. Three synthetic experiments (v6, v7, v8) leave real validation at ~0.319: real licensed training text is the next lever (T-090, owner) | `comparisons/rec-v8-type-validation.json` |
+
+Tests (session 27):
+- `strataocr release check --run-tests` → P1 pass (**535 tests**), **34/37**. Only M7 ×2 and P10 fail, all owner
+  decisions.
+- `ruff check strataocr tests scripts` clean; docs-check OK.
 
 ## Session 26 (2026-12-04/05): recognizer experiments, layout classes, Latin prior, text dedup, calibration (T-084…T-088)
 

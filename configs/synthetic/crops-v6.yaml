@@ -1,0 +1,36 @@
+# v6 (T-089): crops-v4 with more real-world type and the old English orthography. v6/v7 (T-084) showed that crop
+# geometry and input resolution are not what limits the recognizer on real books; the typography/orthography gap is.
+# - fonts: inventory-v4 (v3 + Tamil Hind Madurai, Mukta Malar, Pavanam, Meera Inimai; Malayalam Gayathri; Telugu book
+#   faces Ramaraja, Gurajada, NTR, Mallanna, Tenali Ramakrishna, Sree Krushnadevaraya; IM Fell English, DW Pica and Great
+#   Primer, digitised letterpress types with the long s);
+# - long_s 0.3: 30% of English pages in the old orthography (ſ), as in the real Wikisource English books (0.6% of
+#   English validation characters are ſ, which vocabulary v1 cannot even output); needs vocabulary v2;
+# - English weight 1.5 (the old-print English books are the worst English pages).
+# A different seed from every earlier dataset. Padding stays 0.25 (crops-v5 at 0.15 did not help, ADR-0008 am.).
+generator: crops
+seed: 9595
+dataset:
+  id: strata-synth-crops-v6
+  name: StrataOCR synthetic page word crops v6 (inventory-v4 book faces, long s)
+  version: 0.1.0
+  description: Word crops (inventory-v4 faces, long s on English pages) from synthetic book pages with traditional-orthography and letterpress-style OFL fonts, oblique and letter-spaced type, 10 languages.
+output_dir: datasets/synthetic/strata-synth-crops-v6
+font_inventory: configs/fonts/inventory-v4.yaml
+long_s: 0.3
+print_realism: 0.6
+letter_spacing: 0.25
+oblique: 0.2
+syllables: v2
+languages: {en: 1.5, hi: 0.7, mr: 0.7, gu: 0.7, bn: 1.0, ta: 2.5, te: 2.5, kn: 1.2, ml: 3.0, pa: 0.7}
+layouts: {book: 3.0, paragraphs: 3.0, letter: 1.0, invoice: 0.5, receipt: 0.5, form: 0.5, table: 0.5}
+mix_language: en
+mix_prob: 0.1
+pages: {train: 2500, validation: 60, test: 60}
+body_font_size: [12, 26]
+words_per_page: 40
+degradation_probability: 0.7
+geometric_probability: 0.3
+crop_pad: 0.25
+crop_pad_x: 0.0
+jitter: 0.08
+workers: 6

@@ -1,62 +1,44 @@
 # NEXT_SESSION
 
-## Last completed (session 26, 2026-12-04/05): calibration, Latin prior, text dedup, layout classes, recognizer experiments
-- **Word confidence calibration** (ADR-0029):
-  - `strataocr calibrate` fits on real validation and checks on test;
-  - `calibrated_confidence` (schema 1.3) is filled only for the exact served configuration;
-  - test ECE 0.48 → 0.03.
-- **Latin page prior** (ADR-0005 am. 3, default 0.97): en validation −0.003; test within noise. Official real test
-  CER is **0.3827**.
-- **Near-duplicate text across splits** in the dataset validator (MinHash; ADR-0007 am.).
-- **Layout classes footer/footnote/signature/stamp:**
-  - generator option, dataset, 14-class training, exports and Studio are done;
-  - the first model is not activated (10-class regression);
-  - the second run (`v2-mix`): training in the background (`artifacts/logs/train-layout-v2-mix.log`); evaluation queued (`artifacts/logs/layout-mix-eval.log`).
-- **Recognizer experiments rejected:**
-  - v6: crop padding matched to serving;
-  - v7: input height 64.
-  - The gap is typography/orthography, not geometry.
-- `evaluate-pages --layout` added.
+## Last completed (session 27, 2026-12-05/06)
+- **Bundles rebuilt** from the clean commit `26ea606`. The model bundle includes the recognizer's calibration file.
+- **14-class layout, second run (v2-mix): not activated.** On the 10-class held-out validation it scores 0.930 against
+  0.954, and the `list` class collapses. The served layout model keeps 10 classes.
+- **Typography experiment, rejected:**
+  - what was added: inventory-v4 (17 OFL book faces, IM Fell with the long s), a `long_s` page option, vocabulary v2,
+    crops-v6;
+  - rec-v8-type is within noise overall, with kn and gu worse.
+- **Conclusion:** three synthetic-data recognizer experiments (v6, v7, v8) left real validation at about 0.319.
+  Synthetic data has plateaued for real books.
+- `release check --run-tests`: **34/37**, with P1 passing all 535 tests.
 
 ## Branch / working tree
-`master` @ `99c0b2a` plus **uncommitted** session-25 **and** session-26 changes. The user commits; do not commit or
-push.
+`master` @ `26ea606` plus **uncommitted** session-27 changes. The user commits; do not commit or push.
 
-New files to commit:
-- ADR-0029;
-- `configs/synthetic/{crops-v5,layout-v2}.yaml`, `configs/recognition/{v6-pad,v7-h64}.yaml`,
-  `configs/layout/{v2,v2-mix}.yaml`;
-- `strataocr/pipeline/calibration.py`, `strataocr/evaluation/calibration_eval.py`;
-- the tests;
-- reports under `benchmarks/reports/{layout-v2,real/calibration,real/comparisons,real/candidates}`.
+New files:
+- `configs/fonts/inventory-v4.yaml`, `configs/recognition/{vocab-v2.json,v8-type.yaml}`,
+  `configs/synthetic/crops-v6.yaml`, `configs/layout/v2-mix.yaml`;
+- reports in `benchmarks/reports/layout-v2-mix/` and `benchmarks/reports/real/comparisons/`.
 
-Gitignored, local:
-- `datasets/synthetic/strata-synth-{crops-v5,layout-v2}`;
-- the experiment models;
-- the installed calibration under the RC6 recognizer's `calibration/` directory.
-  - It is an artifact file. It is rebuilt with `strataocr calibrate --manifest
-    datasets/real/strata-real-wikisource/manifest.yaml --split validation --check-split test`.
+Local and gitignored:
+- the fonts in `assets/fonts` (`make fonts` fetches them);
+- `datasets/synthetic/strata-synth-crops-v6`;
+- the experiment models.
 
 ## Next three actions
-1. **Commit**, then rebuild the bundles (`make model-bundle offline-bundle PLATFORM=linux-aarch64`).
-   - Then `make deploy-smoke` with colima, so P9 ships the ADR-0027/28/29 pipeline.
-   - The model bundle copies and checksums the whole active artifact directory, so the recognizer's `calibration/`
-     file ships with it (`strataocr/registry/bundle.py`).
-2. **Layout:** read `artifacts/logs/layout-mix-eval.log` and `benchmarks/reports/layout-v2-mix/`.
-   - Compare on the validation splits: mix vs the active model on layout-r2 (within the 0.02 margin?) and on
-     layout-v2 (the new classes).
-   - Check real reading order: `comparisons/layout-v2-mix-validation.json`, which must not be worse.
-   - If it passes, add a layout RC plan with `real_evaluation`, and test once.
-   - Rerun `strataocr release check --run-tests`.
-3. **Recognizer data, judged on real validation:**
-   - typography and orthography variety is the lever (v6/v7 showed geometry is not);
-   - candidates: more Indic book/DTP faces under OFL; old English print with long s (needs vocabulary v2); Tamil stem
-     confusions (ந்→த், எ→ள).
-   - Then an RC, followed by `strataocr calibrate` again: a new recognizer turns calibration off until refitted.
+1. **T-090 (owner): real training text.** This is the main lever for real-page quality. Options:
+   - a licensed corpus of page images with transcriptions (verify the licence; manifest for training-commercial);
+   - pages annotated in the Studio (ADR-0022 export, then `dataset validate`).
+   - Never the Wikisource evaluation set.
+   - Then retrain, judged on real validation.
+2. **Layout:** fix the `list` collapse (class weighting or schedule, on validation) before adding classes again. Then
+   build a layout RC with `real_evaluation`.
+3. **Deployment:** run `make deploy-smoke` with colima on a quiet host, so P9 proves the 26ea606 bundles. Stop colima
+   afterwards.
 
 ## Outstanding decisions / inputs for the user
-- Commit sessions 25 and 26.
-- **T-063: quality targets for P10** (`configs/release/quality-targets.yaml`). These still block readiness on purpose.
-- **T-077 spec v2 deviations:** upper-case error codes; `readonly` export; AER as the Indic decision metric.
+- Commit session 27.
+- **T-090:** a source of real, licensed training pages, or annotators.
+- **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).
+- **T-077:** spec v2 deviations (upper-case error codes; `readonly` export; AER as the Indic decision metric).
 - Stable promotion (M7) only after P10 can pass.
-- Modern real documents (forms, receipts, invoices, photos) for evaluation and calibration.

@@ -209,3 +209,45 @@ between synthetic and real typography and orthography. The next recognizer work 
 - not the input pipeline.
 
 Both experiments stay unregistered. Their reports: `benchmarks/reports/real/comparisons/rec-v{6-pad,7-h64}-validation.json`.
+
+## Amendment (2026-12-05): inventory-v4 book faces, the long s, vocabulary v2 (T-089)
+
+T-084 showed that the recognizer's real-book errors come from typography and orthography, not geometry. This
+amendment widens both.
+
+- **`configs/fonts/inventory-v4.yaml`**: inventory-v3 unchanged, plus 17 static OFL faces from google/fonts at commit
+  `4662aa0` (2026-12-04).
+  - Tamil: Hind Madurai (regular, bold), Mukta Malar (regular, bold), Pavanam, Meera Inimai.
+  - Malayalam: Gayathri (regular, bold).
+  - Telugu book faces: Ramaraja, Gurajada, NTR, Mallanna, Tenali Ramakrishna, Sree Krushnadevaraya.
+  - English: IM Fell English, DW Pica and Great Primer romans, digitised 17th-century letterpress types with the long s.
+  - Every file is SHA-256 pinned, and each font's own name table states the OFL. Gidugu was left out because its name
+    table states no licence: fail closed.
+  - Build-time only: `make fonts` verifies 70/70 pins.
+- **`PagesConfig.long_s`** (also in crop configs): the per-page probability that an *English* page uses the old
+  orthography.
+  - Every `s` becomes `ſ` except word-finally (before a non-letter) and next to an `f` (`pages.long_s_word`).
+  - It uses its own RNG stream (`[seed, split, index, 23]`), and page meta records `long_s: true`.
+  - Non-English pages are never touched.
+  - The real Wikisource English validation text has 118 long s characters (0.6% of English characters).
+- **`configs/recognition/vocab-v2.json`**: vocabulary v1 plus `ſ` (945 tokens). Vocabulary v1 cannot output the
+  character at all, so every long s in the ground truth was an error.
+- **Reproducibility:** renders of the 7 earlier configs (21 pages) still hash identically, and both options are left
+  out of recorded configs while unset.
+- **Data and experiment:**
+  - `crops-v6` (`configs/synthetic/crops-v6.yaml`): the crops-v4 setup with inventory-v4, `long_s: 0.3`, English
+    weight 1.5 and seed 9595.
+  - `rec-v8-type` (`configs/recognition/v8-type.yaml`): the v5-book recipe with crops-v4 replaced by crops-v6, and
+    vocabulary v2.
+- **Result (real validation, paired over books, against the active RC6 recognizer): not better.**
+  - Overall page CER +0.0004, CI95 [−0.003, +0.004].
+  - bn −0.009: better.
+  - en −0.011, CI [−0.020, +0.000], p = 0.056: borderline. It now outputs the long s.
+  - kn +0.022 and gu +0.009: worse.
+  - **Rejected.** It stays unregistered. inventory-v4, `long_s` and vocabulary v2 stay available as opt-in options.
+
+**Conclusion after T-084 and T-089.** Three controlled recognizer experiments failed to move real validation page CER
+from about 0.319: crop geometry (v6), input resolution (v7), and typography plus orthography (v8). Synthetic data
+alone appears to have reached its plateau for real book pages. The next real gain probably needs *real* training text
+(licensed page images with transcriptions), which is an owner decision. The Wikisource set is evaluation-only
+(ADR-0026). The annotation workflow (ADR-0022) can produce such data.

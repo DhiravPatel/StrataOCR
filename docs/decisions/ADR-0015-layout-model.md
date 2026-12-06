@@ -173,3 +173,19 @@ config is `configs/layout/v2.yaml`: 14 classes, the T-052 pixel + class-mean los
   validation splits.
 - **Next step:** train on layout-r2 and layout-v2 together, with the `signature` label of layout-r2 remapped, so the
   10-class skill is kept. Then build a layout RC with `real_evaluation` (page CER as the reading-order check).
+
+**Second run, `layout-v2-mix-20261205-105919`** (`configs/layout/v2-mix.yaml`: layout-v2 + layout-r2 training data,
+signature relabelling, 10 epochs). Judged on **validation** this time. layout-r2 validation was not used by this model,
+so it is held out. layout-v2 validation selected the checkpoint, and the evaluator correctly refuses to score it.
+
+| layout-r2 validation | mix | first 14-class run | active (10 classes) |
+|---|---|---|---|
+| F-score | 0.930 | 0.940 | **0.954** |
+| `list` class | **0.378** | 0.50 | 0.933 |
+
+- **10-class regression:** the mix is still below the active model by more than the 0.02 margin, and the `list` class
+  collapses.
+- **Real reading order:** page CER +0.0037 [+0.000, +0.0085] on validation, borderline worse.
+- **Decision: not activated.** The served model keeps its 10 classes.
+- **Next layout step:** find out why `list` collapses before adding classes again. It is a small class, so try class
+  weighting (the T-052 options) or a longer schedule, then use the layout-r2 and layout-v2 *test* splits once.

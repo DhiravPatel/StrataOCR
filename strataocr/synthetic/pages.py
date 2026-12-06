@@ -60,6 +60,17 @@ SPLIT_ORDER = ("test", "validation", "train")
 LAYOUTS = ("paragraphs", "invoice", "receipt", "form", "table", "letter", "book")
 
 
+def long_s_word(word: str) -> str:
+    """Old English orthography: s -> ſ except word-finally (before a non-letter) and next to an f (ſ was avoided
+    before and after f in most printing)."""
+    out = []
+    for i, ch in enumerate(word):
+        nxt = word[i + 1] if i + 1 < len(word) else ""
+        prev = word[i - 1] if i else ""
+        out.append("ſ" if ch == "s" and nxt.isalpha() and nxt != "f" and prev != "f" else ch)
+    return "".join(out)
+
+
 def _block_key(category: str, group: str) -> str:
     """Layout block a word belongs to: key/value words form one field per row; others group by block."""
     return group if category in ("key", "value") else group.split("-")[0]
@@ -128,12 +139,17 @@ class PagesConfig(_Cfg):
     # typed name in letters) and stamp (ring or box with short text) to suitable pages. Drawn from an own RNG stream
     # after the page layout; unset leaves every earlier dataset byte-identical.
     layout_classes: Literal["v2"] | None = None
+    # T-089: per-page probability that an ENGLISH page is set in the old orthography with the long s (ſ): every s
+    # except a word-final one and one next to an f becomes ſ, as in 17th-19th century printing (real Wikisource English
+    # books use it; recognizers need vocabulary v2). Own RNG stream; unset leaves every earlier dataset byte-identical.
+    long_s: float | None = Field(None, ge=0, le=1)
     workers: int = Field(4, ge=1, le=32)
 
 
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
-_ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables", "layout_classes")
+_ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables", "layout_classes",
+                   "long_s")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -181,6 +197,7 @@ class _Composer:
     sequence: list[str] = field(default_factory=list)  # block keys in generation (= reading) order
     tracking: float = 0.0  # letter spacing, fraction of the font size (PagesConfig.letter_spacing)
     slant: float = 0.0  # oblique shear, tan of the slant angle (PagesConfig.oblique)
+    long_s: bool = False  # PagesConfig.long_s drew this page: English words use the long s
     marks: list[dict] = field(default_factory=list)  # non-word ink that belongs to a block: {key, box, category}
     classes_v2: bool = False  # PagesConfig.layout_classes == "v2"
 
@@ -214,8 +231,8 @@ class _Composer:
             w = self.sampler.word(lang, self.rng)
             present = scripts_in(w)
             if not present or LANGUAGE_SCRIPTS[lang] in present:
-                return w, lang
-        return w, lang
+                return (long_s_word(w) if self.long_s and lang == "en" else w), lang
+        return (long_s_word(w) if self.long_s and lang == "en" else w), lang
 
     def _render(self, text: str, size: int, bold: bool) -> tuple[np.ndarray, int]:
         weight = "bold" if bold else "regular"
@@ -1071,6 +1088,9 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         orng = np.random.default_rng([cfg.seed, split_idx, index, 17])  # own stream: main draws unchanged
         if orng.random() < cfg.oblique:
             comp.slant = float(orng.uniform(0.12, 0.30))
+    if cfg.long_s and lang == "en":
+        lrng = np.random.default_rng([cfg.seed, split_idx, index, 23])  # own stream: main draws unchanged
+        comp.long_s = bool(lrng.random() < cfg.long_s)
     LAYOUT_FNS[layout](comp, body)
     extras: list[str] = []
     if cfg.layout_classes == "v2":
@@ -1134,6 +1154,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         meta["letter_spacing"] = round(comp.tracking, 4)
     if comp.slant:
         meta["oblique"] = round(comp.slant, 4)
+    if comp.long_s:
+        meta["long_s"] = True
     if extras:
         meta["layout_classes_v2"] = extras
     return to_uint8(img), regions, meta
