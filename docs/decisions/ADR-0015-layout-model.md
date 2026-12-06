@@ -189,3 +189,30 @@ so it is held out. layout-v2 validation selected the checkpoint, and the evaluat
 - **Decision: not activated.** The served model keeps its 10 classes.
 - **Next layout step:** find out why `list` collapses before adding classes again. It is a small class, so try class
   weighting (the T-052 options) or a longer schedule, then use the layout-r2 and layout-v2 *test* splits once.
+
+## Amendment (2026-12-06): minimum region area 2 → 8 output pixels (T-091)
+
+**Finding (validation only).** The 14-class mix model's low `list` F on layout-r2 was not a recall problem: all 7 list
+blocks were found. It came from 21 *speckle* regions, 1–3 px components with scores 0.55–0.69 along a receipt's price
+column (`regions_from_probs` kept any component of 2 output pixels or more). The active model produces a few as well.
+
+**Sweep** (`min_area_px`, both validation splits, F; `pnR` = page_number recall):
+
+| min area | mix layout-r2 | mix layout-v2 | active layout-r2 | active layout-v2 | pnR (mix r2 / active r2) |
+|---|---|---|---|---|---|
+| 2 (old) | 0.930 | 0.909 | 0.954 | 0.819 | 0.889 / 0.889 |
+| **8** | **0.950** | **0.920** | **0.960** | **0.848** | 0.889 / 0.889 |
+| 16 | 0.956 | 0.921 | 0.961 | 0.851 | 0.889 / 0.833 |
+| 32 | 0.949 | 0.911 | 0.949 | 0.845 | 0.222 / 0.222 |
+
+**Decision:**
+- `layout.inference.MIN_AREA_PX = 8` (`PipelineConfig.layout_min_area`). It is the largest value that loses no page
+  numbers.
+- Training evaluation and RC comparisons use the same default.
+- **Served pipeline on real validation books:** page CER identical (Δ 0.0000), so book reading order is unchanged.
+
+**Mix model at min area 8:**
+- layout-r2 validation 0.950 vs active 0.960, within the 0.02 margin; layout-v2 0.920 vs 0.848.
+- Real reading order is still +0.0037, CI [+0.000, +0.0085], p = 0.05.
+- So it stays **not activated**. Book pages are where this pipeline is measured on real data, and there it is not at
+  least as good.

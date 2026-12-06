@@ -81,6 +81,7 @@ or artifacts that actually ran. See IMPLEMENTATION_STATUS.md for the latest meas
 | R-71 | Near-duplicate text across splits | `strataocr/data/dedup.py` (`near_duplicate_texts`), `data/validate.py::_near_duplicate_texts`; ADR-0007 am. 2026-12-04 | `tests/unit/test_dedup.py` | real set: 0 cross-split pairs | met |
 | R-72 | Word confidence calibration (spec v2 §7.7, §14.4) | `strataocr/pipeline/calibration.py`, `strataocr/evaluation/calibration_eval.py`, `strataocr calibrate`; result schema 1.3; Studio; ADR-0029 | `tests/unit/test_calibration.py` (6), `studio/src/test/ResultViewer.test.tsx` | `benchmarks/reports/real/calibration/word-calibration-9175285e188671a8.json`: real test ECE 0.481 → 0.033 | met |
 | R-73 | Long s and historical English type (old English books) | `configs/fonts/inventory-v4.yaml`, `PagesConfig.long_s`, `configs/recognition/vocab-v2.json`; ADR-0008 am. 2026-12-05 | `tests/unit/test_orthography_synthetic.py` | rec-v8-type: real validation within noise (en −0.011, p 0.056): not adopted | partial (data and vocabulary ready; no served model uses them) |
+| R-74 | Layout region post-processing (no speckle regions) | `strataocr/layout/inference.py` (`MIN_AREA_PX` 8), `PipelineConfig.layout_min_area`; ADR-0015 am. 2026-12-06 | `tests/unit/test_layout.py::test_tiny_speckles_are_dropped_but_small_blocks_kept` | validation F: layout-r2 0.954 → 0.960, layout-v2 0.819 → 0.848; real page CER identical | met |
 
 ## Spec v2.0 requirement catalogue (§2): status, 2026-12-03
 

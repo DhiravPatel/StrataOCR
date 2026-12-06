@@ -42,16 +42,24 @@ class LayoutRegion:
         return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
+# Smallest layout region kept, in output pixels (stride 2). 2 let 1-3 px speckles along block edges become regions
+# (e.g. a receipt price column fringed with tiny `list` regions); 8 was chosen on the VALIDATION splits of layout-r2 and
+# layout-v2: F up for every model checked and page_number recall unchanged (16 started to lose page numbers).
+# ADR-0015 amendment 2026-12-06.
+MIN_AREA_PX = 8
+
+
 def regions_from_probs(
     probs: np.ndarray,
     classes: list[str],
     *,
     scale: float,
     image_size: tuple[int, int],
-    min_area_px: int = 2,
+    min_area_px: int = MIN_AREA_PX,
     min_score: float = 0.4,
 ) -> list[LayoutRegion]:
-    """probs: (1 + C, h, w) softmax at OUTPUT_STRIDE. Connected components of the argmax map per class."""
+    """probs: (1 + C, h, w) softmax at OUTPUT_STRIDE. Connected components of the argmax map per class; components
+    smaller than ``min_area_px`` output pixels are dropped."""
     arg = probs.argmax(axis=0)
     w_img, h_img = image_size
     out: list[LayoutRegion] = []
@@ -95,9 +103,9 @@ class LayoutModel:
         return cls(model.to(dev), prov, dev)
 
     @torch.no_grad()
-    def predict(self, gray_u8: np.ndarray) -> list[LayoutRegion]:
+    def predict(self, gray_u8: np.ndarray, min_area_px: int = MIN_AREA_PX) -> list[LayoutRegion]:
         page, scale = prepare_layout_page(gray_u8, self.cfg.input_long_side)
         logits = self.model(torch.from_numpy(page)[None, None].to(self.device))
         probs = torch.softmax(logits, dim=1)[0].float().cpu().numpy()
         h, w = gray_u8.shape[:2]
-        return regions_from_probs(probs, self.cfg.classes, scale=scale, image_size=(w, h))
+        return regions_from_probs(probs, self.cfg.classes, scale=scale, image_size=(w, h), min_area_px=min_area_px)

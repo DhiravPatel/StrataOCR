@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Navigate, Route, RouterProvider, Routes, createBrowserRouter } from "react-router-dom";
+import { Navigate, Route, RouterProvider, Routes, createBrowserRouter, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { Layout } from "./components/Layout";
 import { Loading } from "./components/ui";
 import { SignIn } from "./pages/SignIn";
+import { Landing } from "./pages/Landing";
 import { Dashboard } from "./pages/Dashboard";
 import { Workspace } from "./pages/Workspace";
 import { Documents } from "./pages/Documents";
@@ -18,7 +19,8 @@ import { Settings } from "./pages/Settings";
 import { Audit } from "./pages/Audit";
 
 export function AppRoutes() {
-  const { identity, restoring } = useAuth();
+  const { identity, restoring, sessionExpired } = useAuth();
+  const { pathname } = useLocation();
   if (restoring) {
     return (
       <main id="main" className="p-8">
@@ -26,7 +28,11 @@ export function AppRoutes() {
       </main>
     );
   }
-  if (!identity) return <SignIn />;
+  if (!identity) {
+    // Signed out: "/" is the public landing page; every other path (deep links, /signin) asks to sign in and
+    // keeps the URL, so the user lands where they were going. An ended session goes straight back to sign-in.
+    return pathname === "/" && !sessionExpired ? <Landing /> : <SignIn />;
+  }
   return (
     <Routes>
       <Route element={<Layout />}>

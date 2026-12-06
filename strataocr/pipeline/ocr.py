@@ -73,6 +73,8 @@ class PipelineConfig:
     deskew_max_degrees: float = 20.0  # search range of the skew estimate (REQ-OCR-008: +/-15)
     detect_orientation: bool = True
     use_layout: bool = True
+    # Smallest layout region kept, in layout output pixels (layout.inference.MIN_AREA_PX, ADR-0015 am. 2026-12-06).
+    layout_min_area: int = 8
     orientation_sample: int = 24
     orientation_candidates: str = "all"  # "all" = score 0/90/180/270; "axis" = box-aspect vote first
     # Early accept: if the upright reading scores >= this, only 180 is still checked (90/270 skipped). Chosen on
@@ -704,7 +706,8 @@ class OCRPipeline:
         regions = None
         if self.layout is not None and self.cfg.use_layout:
             with self._lock:
-                regions = [(rg.category, rg.score, Box(*rg.box)) for rg in self.layout.predict(upright)]
+                regions = [(rg.category, rg.score, Box(*rg.box))
+                           for rg in self.layout.predict(upright, min_area_px=self.cfg.layout_min_area)]
         units = assemble_blocks(lboxes, med_h, regions)
         blocks: list[Block] = []
         line_counter = 0

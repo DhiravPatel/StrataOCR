@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-06 (session 27). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-06 (session 28). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
@@ -68,6 +68,22 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 28 (2026-12-06): deployment proven on the current commit, layout speckle fix (T-091)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Bundles from clean `09df916` | Model bundle (verified, includes the calibration file) and Linux aarch64 offline bundle (`source_dirty: false`) | `artifacts/logs/bundles-s28.log` |
+| Container image (`make docker-build`, colima, quiet host) | Built from the clean tree; image smoke passed: non-root uid 10001, read-only root filesystem, torch 2.15.0+cpu, no build tools (gate P6) | `benchmarks/reports/docker-build.json` |
+| **Deployment smoke** (`scripts/deploy_smoke.py`) | Offline install with `--network none` and a real OCR job; compose with read-only models served an OCR job (22 lines). **Passed** (gate P9 evidence refreshed for 09df916). colima stopped afterwards | `benchmarks/reports/deploy-smoke.json` |
+| Layout `list` diagnosis (validation) | The mix model's low list F on layout-r2 came from 1–3 px speckle regions along receipt price columns, not missed lists | ADR-0015 am. 2026-12-06 |
+| **`MIN_AREA_PX` 2 → 8** (T-091) | Active model validation F: layout-r2 0.954 → 0.960, layout-v2 0.819 → 0.848; page_number recall unchanged; real validation page CER identical. The mix model is now within margin on layout-r2 but real reading order is still +0.0037 [0.000, +0.0085]: not activated | `comparisons/layout-minarea8-validation.json`, `tests/unit/test_layout.py` |
+
+Tests (session 28):
+- `strataocr release check --run-tests` → P1 pass (**536 tests**), P6 and P9 pass with 2026-12-06 evidence,
+  **34/37**. Only M7 ×2 and P10 fail, all owner decisions.
+- `make test-unit` 344 passed; ruff clean; docs-check OK.
+- P9 ran without enforced bundle signatures (ADR-0025): see NEXT_SESSION.
 
 ## Session 27 (2026-12-05/06): bundles after commit, 14-class layout second run, typography experiment (T-085, T-089)
 

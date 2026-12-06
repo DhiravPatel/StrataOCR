@@ -68,7 +68,7 @@ function allowConsole(page: Page, ...patterns: RegExp[]) {
 
 // ------------------------------------------------------------------ helpers
 async function signIn(page: Page, key: string, role: string) {
-  await page.goto("/");
+  await page.goto("/signin");
   await expect(page.getByRole("heading", { name: "Sign in to StrataOCR Studio" })).toBeVisible();
   await page.getByRole("button", { name: "Use an API key instead" }).click();
   await page.getByLabel("API key").fill(key);
@@ -77,7 +77,7 @@ async function signIn(page: Page, key: string, role: string) {
 }
 
 async function signInWithPassword(page: Page, username: string, password: string, role: string) {
-  await page.goto("/");
+  await page.goto("/signin");
   await expect(page.getByRole("heading", { name: "Sign in to StrataOCR Studio" })).toBeVisible();
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -148,7 +148,7 @@ test.describe.configure({ mode: "serial" });
 test("1. sign-in: invalid key shows error code; admin key shows role and experimental banner", async ({ page }) => {
   // The browser logs the 401 response of the invalid-key validation request.
   allowConsole(page, /status of 401 \(Unauthorized\) @ \S+\/api\/v1\/(me|capabilities)$/);
-  await page.goto("/");
+  await page.goto("/signin");
   await page.getByRole("button", { name: "Use an API key instead" }).click();
   await page.getByLabel("API key").fill(`sk_strata_${"A".repeat(43)}`);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -287,7 +287,7 @@ test("5. readonly key: no upload control, server rejects uploads, no key managem
 });
 
 test("6. accessibility smoke: landmarks and accessible names on the main screens", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/signin");
   await assertA11ySmoke(page, { nav: false });
   await signIn(page, state.adminKey, "admin");
   for (const [label, heading] of [
@@ -314,7 +314,7 @@ test("7. password sign-in: create a user, sign in as them, change password, audi
   const newPassword = `e2e passphrase ${Date.now()} ok`;
 
   // --- admin signs in with a password (HttpOnly, SameSite=Strict cookie; CSRF token kept in memory only)
-  await page.goto("/");
+  await page.goto("/signin");
   await assertA11ySmoke(page, { nav: false });
   await signInWithPassword(page, state.adminUser, state.adminPassword, "admin");
   const cookie = (await page.context().cookies()).find((c) => c.name === "strataocr_session");
@@ -710,7 +710,7 @@ test("10. MFA: policy forces enrollment at sign-in, TOTP and recovery-code sign-
   const p2 = await newIsolatedPage(browser);
   try {
     // --- the user signs in with the password and is sent to enrollment (no session yet)
-    await p2.goto("/");
+    await p2.goto("/signin");
     await p2.getByLabel("Username", { exact: true }).fill(username);
     await p2.getByLabel("Password", { exact: true }).fill(password);
     await p2.getByRole("button", { name: "Sign in" }).click();

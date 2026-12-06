@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { Button } from "./ui";
 
@@ -27,16 +27,26 @@ export const NAV: NavItem[] = [
 
 export function Layout() {
   const { identity, mode, signOut, can } = useAuth();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const isAdmin = identity?.role === "admin";
   return (
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:shadow">
         Skip to main content
       </a>
-      <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-100">
-        <div className="px-4 py-4">
-          <p className="text-lg font-semibold">StrataOCR Studio</p>
-          <p className="text-xs text-slate-300">Self-hosted OCR platform</p>
+      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col overflow-y-auto bg-slate-900 text-slate-100">
+        <div className="flex items-center gap-2.5 px-4 py-5">
+          <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
+            <rect width="32" height="32" rx="7" fill="#2c2820" />
+            <path d="M7 10.5h18" stroke="#dcb877" strokeWidth="3" strokeLinecap="round" />
+            <path d="M7 16h13" stroke="#c28424" strokeWidth="3" strokeLinecap="round" />
+            <path d="M7 21.5h18" stroke="#b04a2a" strokeWidth="3" strokeLinecap="round" />
+          </svg>
+          <div>
+            <p className="text-[15px] font-semibold leading-tight">StrataOCR Studio</p>
+            <p className="text-xs text-slate-300">Self-hosted OCR platform</p>
+          </div>
         </div>
         <nav aria-label="Primary" className="flex-1 px-2">
           <ul className="space-y-0.5">
@@ -46,8 +56,8 @@ export function Layout() {
                   to={item.to}
                   end={item.to === "/"}
                   className={({ isActive }) =>
-                    `flex items-center justify-between rounded-md px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
-                      isActive ? "bg-slate-700 font-semibold text-white" : "text-slate-200 hover:bg-slate-800"
+                    `flex items-center justify-between rounded-lg border-l-[3px] px-3 py-2 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sand ${
+                      isActive ? "border-sand bg-slate-800 font-semibold text-white" : "border-transparent text-slate-200 hover:bg-slate-800"
                     }`
                   }
                 >
@@ -69,13 +79,15 @@ export function Layout() {
               via: <span className="text-white">{mode === "session" ? "password session" : "API key"}</span>
             </p>
           ) : null}
-          <Button variant="secondary" className="mt-2 w-full" onClick={() => void signOut()}>
+          <Button variant="secondary" className="mt-2 w-full" onClick={() => void signOut().then(() => navigate("/signin", { replace: true }))}>
             Sign out
           </Button>
         </div>
       </aside>
-      <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-6 py-6 lg:px-8">
-        <Outlet />
+      <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-6 py-8 lg:px-10">
+        <div key={pathname.split("/")[1] ?? ""} className="studio-enter">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

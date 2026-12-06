@@ -55,7 +55,7 @@ async function chooseApiKey() {
 function renderApp(f: typeof fetch) {
   return render(
     <AuthProvider fetchImpl={f}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={["/signin"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AppRoutes />
       </MemoryRouter>
     </AuthProvider>,

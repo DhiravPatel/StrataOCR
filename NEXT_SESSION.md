@@ -1,43 +1,40 @@
 # NEXT_SESSION
 
-## Last completed (session 27, 2026-12-05/06)
-- **Bundles rebuilt** from the clean commit `26ea606`. The model bundle includes the recognizer's calibration file.
-- **14-class layout, second run (v2-mix): not activated.** On the 10-class held-out validation it scores 0.930 against
-  0.954, and the `list` class collapses. The served layout model keeps 10 classes.
-- **Typography experiment, rejected:**
-  - what was added: inventory-v4 (17 OFL book faces, IM Fell with the long s), a `long_s` page option, vocabulary v2,
-    crops-v6;
-  - rec-v8-type is within noise overall, with kn and gu worse.
-- **Conclusion:** three synthetic-data recognizer experiments (v6, v7, v8) left real validation at about 0.319.
-  Synthetic data has plateaued for real books.
-- `release check --run-tests`: **34/37**, with P1 passing all 535 tests.
+## Last completed (session 28, 2026-12-06)
+- **Deployment proven on the current commit (`09df916`):**
+  - bundles rebuilt;
+  - container image rebuilt (P6 smoke passed);
+  - `scripts/deploy_smoke.py` passed: offline install with no network, plus a compose OCR job with read-only models
+    (P9 evidence refreshed);
+  - colima stopped.
+- **Layout speckle fix** (ADR-0015 am., T-091):
+  - minimum region area 2 → 8 output pixels;
+  - the active model's validation F improves on both datasets, and real book output is unchanged;
+  - the 14-class mix model is now within margin on synthetic data, but real reading order is borderline worse, so it
+    is still not activated.
+- `release check --run-tests`: **34/37**, with P1 passing all 536 tests.
 
 ## Branch / working tree
-`master` @ `26ea606` plus **uncommitted** session-27 changes. The user commits; do not commit or push.
+`master` @ `09df916` plus **uncommitted** session-28 changes:
+- `strataocr/layout/inference.py`, `strataocr/pipeline/ocr.py` (`layout_min_area`);
+- tests and docs;
+- the P6/P9 evidence JSON;
+- new reports in `benchmarks/reports/real/{candidates,comparisons}`.
 
-New files:
-- `configs/fonts/inventory-v4.yaml`, `configs/recognition/{vocab-v2.json,v8-type.yaml}`,
-  `configs/synthetic/crops-v6.yaml`, `configs/layout/v2-mix.yaml`;
-- reports in `benchmarks/reports/layout-v2-mix/` and `benchmarks/reports/real/comparisons/`.
-
-Local and gitignored:
-- the fonts in `assets/fonts` (`make fonts` fetches them);
-- `datasets/synthetic/strata-synth-crops-v6`;
-- the experiment models.
+The user commits; do not commit or push.
 
 ## Next three actions
-1. **T-090 (owner): real training text.** This is the main lever for real-page quality. Options:
-   - a licensed corpus of page images with transcriptions (verify the licence; manifest for training-commercial);
-   - pages annotated in the Studio (ADR-0022 export, then `dataset validate`).
-   - Never the Wikisource evaluation set.
-   - Then retrain, judged on real validation.
-2. **Layout:** fix the `list` collapse (class weighting or schedule, on validation) before adding classes again. Then
-   build a layout RC with `real_evaluation`.
-3. **Deployment:** run `make deploy-smoke` with colima on a quiet host, so P9 proves the 26ea606 bundles. Stop colima
-   afterwards.
+1. **T-090 (owner): real training text.** This is the main lever for real-page quality. Three synthetic experiments
+   plateaued at about 0.319 real validation CER.
+2. **Signed-bundle deployment** (ADR-0025):
+   - sign the model bundle (`strataocr models bundle --sign-key <key>`, or `strataocr models sign-bundle`; keys come from `strataocr models keygen` — the smoke keys are in `dist/smoke-keys`);
+   - run `deploy_smoke.py` with signatures enforced on a quiet host (colima; stop it afterwards);
+   - the P9 detail then reads "signed bundles enforced".
+3. **Layout:** the 14-class model's real reading order. Analyse which real books get worse with the mix model, on
+   validation only, before another training run. The served model keeps 10 classes until it is at least as good.
 
 ## Outstanding decisions / inputs for the user
-- Commit session 27.
+- Commit session 28.
 - **T-090:** a source of real, licensed training pages, or annotators.
 - **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).
 - **T-077:** spec v2 deviations (upper-case error codes; `readonly` export; AER as the Indic decision metric).

@@ -5,7 +5,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
+        <h1 className="font-serif text-[2rem] font-medium leading-tight tracking-tight text-slate-900">{title}</h1>
         {description ? <p className="mt-1 max-w-3xl text-sm text-slate-600">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
@@ -16,7 +16,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 export function Card({ title, children, className = "", actions }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={title ? id : undefined} className={`rounded-lg border border-slate-200 bg-white p-4 shadow-sm ${className}`}>
+    <section aria-labelledby={title ? id : undefined} className={`rounded-xl border border-slate-200 bg-card p-5 ${className}`}>
       {title || actions ? (
         <div className="mb-3 flex items-center justify-between gap-2">
           {title ? (
@@ -107,10 +107,10 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = "secondary", className = "", ...props }, ref) {
   const base =
-    "inline-flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
+    "inline-flex items-center justify-center gap-1 rounded-full px-4 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-clay disabled:cursor-not-allowed disabled:opacity-50";
   const styles = {
-    primary: "bg-blue-700 text-white hover:bg-blue-800",
-    secondary: "border border-slate-300 bg-white text-slate-900 hover:bg-slate-50",
+    primary: "bg-slate-900 text-slate-50 hover:bg-clay-dark",
+    secondary: "border border-slate-300 bg-card text-slate-900 hover:border-slate-900",
     danger: "bg-red-700 text-white hover:bg-red-800",
     ghost: "text-slate-800 hover:bg-slate-100",
   } as const;

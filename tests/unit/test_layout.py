@@ -58,3 +58,20 @@ def test_layout_forward_and_loss():
     loss = trainer._loss(out, target, None)
     loss.backward()
     assert torch.isfinite(loss) and all(p.grad is not None for p in m.parameters())
+
+
+def test_tiny_speckles_are_dropped_but_small_blocks_kept():
+    """ADR-0015 am. 2026-12-06: 1-3 px components along block edges (receipt price columns) became `list` regions;
+    the default minimum area (8 output px) drops them and keeps a page-number-sized block (3 x 4 px)."""
+    from strataocr.layout.inference import MIN_AREA_PX
+
+    assert MIN_AREA_PX == 8
+    probs = np.zeros((len(CLASSES) + 1, 40, 40))
+    probs[0] = 1.0
+    li, pn = CLASSES.index("list") + 1, CLASSES.index("page_number") + 1
+    probs[0, 5:25, 5:25], probs[li, 5:25, 5:25] = 0.0, 1.0  # a real list block
+    probs[0, 10:12, 30], probs[li, 10:12, 30] = 0.0, 0.6  # a 2 px speckle
+    probs[0, 33:36, 18:22], probs[pn, 33:36, 18:22] = 0.0, 0.9  # a small page number (12 px)
+    regions = regions_from_probs(probs, CLASSES, scale=1.0, image_size=(80, 80))
+    assert sorted(r.category for r in regions) == ["list", "page_number"]
+    assert len(regions_from_probs(probs, CLASSES, scale=1.0, image_size=(80, 80), min_area_px=2)) == 3
