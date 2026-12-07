@@ -29,7 +29,14 @@ from strataocr.detection.inference import PREPROCESSING_VERSION as DET_PRE
 from strataocr.detection.inference import Detector
 from strataocr.pipeline.confidence import low_confidence_spans, word_char_scores
 from strataocr.pipeline.deskew import estimate_skew, rotate_expanded
-from strataocr.pipeline.reading_order import Box, assemble_blocks, group_lines
+from strataocr.pipeline.reading_order import (
+    COLUMN_SPLIT_TYPES,
+    Box,
+    assemble_blocks,
+    group_lines,
+    line_regions,
+    split_at_gutters,
+)
 from strataocr.pipeline.schema import (
     Block,
     DocumentAnalysis,
@@ -75,6 +82,16 @@ class PipelineConfig:
     use_layout: bool = True
     # Smallest layout region kept, in layout output pixels (layout.inference.MIN_AREA_PX, ADR-0015 am. 2026-12-06).
     layout_min_area: int = 8
+    # Column handling (ADR-0030): split lines that run across a narrow column gutter, and read lines inside a layout
+    # region column by column (text regions with columns become one block per column).
+    gutter_split: bool = True
+    region_column_order: bool = True
+    # Narrowest whitespace (x median word height) read as a column gutter by XY-cut. 1.5 missed real letterpress
+    # gutters (about 1.3 x); see ADR-0030 for the validation choice.
+    column_gap: float = 0.5
+    # Order blocks that no whitespace cut separates by pairwise reading-order rules (ADR-0030) instead of
+    # top-to-bottom; only with region_column_order.
+    topological_order: bool = True
     orientation_sample: int = 24
     orientation_candidates: str = "all"  # "all" = score 0/90/180/270; "axis" = box-aspect vote first
     # Early accept: if the upright reading scores >= this, only 180 is still checked (90/270 skipped). Chosen on
@@ -701,14 +718,21 @@ class OCRPipeline:
         t = time.perf_counter()
         wboxes = upright_boxes  # reading order is computed in the upright frame
         groups = group_lines(wboxes)
-        lboxes = [g.box for g in groups if g.box is not None]
         med_h = float(np.median([b.h for b in wboxes])) if wboxes else 1.0
         regions = None
         if self.layout is not None and self.cfg.use_layout:
             with self._lock:
                 regions = [(rg.category, rg.score, Box(*rg.box))
                            for rg in self.layout.predict(upright, min_area_px=self.cfg.layout_min_area)]
-        units = assemble_blocks(lboxes, med_h, regions)
+        if self.cfg.gutter_split:
+            # Only lines in a paragraph region (or in none) may be split at a gutter: lists, tables and forms are
+            # read row by row (ADR-0030).
+            joined = line_regions([g.box for g in groups if g.box is not None], regions)
+            eligible = [ri is None or (regions is not None and regions[ri][0] in COLUMN_SPLIT_TYPES) for ri in joined]
+            groups = split_at_gutters(groups, wboxes, eligible=eligible)
+        lboxes = [g.box for g in groups if g.box is not None]
+        units = assemble_blocks(lboxes, med_h, regions, column_order=self.cfg.region_column_order,
+                                col_gap=self.cfg.column_gap, topo=self.cfg.topological_order)
         blocks: list[Block] = []
         line_counter = 0
         low_conf = 0

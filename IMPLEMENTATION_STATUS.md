@@ -69,6 +69,21 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
 
+## Session 29 (2026-12-06/07): multi-column reading order, newspaper/journal pages, calibration fix (T-092…T-094, ADR-0030)
+
+| Item | Result | Evidence |
+|---|---|---|
+| **Narrow-gutter columns** (T-093): gutter split, column order inside paragraph regions, column gap 0.5, topological fallback; all on by default, switchable with `--set` | Real validation page CER 0.318742 → 0.318123, −0.0006 [−0.0016, +0.0003], no language worse. Synthetic validation reading order: journal 0.677 → 0.752, newspaper within articles 0.836 → 0.890. The owner's chemistry journal page now reads column by column | `comparisons/columns-validation.json`, `benchmarks/reports/columns/` |
+| **Calibration fix** (T-094) | `layout_min_area` (session 28) changed the config fingerprint, so `calibrated_confidence` was silently empty since session 28. Layout and reading-order settings are now ignored by the fingerprint, and a test makes every setting choose a side | `tests/unit/test_calibration.py` |
+| **Newspaper and journal generator** (T-092) | Layouts `newspaper`, `journal` (outside the default mix; layout-v2 and layout-r2 regenerate byte-identical); dataset strata-synth-layout-v3 2000/120/160 pages, validation passed | `tests/unit/test_newspaper_journal_synthetic.py` |
+| **Layout model `layout-v3-mix`** (T-092) | Layout F: layout-v3 **test** 0.290 → 0.616; layout-v2 validation 0.848 → 0.911; layout-r2 validation 0.960 → 0.953 (in margin). Real validation CER +0.0032 [−0.0007, +0.0080], en/pa/te worse; synthetic newspaper order within articles 0.890 → 0.846. **Registered experimental, not activated** | `benchmarks/reports/layout-v3-mix/`, `comparisons/layout-v3-mix-validation.json` |
+| `--layout` on `ocr image`, `ocr pdf`, `batch` | A layout model other than the active one per run (results record it) | `tests/unit/test_reading_order_columns.py` |
+| E2E evaluator speed-up | Box prefilter before polygon IoU; identical metrics | ADR-0030 |
+
+Tests (session 29):
+- `make test-unit` → **367 passed**; `ruff check strataocr tests scripts` clean.
+- `strataocr release check --run-tests` → P1 pass (**559 tests**), **34/37**; only M7 ×2 and P10 fail, all owner decisions (`artifacts/logs/release-check-s29.log`).
+
 ## Session 28 (2026-12-06): deployment proven on the current commit, layout speckle fix (T-091)
 
 | Item | Result | Evidence |

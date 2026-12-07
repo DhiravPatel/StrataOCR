@@ -730,7 +730,7 @@ def cmd_ocr_image(args) -> int:
 
     pipe = OCRPipeline.from_registry(
         args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector,
-        config=_profile_config(args.profile),
+        layout_ref=args.layout, config=_profile_config(args.profile),
     )
     result, pages = _run_with_pages(pipe, args.image)
     _maybe_searchable(args, result, pages)
@@ -756,7 +756,7 @@ def cmd_ocr_pdf(args) -> int:
 
     pipe = OCRPipeline.from_registry(
         args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector,
-        config=_profile_config(args.profile),
+        layout_ref=args.layout, config=_profile_config(args.profile),
     )
     from dataclasses import replace
 
@@ -778,7 +778,7 @@ def cmd_batch(args) -> int:
 
     pipe = OCRPipeline.from_registry(
         args.artifacts, device=args.device, recognizer_ref=args.recognizer, detector_ref=args.detector,
-        config=_profile_config(args.profile),
+        layout_ref=args.layout, config=_profile_config(args.profile),
     )
     in_dir, out_dir = Path(args.input), Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1088,6 +1088,9 @@ def _add_profile(parser: argparse.ArgumentParser, extra: str = "") -> None:
                                          for p in PROFILES.values()) + extra)
 
 
+LAYOUT_HELP = "layout model version or artifact directory (default: the active model); the result records it"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="strataocr", description="StrataOCR command-line interface",
@@ -1279,6 +1282,7 @@ def build_parser() -> argparse.ArgumentParser:
             op.add_argument("--dpi", type=int, default=200)
         op.add_argument("--recognizer")
         op.add_argument("--detector")
+        op.add_argument("--layout", help=LAYOUT_HELP)
         op.add_argument("--device", default="auto")
         op.add_argument("--searchable-pdf", metavar="OUT.pdf", help="also write image + invisible text layer PDF")
         op.add_argument("--format", default="json", choices=export_formats,
@@ -1291,6 +1295,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("output_dir")
     b.add_argument("--recognizer")
     b.add_argument("--detector")
+    b.add_argument("--layout", help=LAYOUT_HELP)
     b.add_argument("--device", default="auto")
     _add_profile(b)
     b.set_defaults(fn=cmd_batch)

@@ -22,7 +22,7 @@ from typing import Literal
 import cv2
 import numpy as np
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from strataocr import __version__
 from strataocr.core.errors import ValidationFailed
@@ -144,6 +144,16 @@ class PagesConfig(_Cfg):
     # books use it; recognizers need vocabulary v2). Own RNG stream; unset leaves every earlier dataset byte-identical.
     long_s: float | None = Field(None, ge=0, le=1)
     workers: int = Field(4, ge=1, le=32)
+
+    @field_validator("layouts")
+    @classmethod
+    def _known_layouts(cls, v: dict[str, float]) -> dict[str, float]:
+        unknown = sorted(set(v) - set(LAYOUT_FNS))
+        if unknown:
+            raise ValueError(f"unknown layouts {unknown}; known: {sorted(LAYOUT_FNS)}")
+        if not v or any(w < 0 for w in v.values()) or sum(v.values()) <= 0:
+            raise ValueError("layout weights must be >= 0 with a positive sum")
+        return v
 
 
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
@@ -348,6 +358,139 @@ class _Composer:
 
     def vline(self, x: int, y0: int, y1: int, thickness: int = 1) -> None:
         cv2.line(self.ink, (x, y0), (x, y1), 1.0, thickness)
+
+    # --- T-092 (ADR-0030): newspaper and journal pages. Used only by the layouts added there, so the RNG draws of
+    # every earlier layout are unchanged.
+
+    def justified_line(
+        self,
+        x0: int,
+        x1: int,
+        baseline: int,
+        size: int,
+        *,
+        category: str,
+        group: str,
+        bold: bool = False,
+        indent: int = 0,
+        justify: bool = True,
+        max_words: int = 60,
+    ) -> int:
+        """Fill [x0 + indent, x1] with words and, if ``justify``, stretch the spaces so the line ends at x1 (as in
+        printed columns, whose gutters are then straight). Returns the number of words placed."""
+        space = max(2, int(size * (0.3 + self.tracking)))
+        items: list[tuple[str, str, int]] = []
+        total = 0
+        while len(items) < max_words:
+            text, lang = self.sample_word()
+            w = self.word_width(text, size, bold)
+            need = total + (space if items else 0) + w
+            if x0 + indent + need > x1:
+                break
+            items.append((text, lang, w))
+            total = need
+        if not items:
+            return 0
+        extra = x1 - x0 - indent - total
+        gaps = len(items) - 1
+        step = extra / gaps if justify and gaps and extra < size * 2.5 else 0.0
+        x = float(x0 + indent)
+        n = 0
+        for text, lang, _ in items:
+            end = self.place(text, lang, int(round(x)), baseline, size, bold=bold, category=category, group=group)
+            if end is None:
+                break
+            n += 1
+            x = end + space + step
+        return n
+
+    def centered_words(self, x0: int, x1: int, baseline: int, size: int, words: list[tuple[str, str]], *,
+                       bold: bool, category: str, group: str) -> int:
+        """Place ``words`` centred in [x0, x1] (as many as fit)."""
+        space = max(3, int(size * 0.3))
+        widths = [self.word_width(t, size, bold) for t, _ in words]
+        while widths and sum(widths) + space * (len(widths) - 1) > x1 - x0:
+            widths.pop()
+        if not widths:
+            return 0
+        x = x0 + (x1 - x0 - (sum(widths) + space * (len(widths) - 1))) // 2
+        n = 0
+        for (t, lang), _w in zip(words, widths, strict=False):
+            end = self.place(t, lang, x, baseline, size, bold=bold, category=category, group=group)
+            if end is None:
+                break
+            x = end + space
+            n += 1
+        return n
+
+    def photo(self, x0: int, y0: int, w: int, h: int, key: str) -> None:
+        """A photograph-like figure: a smooth random tone field, sometimes halftone-screened, sometimes framed."""
+        rng = self.rng
+        if w < 8 or h < 8:
+            return
+        gh, gw = int(rng.integers(3, 7)), int(rng.integers(3, 7))
+        field_ = cv2.resize(rng.uniform(0.0, 1.0, (gh, gw)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
+        detail = cv2.GaussianBlur(rng.uniform(0, 1, (h, w)).astype(np.float32), (0, 0), float(rng.uniform(1.0, 3.0)))
+        tone = np.clip(0.15 + 0.6 * field_ + 0.5 * (detail - 0.5), 0.0, 1.0)
+        if rng.random() < 0.4:  # halftone screen
+            period = int(rng.integers(3, 6))
+            yy, xx = np.mgrid[0:h, 0:w]
+            screen = ((np.sin(xx * np.pi * 2 / period) * np.sin(yy * np.pi * 2 / period)) + 1) / 2
+            tone = (tone > screen).astype(np.float32) * float(rng.uniform(0.7, 1.0))
+        region = self.ink[y0 : y0 + h, x0 : x0 + w]
+        np.maximum(region, tone[: region.shape[0], : region.shape[1]], out=region)
+        if rng.random() < 0.5:
+            cv2.rectangle(self.ink, (x0, y0), (x0 + w - 1, y0 + h - 1), 1.0, 1)
+        if key not in self.sequence:
+            self.sequence.append(key)
+        self.figures.append({"key": key, "box": (x0, y0, x0 + w, y0 + h)})
+
+    def diagram(self, x0: int, y0: int, w: int, h: int, key: str, size: int) -> None:
+        """Line art like a chemical structure: one or two hexagon rings, bonds and short Latin labels. The labels
+        are words of the figure's block (category ``diagram_label``), as on real journal pages. The figure box is
+        the tight box around what was drawn."""
+        rng = self.rng
+        before = self.ink[y0 : y0 + h, x0 : x0 + w].copy()
+        fs = max(9, int(size * 0.85))
+        rad = max(6, int(min(w * 0.18, h * 0.32)))
+        rings = 2 if w > rad * 7 and rng.random() < 0.5 else 1
+        cy = y0 + h // 2
+        cx0 = x0 + int(w * rng.uniform(0.3, 0.45))
+        centres = [(cx0, cy)] + ([(cx0 + int(rad * 1.73), cy)] if rings == 2 else [])
+        th = int(rng.integers(1, 3))
+        for cx, cyy in centres:
+            pts = np.array([(cx + rad * np.cos(np.pi / 6 + k * np.pi / 3),
+                             cyy + rad * np.sin(np.pi / 6 + k * np.pi / 3)) for k in range(6)], np.int32)
+            cv2.polylines(self.ink, [pts], True, 1.0, th, cv2.LINE_AA)
+            if rng.random() < 0.5:
+                cv2.circle(self.ink, (cx, cyy), int(rad * 0.55), 1.0, th, cv2.LINE_AA)
+        labels = ("NO2", "CH3", "F3C", "N", "OH", "Cl", "C2H5", "NH2", "COOH", "Br", "OCH3", "H")
+        bond = int(rad * rng.uniform(0.5, 0.9))
+        n = 0
+        # (anchor point on a ring, direction): left of the first ring, right of the last, above/below the first
+        sites = [((centres[0][0] - rad, cy), (-1, 0)), ((centres[-1][0] + rad, cy), (1, 0))]
+        sites += [((centres[0][0], cy - rad), (0, -1)), ((centres[0][0], cy + rad), (0, 1))]
+        for (ax, ay), (dx, dy) in sites:
+            if n and rng.random() < 0.35:
+                continue
+            text = labels[int(rng.integers(0, len(labels)))]
+            tw = self.word_width(text, fs)
+            ex, ey = ax + dx * bond, ay + dy * bond
+            tx = ex - tw - 2 if dx < 0 else (ex + 2 if dx > 0 else ex - tw // 2)
+            base = ey + fs // 3 if dy == 0 else (ey - 2 if dy < 0 else ey + fs)
+            if tx < x0 or tx + tw > x0 + w or base - fs < y0 or base + 2 > y0 + h:
+                continue
+            cv2.line(self.ink, (int(ax), int(ay)), (int(ex), int(ey)), 1.0, th, cv2.LINE_AA)
+            if self.place(text, "en", int(tx), int(base), fs, category="diagram_label", group=f"{key}-l{n}"):
+                n += 1
+        drawn = np.argwhere(self.ink[y0 : y0 + h, x0 : x0 + w] > before + 0.05)
+        if drawn.size == 0:
+            return
+        (ty0, tx0), (ty1, tx1) = drawn.min(0), drawn.max(0)
+        box = (x0 + int(tx0) - 2, y0 + int(ty0) - 2, x0 + int(tx1) + 3, y0 + int(ty1) + 3)
+        if key not in self.sequence:
+            self.sequence.append(key)
+        self.figures.append({"key": key, "box": box})
 
 
 def _layout_paragraphs(c: _Composer, body: int) -> None:
@@ -873,6 +1016,215 @@ def _layout_book(c: _Composer, body: int) -> None:
     )
 
 
+def _column_text(c: _Composer, x0: int, x1: int, y: int, bottom: int, size: int, lead: float, key: str,
+                 start_block: int, *, para_prob: float = 0.12, justify: bool = True) -> tuple[int, int]:
+    """Fill one column [x0, x1] from y down to bottom with paragraph lines (first-line indent, short last line).
+    Paragraphs are blocks ``{key}p{n}``. Returns (next y, next paragraph number)."""
+    rng = c.rng
+    block, li = start_block, 0
+    step = int(size * lead)
+    while y + step <= bottom:
+        last = li > 1 and rng.random() < para_prob
+        n = c.justified_line(
+            x0, x1, y + size, size, category="paragraph", group=f"{key}p{block}-l{li}",
+            indent=int(size * 1.2) if li == 0 else 0, justify=justify and not last,
+            max_words=int(rng.integers(1, 5)) if last else 60,
+        )
+        y += step
+        li += 1
+        if n == 0 or last:
+            block, li = block + 1, 0
+    return y, block
+
+
+def _layout_newspaper(c: _Composer, body: int) -> None:
+    """T-092: a broadsheet page. Masthead (title) with optional boxed ears, a ruled dateline (header), then 4-7
+    narrow columns packed with articles: headline and optional deck (heading), optional photo (figure) with caption,
+    justified body text per column (paragraph), rules between articles, and boxed advertisements (figure, with
+    their words). Gutters are 0.7-1.6 x the body size, as in real newspapers."""
+    rng = c.rng
+    size = max(9, int(body * rng.uniform(0.6, 0.8)))
+    m = int(c.width * rng.uniform(0.03, 0.05))
+    W = c.width - 2 * m
+    y = m
+    # masthead
+    tsize = int(size * rng.uniform(3.2, 4.8))
+    ear_w = int(W * rng.uniform(0.16, 0.22)) if rng.random() < 0.5 else 0
+    words = [c.sample_word() for _ in range(int(rng.integers(1, 3)))]
+    c.centered_words(m + ear_w, m + W - ear_w, y + tsize, tsize, words, bold=True, category="title", group="mh-l0")
+    if ear_w:
+        for side, ex in (("l", m), ("r", m + W - ear_w)):
+            eh = int(tsize * 1.2)
+            cv2.rectangle(c.ink, (ex, y), (ex + ear_w - 1, y + eh), 1.0, 1)
+            yy = y + int(size * 1.5)
+            for i in range(3):
+                if yy > y + eh - 2:
+                    break
+                c.line_of_words(ex + 4, ex + ear_w - 4, yy, max(8, size - 2), category="paragraph",
+                                group=f"ear{side}-l{i}", max_words=6)
+                yy += int(size * 1.2)
+    y += int(tsize * 1.35)
+    c.hline(m, m + W, y, int(rng.integers(1, 3)))
+    y += int(size * 0.6)
+    ds = max(8, size - 1)
+    for k, (a, b) in enumerate(((m, m + W // 3), (m + W // 3, m + 2 * W // 3), (m + 2 * W // 3, m + W))):
+        ws = [c.sample_word() for _ in range(int(rng.integers(1, 4)))]
+        c.centered_words(a, b, y + ds, ds, ws, bold=False, category="header", group=f"dl{k}-l0")
+    y += int(ds * 1.6)
+    c.hline(m, m + W, y, int(rng.integers(1, 4)))
+    y += int(size * 0.8)
+
+    gutter = max(6, int(size * rng.uniform(0.7, 1.6)))
+    cols = int(np.clip(rng.integers(4, 8), 2, max(2, (W + gutter) // (size * 11 + gutter))))
+    col_w = (W - (cols - 1) * gutter) // cols
+    xs = [m + j * (col_w + gutter) for j in range(cols)]
+    col_y = [y] * cols
+    bottom = c.height - m
+    rules = rng.random() < 0.5
+    lead = float(rng.uniform(1.15, 1.35))
+    art = 0
+    while True:
+        start = int(np.argmin(col_y))
+        top = col_y[start]
+        if top > bottom - size * 6:
+            break
+        span = 1
+        while (start + span < cols and span < 4 and abs(col_y[start + span] - top) < size * 3
+               and rng.random() < 0.55):
+            span += 1
+        top = max(col_y[start:start + span])
+        ax0, ax1 = xs[start], xs[start + span - 1] + col_w
+        room = bottom - top
+        height = int(min(room, size * rng.uniform(10, 34) * (1 + 0.15 * span)))
+        if room - height < size * 8:
+            height = room
+        abot = top + height
+        key = f"a{art}"
+        if rng.random() < 0.1 and height > size * 6:  # advertisement: framed box with display type
+            cv2.rectangle(c.ink, (ax0, top), (ax1 - 1, abot - 1), 1.0, int(rng.integers(1, 4)))
+            c.figures.append({"key": key, "box": (ax0, top, ax1, abot)})
+            c.sequence.append(key)
+            big = int(min(size * rng.uniform(1.6, 3.0), (abot - top) / 3))
+            yy = top + int(big * 1.4)
+            c.centered_words(ax0 + 4, ax1 - 4, yy, big, [c.sample_word() for _ in range(int(rng.integers(1, 3)))],
+                             bold=True, category="ad", group=f"{key}-l0")
+            for i in range(int(rng.integers(1, 4))):
+                yy += int(size * 1.6)
+                if yy > abot - size:
+                    break
+                c.centered_words(ax0 + 4, ax1 - 4, yy, size, [c.sample_word() for _ in range(int(rng.integers(2, 7)))],
+                                 bold=False, category="ad", group=f"{key}-l{i + 1}")
+        else:
+            yy = top
+            hs = int(size * rng.uniform(1.3, 2.4) * (1 + 0.12 * (span - 1)))
+            for i in range(int(rng.integers(1, 3))):
+                if yy + hs * 1.3 > abot:
+                    break
+                c.line_of_words(ax0, ax1, yy + hs, hs, bold=True, category="heading", group=f"{key}h-l{i}",
+                                max_words=int(rng.integers(2, 6)))
+                yy += int(hs * 1.25)
+            if rng.random() < 0.3 and yy + size * 3 < abot:  # deck
+                c.line_of_words(ax0, ax1, yy + int(size * 1.6), int(size * 1.15), bold=True, category="heading",
+                                group=f"{key}d-l0", max_words=8)
+                yy += int(size * 2.0)
+            yy += int(size * 0.5)
+            if rng.random() < 0.35 and abot - yy > size * 16:  # photo + caption
+                pw = ax1 - ax0 if span > 1 and rng.random() < 0.6 else col_w
+                ph = int(min(pw * rng.uniform(0.55, 0.9), (abot - yy) * 0.5))
+                c.photo(ax0, yy, pw, ph, f"{key}f")
+                yy += ph + int(size * 0.4)
+                cs = max(8, size - 1)
+                for i in range(int(rng.integers(1, 3))):
+                    c.line_of_words(ax0, ax0 + pw, yy + cs, cs, category="caption", group=f"{key}c-l{i}",
+                                    max_words=int(rng.integers(3, 12)))
+                    yy += int(cs * 1.3)
+                yy += int(size * 0.4)
+            para = 0
+            for j in range(start, start + span):
+                _, para = _column_text(c, xs[j], xs[j] + col_w, yy, abot - int(size * 0.4), size, lead,
+                                       f"{key}c{j - start}", para)
+                if rules and j < start + span - 1:
+                    c.vline(xs[j] + col_w + gutter // 2, yy, abot - int(size * 0.5))
+        for j in range(start, start + span):
+            col_y[j] = abot + int(size * 0.8)
+        if rng.random() < 0.7 and abot + size < bottom:
+            c.hline(ax0, ax1, abot + int(size * 0.35))
+        art += 1
+
+
+def _layout_journal(c: _Composer, body: int) -> None:
+    """T-092: a journal or magazine page. Running header with folio, optional section masthead (title) and author
+    line (heading), a centred article title (title), then bands: an optional section heading centred across the
+    columns, and 2-3 justified columns with narrow gutters (0.8-1.8 x the body size). Columns may hold a labelled
+    line-art figure (structure name as a heading, then the drawing) or a chart with a caption."""
+    rng = c.rng
+    size = max(10, int(body * rng.uniform(0.7, 0.9)))
+    m = int(c.width * rng.uniform(0.05, 0.08))
+    W = c.width - 2 * m
+    y = m
+    if rng.random() < 0.7:  # running header + folio
+        hs = max(8, size - 2)
+        c.line_of_words(m, m + W // 2, y + hs, hs, category="header", group="rh-l0", max_words=int(rng.integers(2, 6)))
+        c.place(str(int(rng.integers(1, 900))), "en", m + W - hs * 3, y + hs, hs, category="page_number",
+                group="pn-l0")
+        y += int(hs * 2.4)
+    if rng.random() < 0.5:  # section masthead + author
+        ms = int(size * rng.uniform(2.5, 3.6))
+        c.line_of_words(m, m + W, y + ms, ms, bold=True, category="title", group="ms-l0", max_words=2)
+        y += int(ms * 1.3)
+        c.line_of_words(m, m + W, y + size, int(size * 1.1), bold=True, category="heading", group="au-l0",
+                        max_words=3)
+        y += int(size * 2.2)
+    ts = int(size * rng.uniform(1.5, 2.2))
+    c.centered_words(m, m + W, y + ts, ts, [c.sample_word() for _ in range(int(rng.integers(2, 6)))], bold=True,
+                     category="title", group="tt-l0")
+    y += int(ts * 1.9)
+    cols = 2 if rng.random() < 0.75 else 3
+    gutter = max(8, int(size * rng.uniform(0.8, 1.8)))
+    col_w = (W - (cols - 1) * gutter) // cols
+    lead = float(rng.uniform(1.3, 1.6))
+    bottom = c.height - m
+    band = 0
+    para = 0
+    while y < bottom - size * 6:
+        if band > 0 or rng.random() < 0.3:  # spanning section heading
+            hs = int(size * rng.uniform(1.3, 1.8))
+            if y + hs * 3 > bottom:
+                break
+            c.centered_words(m, m + W, y + int(hs * 1.4), hs, [c.sample_word() for _ in range(int(rng.integers(1, 4)))],
+                             bold=True, category="heading", group=f"sh{band}-l0")
+            y += int(hs * 2.4)
+        band_h = bottom - y if rng.random() < 0.45 else int((bottom - y) * rng.uniform(0.35, 0.65))
+        bb = y + band_h
+        for j in range(cols):
+            x0 = m + j * (col_w + gutter)
+            yy = y
+            if j == cols - 1 and rng.random() < 0.5 and bb - yy > size * 18:  # figures in the last column
+                yy, para = _column_text(c, x0, x0 + col_w, yy, yy + int(size * lead * rng.integers(2, 6)), size,
+                                        lead, f"b{band}c{j}", para)
+                para += 1  # text after the figures is a new block, not the paragraph above them
+                for f in range(int(rng.integers(1, 4))):
+                    fh = int(size * rng.uniform(5, 8))
+                    if yy + fh + size * 3 > bb:
+                        break
+                    fk = f"b{band}g{f}"
+                    if rng.random() < 0.7:
+                        c.line_of_words(x0, x0 + col_w, yy + size, size, bold=True, category="heading",
+                                        group=f"{fk}n-l0", max_words=2)
+                        yy += int(size * 1.6)
+                        c.diagram(x0 + int(col_w * 0.12), yy, int(col_w * 0.8), fh, fk, size)
+                        yy += fh + int(size * 0.8)
+                    else:
+                        c.figure(x0, yy, col_w, fh, fk)
+                        yy += fh + int(size * 0.5)
+                        c.line_of_words(x0, x0 + col_w, yy + size, max(9, size - 2), category="caption",
+                                        group=f"{fk}c-l0", max_words=int(rng.integers(3, 9)))
+                        yy += int(size * 2)
+            _, para = _column_text(c, x0, x0 + col_w, yy, bb, size, lead, f"b{band}c{j}", para)
+        y = bb + int(size * 0.8)
+        band += 1
+
+
 def _word_box(r: dict) -> tuple[float, float, float, float]:
     (x0, y0), _, (x1, y1), _ = r["polygon"]
     return x0, y0, x1, y1
@@ -979,6 +1331,9 @@ LAYOUT_FNS = {
     "table": _layout_table,
     "letter": _layout_letter,
     "book": _layout_book,
+    # T-092 (ADR-0030); not in LAYOUTS, so the default layout mix (and every earlier dataset) is unchanged.
+    "newspaper": _layout_newspaper,
+    "journal": _layout_journal,
 }
 
 
@@ -1003,6 +1358,9 @@ WORD_TO_LAYOUT = {
     "footer": "footer",
     "footnote": "footnote",
     "stamp": "stamp",
+    # T-092: words inside figures (advertisements, diagram labels) belong to the figure block
+    "ad": "figure",
+    "diagram_label": "figure",
 }
 WORD_TO_LAYOUT_V2 = {**WORD_TO_LAYOUT, "signature": "signature"}
 LAYOUT_CLASSES = (

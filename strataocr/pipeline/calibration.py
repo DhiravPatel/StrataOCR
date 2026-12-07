@@ -25,7 +25,12 @@ CALIBRATION_FILE = "word-calibration.json"
 CALIBRATION_VERSION = "word-platt-v1"
 _EPS = 1e-4
 # Settings that do not change what is read or how it is scored: they never invalidate a calibration.
-_FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size")
+# Layout post-processing and reading order (layout_min_area, ADR-0015 am. 2026-12-06; the column settings, ADR-0030)
+# only regroup and reorder the same words with the same scores. layout_min_area was first left out of this list,
+# which silently turned calibrated_confidence off in the served pipeline (found in session 29);
+# tests/unit/test_calibration.py now makes every new PipelineConfig field choose a side.
+_FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size", "layout_min_area", "gutter_split",
+                       "region_column_order", "column_gap", "topological_order")
 
 
 def config_fingerprint(cfg: Any) -> str:

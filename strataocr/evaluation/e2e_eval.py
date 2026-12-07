@@ -91,13 +91,20 @@ def evaluate_end_to_end(
         used: set[int] = set()
         gt_words += len(gts)
         pred_words += len(preds)
+        # Axis-aligned boxes of the predictions: polygons whose boxes do not overlap have IoU 0, so only candidates
+        # are scored (same order and tie rule as a full scan; newspapers have thousands of words per page).
+        pb = np.array([[min(x for x, _ in w.polygon), min(y for _, y in w.polygon),
+                        max(x for x, _ in w.polygon), max(y for _, y in w.polygon)] for w in preds]).reshape(-1, 4)
         for g in gts:
             gp = np.array(g.polygon)
             best, best_iou = None, 0.5
-            for j, w in enumerate(preds):
+            gx0, gy0 = gp[:, 0].min(), gp[:, 1].min()
+            gx1, gy1 = gp[:, 0].max(), gp[:, 1].max()
+            cand = np.flatnonzero((pb[:, 0] < gx1) & (pb[:, 2] > gx0) & (pb[:, 1] < gy1) & (pb[:, 3] > gy0))
+            for j in cand.tolist():
                 if j in used:
                     continue
-                iou = polygon_iou(gp, np.array(w.polygon))
+                iou = polygon_iou(gp, np.array(preds[j].polygon))
                 if iou >= best_iou:
                     best, best_iou = j, iou
             ref_chars += len(g.text or "")

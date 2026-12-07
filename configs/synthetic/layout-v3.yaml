@@ -1,0 +1,24 @@
+# T-092 (ADR-0030): synthetic pages with the newspaper and journal layouts (narrow gutters, articles spanning
+# columns, photos with captions, boxed advertisements, headings centred across columns, line-art figures with
+# labels), plus a smaller share of every earlier layout, in the 14 layout classes of layout-v2. A different seed from
+# every earlier dataset. Layout classes: words inside advertisements and diagrams belong to their figure block.
+generator: pages
+seed: 97531
+dataset:
+  id: strata-synth-layout-v3
+  name: StrataOCR synthetic layout pages v3 (newspapers and journals)
+  version: 0.1.0
+  description: Synthetic newspapers, journals and earlier document types with word boxes plus block regions in 14 classes (title, heading, paragraph, list, table, figure, caption, header, page_number, form_field, footer, footnote, signature, stamp) and reading order.
+output_dir: datasets/synthetic/strata-synth-layout-v3
+font_inventory: configs/fonts/inventory-v3.yaml
+print_realism: 0.4
+languages: {en: 3.0, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.0, ta: 1.0, te: 1.0, kn: 1.0, ml: 1.0, pa: 1.0}
+mix_language: en
+mix_prob: 0.1
+layouts: {newspaper: 3.0, journal: 3.0, paragraphs: 1.0, book: 1.0, letter: 0.5, invoice: 0.5, form: 0.5, receipt: 0.3, table: 0.5}
+splits: {train: 2000, validation: 120, test: 160}
+page_width: [850, 1250]
+figure_probability: 0.35
+emit_blocks: true
+layout_classes: v2
+workers: 6

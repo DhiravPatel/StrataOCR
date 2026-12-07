@@ -1,0 +1,218 @@
+{
+  "created_at": "2026-12-06T18:41:55.301013+00:00",
+  "dataset": {
+    "id": "strata-synth-layout-v3",
+    "origin": "synthetic",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "seecton",
+      "page": "validation-000001",
+      "ref": "section"
+    },
+    {
+      "hyp": "subtota",
+      "page": "validation-000001",
+      "ref": "subtotal"
+    },
+    {
+      "hyp": "DEUIVEY",
+      "page": "validation-000001",
+      "ref": "DELIVERY"
+    },
+    {
+      "hyp": "frorm",
+      "page": "validation-000001",
+      "ref": "from"
+    },
+    {
+      "hyp": "PAI",
+      "page": "validation-000001",
+      "ref": "PAID"
+    },
+    {
+      "hyp": "rivr",
+      "page": "validation-000001",
+      "ref": "river"
+    },
+    {
+      "hyp": "moumtain",
+      "page": "validation-000001",
+      "ref": "mountain"
+    },
+    {
+      "hyp": "descfption",
+      "page": "validation-000001",
+      "ref": "description"
+    },
+    {
+      "hyp": "Docment",
+      "page": "validation-000001",
+      "ref": "Document"
+    },
+    {
+      "hyp": "govemment",
+      "page": "validation-000001",
+      "ref": "government"
+    },
+    {
+      "hyp": "Deetails",
+      "page": "validation-000001",
+      "ref": "Details"
+    },
+    {
+      "hyp": "8079347086",
+      "page": "validation-000001",
+      "ref": "+91 80793 47086"
+    },
+    {
+      "hyp": "emad",
+      "page": "validation-000001",
+      "ref": "email"
+    },
+    {
+      "hyp": "Policy",
+      "page": "validation-000001",
+      "ref": "policy"
+    },
+    {
+      "hyp": "Ticcket",
+      "page": "validation-000001",
+      "ref": "Ticket"
+    },
+    {
+      "hyp": "Detaiis",
+      "page": "validation-000001",
+      "ref": "Details"
+    },
+    {
+      "hyp": "Detalis",
+      "page": "validation-000001",
+      "ref": "Details"
+    },
+    {
+      "hyp": "Lmited",
+      "page": "validation-000001",
+      "ref": "Limited"
+    },
+    {
+      "hyp": "cliARGEs",
+      "page": "validation-000001",
+      "ref": "CHARGES"
+    },
+    {
+      "hyp": "insuTance",
+      "page": "validation-000001",
+      "ref": "insurance"
+    },
+    {
+      "hyp": "applicstion",
+      "page": "validation-000001",
+      "ref": "application"
+    },
+    {
+      "hyp": "+14/11/2018",
+      "page": "validation-000001",
+      "ref": "14/11/2018"
+    },
+    {
+      "hyp": "ordr",
+      "page": "validation-000001",
+      "ref": "order"
+    },
+    {
+      "hyp": "REFEENCE",
+      "page": "validation-000001",
+      "ref": "REFERENCE"
+    },
+    {
+      "hyp": "SUATE",
+      "page": "validation-000001",
+      "ref": "STATE"
+    },
+    {
+      "hyp": "13-NCv-2013Wth",
+      "page": "validation-000001",
+      "ref": "13-Nov-2013"
+    },
+    {
+      "hyp": "09-M-y-2005",
+      "page": "validation-000001",
+      "ref": "09-May-2005"
+    },
+    {
+      "hyp": "discount:",
+      "page": "validation-000001",
+      "ref": "discount"
+    },
+    {
+      "hyp": "rreport",
+      "page": "validation-000001",
+      "ref": "report"
+    },
+    {
+      "hyp": "Rwver",
+      "page": "validation-000001",
+      "ref": "River"
+    }
+  ],
+  "language_filter": null,
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; reading order = fraction of matched word pairs ordered as in GT (block order, line/row, column, x); unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.766406,
+    "detection_recall": 0.395991,
+    "e2e_cer": 0.761489,
+    "gt_words": 54178,
+    "matched_word_accuracy": 0.659411,
+    "pred_words": 27993,
+    "reading_order_accuracy": 0.835669,
+    "reading_order_pairs": 817642,
+    "word_accuracy": 0.261121
+  },
+  "models": {
+    "classifier": {
+      "checkpoint_sha256": "2abda6096d9808fe365b10ff78a770a89690979c110460765b12e234c5ce9d58",
+      "family": "strataocr-doc-classifier",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc3-classifier-20261201-121404"
+    },
+    "detector": {
+      "checkpoint_sha256": "7c5e4dc45b0cc790dd2ae8300ffc760b1ff851774200e7608ab2ca783ec2a506",
+      "family": "strataocr-detection-seg",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc5-detector-20261203-031052"
+    },
+    "layout": {
+      "checkpoint_sha256": "28d7bdf416507a587b67c0935bf58c47bf0f2cf22686ef4a88f61c41ad865efc",
+      "family": "strataocr-layout-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+layout-smoke-20261125-145502"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "c76346c8c5773082933f94133f151225c93def4965e084db340ff32c213d53ba",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc6-recognizer-20261203-094620"
+    },
+    "table": {
+      "checkpoint_sha256": "c7ec789232cc0ba78bd47654aab8432228f3c2a976c6682200eec458b70722d8",
+      "family": "strataocr-table-split",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc3-table-20261201-121621"
+    }
+  },
+  "pages": 47,
+  "split": "validation",
+  "task": "end_to_end"
+}

@@ -44,6 +44,35 @@ def test_fingerprint_ignores_limits_but_not_reading_settings():
     assert config_fingerprint(base) != config_fingerprint(replace(base, profile="accurate", rec_tta_pads=(0.1,)))
 
 
+def test_layout_and_reading_order_settings_keep_the_calibration():
+    """They regroup and reorder the same words with the same scores (ADR-0015 am. 2026-12-06, ADR-0030)."""
+    base = PipelineConfig()
+    other = replace(base, layout_min_area=2, gutter_split=False, region_column_order=False, column_gap=1.5)
+    assert config_fingerprint(base) == config_fingerprint(other)
+
+
+# Every PipelineConfig field must be classified: in the fingerprint (it changes recognised words or their scores)
+# or ignored (it does not). A new field that is in neither list fails here, so adding a setting can never silently
+# switch calibrated_confidence off again (as layout_min_area did in session 28).
+FINGERPRINTED = {
+    "max_side", "det_threshold", "det_box_threshold", "crop_pad", "crop_pad_x", "low_confidence",
+    "deskew_min_degrees", "deskew_max_degrees", "detect_orientation", "use_layout", "orientation_sample",
+    "orientation_candidates", "orientation_accept", "rec_tta_pads", "page_script_prior", "page_script_min_share",
+    "page_script_min_letters", "page_latin_min_share", "word_merge_gap", "table_reader", "profile",
+}
+
+
+def test_every_pipeline_setting_is_classified_for_the_fingerprint():
+    from dataclasses import fields
+
+    from strataocr.pipeline.calibration import _FINGERPRINT_IGNORE
+
+    names = {f.name for f in fields(PipelineConfig)}
+    assert FINGERPRINTED.isdisjoint(_FINGERPRINT_IGNORE)
+    assert names == FINGERPRINTED | set(_FINGERPRINT_IGNORE), (
+        "classify new PipelineConfig fields: add them to FINGERPRINTED here or to calibration._FINGERPRINT_IGNORE")
+
+
 def _write(tmp_path, **over):
     rep = {"version": CALIBRATION_VERSION, "report_id": "r1", "params": {"a": 0.5, "b": -1.0},
            "fitted_on": {"detector_sha256": "d", "recognizer_sha256": "r", "config_fingerprint": "f"}}
