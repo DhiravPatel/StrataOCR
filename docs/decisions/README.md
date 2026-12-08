@@ -37,7 +37,7 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0031](ADR-0031-layout-region-merging.md) | Merge overlapping and line-sharing text regions before reading order | Accepted |
 | [0032](ADR-0032-tall-words-upright.md) | Read word boxes taller than wide upright | Accepted |
 | [0033](ADR-0033-hybrid-aksara-tokenizer.md) | Hybrid aksara tokenizer for the recognizer (spec §3.3) | Model rejected; tokenizer opt-in |
-| [0034](ADR-0034-undistorted-tall-training-crops.md) | Cut tall words undistorted in recognizer training data | Accepted; served after RC7 |
+| [0034](ADR-0034-undistorted-tall-training-crops.md) | Cut tall words undistorted in recognizer training data | Accepted; served (RC7) |
 | [0035](ADR-0035-vertical-text.md) | Text printed sideways (vertical text) | Detectors rejected; reading opt-in, off |
 
 ## Process

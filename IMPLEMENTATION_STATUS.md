@@ -1,16 +1,16 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-08 (session 33). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-08 (session 34). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
 languages, 120 books per split).
-- **Real-page quality is still poor.** The served pipeline has real test page CER **0.369** (AER 0.449; `accurate`
-  profile 0.364). It is the RC5 detector, RC6 recognizer and 14-class layout model, with ADR-0027 deskew,
+- **Real-page quality is still poor.** The served pipeline has real test page CER **0.356** (AER 0.431; `accurate`
+  profile 0.350). It is the RC5 detector, RC7 recognizer and 14-class layout model, with ADR-0027 deskew,
   ADR-0028 crop padding, the ADR-0005 am. 3 Latin prior, ADR-0030 columns, ADR-0031 region merging and ADR-0032
-  upright tall words. That is down from 0.383 at session 28, 0.403 at session 24 and 0.427 at session 23.
-- Word confidence is now calibrated on real pages (ADR-0029): `calibrated_confidence` has test ECE 0.033, against
-  0.48 for the raw score.
+  upright tall words. That is down from 0.369 at session 31, 0.383 at session 28, 0.403 at session 24 and 0.427 at session 23.
+- Word confidence is now calibrated on real pages (ADR-0029): `calibrated_confidence` has test ECE 0.037, against
+  0.46 for the raw score.
 - Rotated pages are now handled. Real pages rotated ±7.5–15° read at CER 0.36–0.38, against 0.342 unrotated
   (validation). Before ADR-0027 they read at 0.50–0.85.
 - So **no language is "supported"** (the `/capabilities` status is evidence-based: all ten are experimental, alpha)
@@ -69,6 +69,21 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 34 (2026-12-08): RC7 recognizer served, deployment refreshed with signed bundles (T-099)
+
+| Item | Result | Evidence |
+|---|---|---|
+| **RC7 recognizer** `0.1.0+rc7-recognizer-20261208-063357`, **active** (candidate) | Clean commit `e0310a8`, byte-identical to the experiment. Real **test** page CER 0.369482 → **0.356035**, −0.0134 [−0.0169, −0.0101]; word recall 0.257 → 0.290; 6 languages better, none worse | `artifacts/rc/rc7-e0310a8a/report.md`, `comparisons/rc7-recognizer-{validation,test}.json` |
+| Calibration refit | Report `ae15189083dcb490`; test ECE 0.464 → 0.037 | ADR-0029 amendment 2026-12-08 |
+| Profiles with RC7 (validation / test page CER) | fast 0.304 / 0.357, balanced 0.302 / 0.356, accurate 0.299 / 0.350 | `benchmarks/reports/real/profiles/*-s34-*.json` |
+| Container image (gate P6) | Rebuilt from `e0310a8`'s code; image smoke passed. colima stopped afterwards | `benchmarks/reports/docker-build.json` |
+| **Deployment smoke, signatures required** (gate P9) | Linux aarch64 offline bundle from a clean clone (`source_dirty: false`). Install with `--network none` 40 s + OCR; compose healthy in 6 s, OCR job succeeded, read-only, uid 10001. Project test key `9e4c6dcc…`. x86_64 not verified | `benchmarks/reports/deploy-smoke.json`, `artifacts/logs/run-deploy-s34.log` |
+| Line grouping (exploration, **not adopted**) | Six sturdier variants of `group_lines`: best change in real validation page CER −0.0004 [−0.0014, +0.0003], within noise | not committed |
+| `.dockerignore` | Also excludes `dist` (test signing key) and `datasets/real`. Neither was copied into the image before | `.dockerignore` |
+
+Tests (session 34):
+- `strataocr release check --run-tests` → P1 pass (**599 tests**), P6 and P9 pass with 2026-12-08 evidence, **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s34.log`).
 
 ## Session 33 (2026-12-08): undistorted tall training crops, sideways text (T-099, T-097, ADR-0034, ADR-0035)
 

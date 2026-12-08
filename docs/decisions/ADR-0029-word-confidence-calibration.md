@@ -68,3 +68,7 @@ The new default changes the recognised words, so the fingerprint changed and the
 same command and splits. Report `d2da79b7e0521f18` replaces `9175285e188671a8`: a = 0.8018, b = −2.4688. Test check:
 ECE 0.483 → 0.032 and Brier 0.409 → 0.152, on 41,288 words. Layout and reading-order settings (ADR-0030, ADR-0031)
 are outside the fingerprint and needed no refit.
+
+## Amendment (2026-12-08): refit for the RC7 recognizer (ADR-0034)
+Same command and splits. Report `ae15189083dcb490` replaces `d2da79b7e0521f18`: a = 0.8244, b = −2.4547. Test check:
+ECE 0.464 → 0.037 and Brier 0.397 → 0.154, on 41,415 words.

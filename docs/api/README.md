@@ -229,14 +229,14 @@ Job statuses: `queued`, `running`, `succeeded`, `partial`, `failed`, `cancelled`
 `/capabilities` lists `profiles` with descriptions and settings. A profile is a preset over the **same** active
 models (StrataOCR has one detector and one recognizer size). The job's profile is recorded on the job and in the result
 (`profile`, result schema 1.2). Measured on the real Wikisource splits (validation 220 pages, test 215 pages;
-ADR-0028), re-measured 2026-12-07 with the column handling (ADR-0030), region merging and the 14-class layout model
+ADR-0028), re-measured 2026-12-08 with the RC7 recognizer (ADR-0034), the column handling (ADR-0030), region merging and the 14-class layout model
 (ADR-0031) and upright tall words (ADR-0032):
 
 | Profile | Settings | Real page CER (validation / test) | Time vs balanced |
 |---|---|---|---|
-| `fast` | no layout model (geometric reading order, rule-based tables), axis-vote orientation | 0.319 / 0.370 | about 0.85–0.95× |
-| `balanced` (default) | all stages; crop padding 0.15 | 0.316 / 0.369 | 1× |
-| `accurate` | balanced + recognition TTA (crop paddings 0.10 and 0.20, highest score kept) | 0.311 / 0.364 | about 2.5–3× |
+| `fast` | no layout model (geometric reading order, rule-based tables), axis-vote orientation | 0.304 / 0.357 | about 0.85–0.95× |
+| `balanced` (default) | all stages; crop padding 0.15 | 0.302 / 0.356 | 1× |
+| `accurate` | balanced + recognition TTA (crop paddings 0.10 and 0.20, highest score kept) | 0.299 / 0.350 | about 2.5–3× |
 
 Times come from one process on a shared Apple M4 host (session 25) and are indicative only. `fast` gives no layout block types and no learned tables. No profile changes the models, and none
 uses a language model.

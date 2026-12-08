@@ -1,6 +1,13 @@
 # NEXT_SESSION
 
-## Last completed (session 33, 2026-12-08)
+## Last completed (session 34, 2026-12-08)
+- **RC7 recognizer is live** (ADR-0034): real test page CER 0.369 → **0.356**, word recall 0.257 → 0.290, no language
+  worse. Calibration refit; profiles re-measured.
+- **Deployment refreshed** from `e0310a8` with signed bundles enforced (gates P6, P9). Linux aarch64 only.
+- Sturdier line grouping was tried on real validation: within noise, not adopted.
+- `strataocr release check --run-tests` → P1 pass (**599 tests**), P6 and P9 pass with 2026-12-08 evidence, **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s34.log`).
+
+## Session 33 (2026-12-08)
 - **Better recognizer, ready for RC7** (T-099, ADR-0034): the RC6 recipe with undistorted tall training crops. Real
   validation page CER 0.316 → **0.302**, word recall 0.300 → 0.332, no language worse. Not served yet; test not read.
 - **Sideways text** (T-097, ADR-0035): reading is opt-in (`vertical_min_aspect`, off). Two retrained detectors were
@@ -29,43 +36,25 @@
 - `strataocr release check --run-tests` → P1 pass (**579 tests**), **34/37**; only M7 ×2 and P10 fail (owner decisions) (`artifacts/logs/release-check-s31.log`).
 
 ## Branch / working tree
-`master` @ `8e37869` plus **uncommitted** session-30, 31, 32 and 33 changes:
-- `strataocr/pipeline/{reading_order,ocr,calibration}.py`, `strataocr/synthetic/crops.py`,
-  `scripts/columns_order_eval.py`;
-- tests: `test_region_merge.py`, `test_tall_words.py`, plus additions to `test_pipeline.py` and
-  `test_crops_and_concat.py`;
-- docs: ADR-0031, ADR-0032, and amendments to ADR-0015, ADR-0029 and ADR-0030; `docs/api/README.md`;
-- session 32: `strataocr/recognition/{tokenizer,decode,inference}.py`, `strataocr/training/{config,data,recognition}.py`,
-  `scripts/{build_aksara_vocab,aksara_coverage_eval}.py`, `configs/recognition/{v9-aksara.yaml,vocab-hybrid-v1*.json}`,
-  `test_hybrid_tokenizer.py`, ADR-0033;
-- session 33: `strataocr/pipeline/{vertical,ocr,schema,calibration}.py`, `strataocr/synthetic/pages.py`,
-  `strataocr/training/detection.py`, `scripts/{vertical_text_eval,orientation_eval}.py`, `configs/release/rc7.yaml`,
-  `configs/synthetic/{crops-v*-upright,pages-v4-vertical}.yaml`, `configs/recognition/v10-upright.yaml`,
-  `configs/detection/v5{,b}-vertical.yaml`, `test_vertical_text.py`, `test_dataset_config_hash.py`, ADR-0034, ADR-0035;
-- reports in `benchmarks/reports/{real,columns}` and `benchmarks/reports/aksara-coverage-v9-validation.json`.
+`master` @ `e0310a8` plus **uncommitted** session-34 changes: reports, documents and `.dockerignore` only (no code).
 
-Registry state is not in git (`artifacts/registry.sqlite`): the layout activation and the calibration file next to
-the recognizer. To undo the layout activation: `strataocr models activate 0.1.0+layout-smoke-20261125-145502`.
+Registry state is not in git (`artifacts/registry.sqlite`): the layout and RC7 activations and the calibration file
+next to the recognizer. To undo the layout activation: `strataocr models activate 0.1.0+layout-smoke-20261125-145502`.
 
 The user commits; do not commit or push.
 
 ## Next three actions
-1. **RC7 (after the owner commits sessions 30–33):**
-   - `nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc7.yaml > artifacts/logs/rc7-build.log 2>&1 &`
-     (Mac plugged in, lid open);
-   - if it is activated: `strataocr calibrate --manifest datasets/real/strata-real-wikisource/manifest.yaml --split
-     validation --check-split test`, re-measure the profiles, and read the real test split once.
-2. **Deployment refresh (after RC7):** rebuild the bundles and the container image from the clean commit, then run
-   `deploy_smoke.py`, with signed bundles enforced if possible (ADR-0025). Use colima on a quiet host and stop it
-   afterwards. The P6/P9 evidence refers to the session-28 commit.
-3. **T-090 (owner): real training text.** Recognition still dominates the error. Always set `upright_tall_words: true`
-   in new crops configs (ADR-0034).
+1. **Built-in text of digital PDFs** (proposed to the owner, not confirmed): use a PDF's own text layer when it is
+   reliable instead of reading the page as an image. Needs a check for legacy Indic fonts, whose text layer is garbled.
+2. **T-090 (owner): a first use case with real pages.** 50–100 pages with correct text to measure, then several hundred
+   to train on. Recognition still dominates the error. Always set `upright_tall_words: true` in new crops configs.
+3. Verify the deployment on Linux x86_64 (NFR-PORT-001) when such a host is available.
 
 Notes:
-- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–33.
+- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–34 and RC7.
 
 ## Outstanding decisions / inputs for the user
-- Commit sessions 30, 31, 32 and 33.
+- Commit session 34 (reports, documents, `.dockerignore`).
 - Real annotated newspaper/journal pages (T-040), needed to measure and train for that use case.
 - **T-090:** a source of real, licensed training pages, or annotators.
 - **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).

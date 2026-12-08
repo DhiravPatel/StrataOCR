@@ -1,8 +1,8 @@
 # ADR-0034: Cut tall words undistorted in recognizer training data
 
 ## Status
-**Accepted (2026-12-07), session 33.** The trained model is an experiment from an uncommitted tree. It is served only
-after a clean rebuild as RC7 (`configs/release/rc7.yaml`).
+**Accepted (2026-12-07), session 33. Served since 2026-12-08** as `0.1.0+rc7-recognizer-20261208-063357`, built from
+clean commit `e0310a8` (`configs/release/rc7.yaml`).
 
 ## Context
 ADR-0032 said that `crop_word` turned word boxes taller than wide by 90 degrees. **That was wrong.** The crop's corners
@@ -63,6 +63,19 @@ although few of their crops changed, so part of the gain may be run-to-run varia
 independent second run: RC5 and RC6 came out bit-identical to their experiments (NFR-REP-001), and RC7 should too. Its
 check against RC6 guards the build, not the estimate. The test split, read once on RC7, is the independent evidence.
 
+### Served result (RC7, 2026-12-08)
+RC7's weights are byte-identical to the experiment's (SHA-256 `0dfa1067…`). Real **test** split, default profile,
+215 pages, 120 books, paired against RC6:
+
+| | RC6 | RC7 | Change [95 %] |
+|---|---|---|---|
+| Page CER | 0.369482 | **0.356035** | −0.0134 [−0.0169, −0.0101] |
+| Word recall | 0.257290 | **0.290177** | +0.0329 [+0.0230, +0.0444] |
+
+Better: pa −0.0285, hi −0.0242, mr −0.0158, kn −0.0152, ta −0.0140, gu −0.0117. Within noise: bn, en, ml, te. None
+worse. Report: `benchmarks/reports/real/comparisons/rc7-recognizer-test.json`. English differs a lot between the splits
+(CER 0.171 on validation, 0.485 [0.212, 0.638] on test), so neither number alone describes it.
+
 ## Consequences
-- Build RC7 after the session-33 commit. The build activates it only if it is not worse than RC6.
-- After activation: run `strataocr calibrate` (ADR-0029), re-measure the profiles, and read the real test split once.
+- The calibration was refit (ADR-0029 amendment 2026-12-08) and the profiles re-measured (`docs/api/README.md`).
+- To undo: `strataocr models activate 0.1.0+rc6-recognizer-20261203-094620`. RC6 keeps its own calibration file.
