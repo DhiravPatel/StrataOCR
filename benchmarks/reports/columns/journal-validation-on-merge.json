@@ -1,0 +1,218 @@
+{
+  "created_at": "2026-12-07T10:14:28.072228+00:00",
+  "dataset": {
+    "id": "strata-synth-layout-v3",
+    "origin": "synthetic",
+    "version": "0.1.0"
+  },
+  "error_samples": [
+    {
+      "hyp": "mumber",
+      "page": "validation-000000",
+      "ref": "number"
+    },
+    {
+      "hyp": "ਯਝ੍ਟੇਙ੍ਡੇ",
+      "page": "validation-000000",
+      "ref": "ਯਭ੍ਟੇਲ੍ਡੇ"
+    },
+    {
+      "hyp": "ਖ਼ਸਰ",
+      "page": "validation-000000",
+      "ref": "ਖ਼ਬਰ"
+    },
+    {
+      "hyp": "੯੮",
+      "page": "validation-000000",
+      "ref": "੯੫੮੧"
+    },
+    {
+      "hyp": "ਸਿਚ",
+      "page": "validation-000000",
+      "ref": "ਸਿਢ"
+    },
+    {
+      "hyp": "ਗਾਜਕ",
+      "page": "validation-000000",
+      "ref": "ਗਾਹਕ"
+    },
+    {
+      "hyp": "ਏ",
+      "page": "validation-000000",
+      "ref": "ਢੇ"
+    },
+    {
+      "hyp": "ਵਿਚ",
+      "page": "validation-000000",
+      "ref": "ਵਿੱਚ"
+    },
+    {
+      "hyp": "ਪਹਾ",
+      "page": "validation-000000",
+      "ref": "ਪਹਾੜ"
+    },
+    {
+      "hyp": "ਮਾਤਤਾ",
+      "page": "validation-000000",
+      "ref": "ਮਾਤਰਾ"
+    },
+    {
+      "hyp": "ਅਸੀ",
+      "page": "validation-000000",
+      "ref": "ਅਸੀਂ"
+    },
+    {
+      "hyp": "ਅੀ",
+      "page": "validation-000000",
+      "ref": "ਅਸੀਂ"
+    },
+    {
+      "hyp": "ਹਰਕ",
+      "page": "validation-000000",
+      "ref": "ਗਾਹਕ"
+    },
+    {
+      "hyp": "ਕਿਜਲੀ",
+      "page": "validation-000000",
+      "ref": "ਬਿਜਲੀ"
+    },
+    {
+      "hyp": "ਬਾਜਾਰ",
+      "page": "validation-000000",
+      "ref": "ਬਾਜ਼ਾਰ"
+    },
+    {
+      "hyp": "ਸਾਜ਼ਾਰ",
+      "page": "validation-000000",
+      "ref": "ਬਾਜ਼ਾਰ"
+    },
+    {
+      "hyp": "ਹਕ",
+      "page": "validation-000000",
+      "ref": "ਡਕ"
+    },
+    {
+      "hyp": "ਪਹਾਤ",
+      "page": "validation-000000",
+      "ref": "ਪਹਾੜ"
+    },
+    {
+      "hyp": "ਤਰਚੇ",
+      "page": "validation-000000",
+      "ref": "ਤਰਚੋ"
+    },
+    {
+      "hyp": "ਅਠੇ",
+      "page": "validation-000000",
+      "ref": "ਅਨੈ"
+    },
+    {
+      "hyp": "ਰਸਪਤਾਲ",
+      "page": "validation-000000",
+      "ref": "ਹਸਪਤਾਲ"
+    },
+    {
+      "hyp": "ਡ",
+      "page": "validation-000000",
+      "ref": "ਤੂ"
+    },
+    {
+      "hyp": "ਸਜਿ",
+      "page": "validation-000000",
+      "ref": "ਸਤਿ"
+    },
+    {
+      "hyp": "ਠੀਭ",
+      "page": "validation-000000",
+      "ref": "ਠੀਤ"
+    },
+    {
+      "hyp": "ਝੀਟਬੋ",
+      "page": "validation-000000",
+      "ref": "ਝੀਟਬੇ"
+    },
+    {
+      "hyp": "ਠਸਿਮ",
+      "page": "validation-000000",
+      "ref": "ਠੈਛਿਮ"
+    },
+    {
+      "hyp": "+91 8617374999",
+      "page": "validation-000000",
+      "ref": "+91 86173 74999"
+    },
+    {
+      "hyp": "ਮੂਣਕੈ",
+      "page": "validation-000000",
+      "ref": "ਡੂਫਕੌ"
+    },
+    {
+      "hyp": "ਬ",
+      "page": "validation-000000",
+      "ref": "ਹ"
+    },
+    {
+      "hyp": "ਯ",
+      "page": "validation-000000",
+      "ref": "ਛਾਚ"
+    }
+  ],
+  "language_filter": null,
+  "methodology": "word-level IoU>=0.5 one-to-one matching; unmatched GT = deletions; reading order = fraction of matched word pairs ordered as in GT (block order, line/row, column, x); unmatched preds = insertions",
+  "metrics": {
+    "detection_precision": 0.872126,
+    "detection_recall": 0.805884,
+    "e2e_cer": 0.548137,
+    "gt_words": 31440,
+    "matched_word_accuracy": 0.562616,
+    "pred_words": 29052,
+    "reading_order_accuracy": 0.751554,
+    "reading_order_pairs": 15338423,
+    "word_accuracy": 0.453403
+  },
+  "models": {
+    "classifier": {
+      "checkpoint_sha256": "2abda6096d9808fe365b10ff78a770a89690979c110460765b12e234c5ce9d58",
+      "family": "strataocr-doc-classifier",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc3-classifier-20261201-121404"
+    },
+    "detector": {
+      "checkpoint_sha256": "7c5e4dc45b0cc790dd2ae8300ffc760b1ff851774200e7608ab2ca783ec2a506",
+      "family": "strataocr-detection-seg",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc5-detector-20261203-031052"
+    },
+    "layout": {
+      "checkpoint_sha256": "28d7bdf416507a587b67c0935bf58c47bf0f2cf22686ef4a88f61c41ad865efc",
+      "family": "strataocr-layout-seg",
+      "smoke_test": true,
+      "status": "experimental",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+layout-smoke-20261125-145502"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "c76346c8c5773082933f94133f151225c93def4965e084db340ff32c213d53ba",
+      "family": "strataocr-recognition-ctc",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc6-recognizer-20261203-094620"
+    },
+    "table": {
+      "checkpoint_sha256": "c7ec789232cc0ba78bd47654aab8432228f3c2a976c6682200eec458b70722d8",
+      "family": "strataocr-table-split",
+      "smoke_test": false,
+      "status": "candidate",
+      "track": "strataocr-scratch",
+      "version": "0.1.0+rc3-table-20261201-121621"
+    }
+  },
+  "pages": 24,
+  "split": "validation",
+  "task": "end_to_end"
+}

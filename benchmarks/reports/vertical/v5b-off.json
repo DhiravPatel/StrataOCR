@@ -1,0 +1,34 @@
+{
+  "detector": "0.1.0+det-v5b-vertical-20261208-040044",
+  "groups": {
+    "horizontal": {
+      "correct": 20216,
+      "detected": 27710,
+      "detection_recall": 0.9337,
+      "word_accuracy": 0.6812,
+      "words": 29679
+    },
+    "vertical_down": {
+      "correct": 0,
+      "detected": 137,
+      "detection_recall": 0.8107,
+      "word_accuracy": 0.0,
+      "words": 169
+    },
+    "vertical_up": {
+      "correct": 0,
+      "detected": 266,
+      "detection_recall": 0.7801,
+      "word_accuracy": 0.0,
+      "words": 341
+    }
+  },
+  "horizontal_words_read_as_vertical": 0,
+  "manifest": "datasets/synthetic/strata-synth-pages-v4-vertical/manifest.yaml",
+  "options": {},
+  "pages": 100,
+  "predicted_words": 29916,
+  "recognizer": "0.1.0+rec-v10-upright-20261207-163908",
+  "split": "validation",
+  "synthetic": true
+}

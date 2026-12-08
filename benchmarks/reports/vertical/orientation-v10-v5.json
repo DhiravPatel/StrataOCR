@@ -1,0 +1,23 @@
+{
+  "accuracy": 0.9938,
+  "correct": {
+    "0": 40,
+    "90": 39,
+    "180": 40,
+    "270": 40
+  },
+  "detector": "0.1.0+det-v5-vertical-20261207-182525",
+  "manifest": "datasets/synthetic/strata-synth-pages-r2/manifest.yaml",
+  "pages": 40,
+  "recognizer": "0.1.0+rec-v10-upright-20261207-163908",
+  "split": "validation",
+  "synthetic": true,
+  "trials": 160,
+  "wrong": [
+    {
+      "applied": 106.45,
+      "page": "validation-000029",
+      "rotation": 90
+    }
+  ]
+}

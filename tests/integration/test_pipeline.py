@@ -32,7 +32,7 @@ def test_image_ocr_returns_schema_and_honest_warnings(pipe, tiny_pages_dataset):
     for fmt in ("json", "txt", "md", "csv", "alto", "hocr"):
         content, media = export_result(res, fmt)
         assert content and media
-    assert res.schema_version == "1.3" and res.profile == "balanced" and res.calibration is None
+    assert res.schema_version == "1.4" and res.profile == "balanced" and res.calibration is None
 
 
 def test_multipage_pdf(pipe, tiny_pages_dataset):
@@ -373,3 +373,84 @@ def test_invalid_table_reader_is_rejected(pipe):
 
     with pytest.raises(ValueError):
         OCRPipeline(pipe.detector, pipe.recognizer, config=replace(pipe.cfg, table_reader="magic"))
+
+
+def test_tall_words_modes(pipe, monkeypatch):
+    """T-096: boxes taller than wide are read stretched ("rotate", as RC6 was trained), upright, or both ways
+    keeping the higher score ("best"); wide words are never re-read."""
+    from dataclasses import replace
+
+    from strataocr.detection.postprocess import DetectedBox
+    from strataocr.recognition.inference import RecognitionOutput
+
+    def detect(gray, **_):
+        return [DetectedBox(np.array([[20, 40], [80, 40], [80, 64], [20, 64]], float), 0.9),  # wide
+                DetectedBox(np.array([[120, 30], [140, 30], [140, 70], [120, 70]], float), 0.9)]  # tall
+
+    calls = []
+
+    def recognize(crops, batch_size=32, **_):
+        calls.append(len(crops))
+        # an upright tall crop (taller than wide) reads "up" with a high score; a wide crop reads "rot"
+        return [RecognitionOutput("up", 0.9, 0.5, [0.9, 0.9]) if c.shape[0] > c.shape[1]
+                else RecognitionOutput("rot", 0.6, 0.5, [0.6] * 3) for c in crops]
+
+    monkeypatch.setattr(pipe.detector, "detect", detect)
+    monkeypatch.setattr(pipe.recognizer, "recognize", recognize)
+    base = replace(pipe.cfg, detect_orientation=False, use_layout=False, page_script_prior=False)
+    page = np.full((120, 200), 255, np.uint8)
+
+    def texts(mode):
+        calls.clear()
+        res = pipe.with_config(replace(base, tall_words=mode)).process_pages([page], source={})
+        return sorted(w.text for b in res.pages[0].blocks for ln in b.lines for w in ln.words), list(calls)
+
+    assert texts("rotate") == (["rot", "rot"], [2])
+    assert texts("upright") == (["rot", "up"], [2])  # cut upright at once: no second read
+    assert texts("best") == (["rot", "up"], [2, 1])
+
+
+def test_vertical_text_becomes_its_own_line(pipe, monkeypatch):
+    """T-097: with ``vertical_min_aspect`` a sideways word is read turned and gets its own line after the page text;
+    off (the default) nothing is re-read."""
+    from dataclasses import replace
+
+    from strataocr.detection.postprocess import DetectedBox
+    from strataocr.recognition.inference import RecognitionOutput
+
+    tall = np.array([[10, 10], [30, 10], [30, 110], [10, 110]], float)
+
+    def detect(gray, **_):
+        return [DetectedBox(tall, 0.9), DetectedBox(np.array([[60, 40], [140, 40], [140, 64], [60, 64]], float), 0.9)]
+
+    calls = []
+
+    def recognize(crops, batch_size=32, **_):
+        calls.append(len(crops))
+        out = []
+        for c in crops:
+            if c.shape[0] > c.shape[1]:  # the sideways word as it stands
+                out.append(RecognitionOutput("ll", 0.4, 0.5, [0.4] * 2))
+            elif c[:, : c.shape[1] // 4].mean() < c[:, -(c.shape[1] // 4):].mean():  # dark end first: right way round
+                out.append(RecognitionOutput("Seven", 0.9, 0.5, [0.9] * 5))
+            else:
+                out.append(RecognitionOutput("word", 0.8, 0.5, [0.8] * 4))
+        return out
+
+    monkeypatch.setattr(pipe.detector, "detect", detect)
+    monkeypatch.setattr(pipe.recognizer, "recognize", recognize)
+    base = replace(pipe.cfg, detect_orientation=False, use_layout=False, page_script_prior=False)
+    page = np.full((120, 200), 255, np.uint8)
+    page[85:110, 10:30] = 0  # the word starts at the bottom: text running up the page
+
+    def lines(min_aspect):
+        calls.clear()
+        res = pipe.with_config(replace(base, vertical_min_aspect=min_aspect)).process_pages([page], source={})
+        return [(ln.rotation, [w.text for w in ln.words], ln.words[0].polygon) for b in res.pages[0].blocks
+                for ln in b.lines], list(calls)
+
+    got, reads = lines(2.0)
+    assert [(r, t) for r, t, _ in got] == [(0, ["word"]), (90, ["Seven"])] and reads == [2, 2]
+    np.testing.assert_allclose(sorted(got[1][2]), sorted(map(tuple, tall)), atol=0.5)
+    got, reads = lines(None)
+    assert {r for r, _, _ in got} == {0} and reads == [2]

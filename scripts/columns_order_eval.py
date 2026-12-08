@@ -5,6 +5,8 @@ E2E report per setting. Used on the strata-synth-layout-v3 VALIDATION split (jou
 real book set cannot: these layouts are rare there.
 
     .venv/bin/python scripts/columns_order_eval.py --layout journal --split validation
+    .venv/bin/python scripts/columns_order_eval.py --layout newspaper --settings on --set region_merge_overlap=0.5 \
+        --label=-merge50   # extra pipeline options on top of every setting (ADR-0031)
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ from strataocr.evaluation import e2e_eval
 from strataocr.pipeline.ocr import OCRPipeline, pipeline_config_with
 
 SETTINGS = {
-    "off": {"gutter_split": False, "region_column_order": False, "column_gap": 1.5},
+    # the reading order before ADR-0030 and ADR-0031
+    "off": {"gutter_split": False, "region_column_order": False, "column_gap": 1.5, "region_merge_overlap": None,
+            "region_merge_line_share": None},
     "on": {},
 }
 
@@ -34,7 +38,16 @@ def main() -> None:
     ap.add_argument("--within-article", action="store_true",
                     help="newspapers: count only word pairs of the same article (a<n>...); the order BETWEEN articles "
                          "is the generator's packing order, which is not a reading order readers share")
+    ap.add_argument("--settings", nargs="+", choices=sorted(SETTINGS), default=list(SETTINGS))
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="extra pipeline option applied on top of every setting (YAML value)")
     a = ap.parse_args()
+    import yaml
+
+    extra = {}
+    for kv in a.set:
+        k, _, v = kv.partition("=")
+        extra[k.strip()] = yaml.safe_load(v)
     orig = e2e_eval.load_page_records
     if a.within_article:
         import re
@@ -66,7 +79,8 @@ def main() -> None:
         return root, [r for r in recs if r.meta.get("layout") == a.layout]
 
     e2e_eval.load_page_records = only_layout
-    for name, opts in SETTINGS.items():
+    for name in a.settings:
+        opts = {**SETTINGS[name], **extra}
         out = Path(a.out_dir) / f"{a.layout}-{a.split}-{name}{a.label}.json"
         if out.is_file():  # already measured (reports are immutable evidence)
             rep = json.loads(out.read_text(encoding="utf-8"))

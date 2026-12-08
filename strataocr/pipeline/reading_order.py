@@ -299,6 +299,114 @@ ROW_ORDER_TYPES = frozenset({"table", "form_field"})
 # that look like gutters but is read row by row.
 COLUMN_SPLIT_TYPES = frozenset({"paragraph"})
 
+# Region types that may be merged when their boxes overlap (ADR-0031). "body": running text the model is unsure how to
+# label (paragraph vs list vs form field over the same lines). "text": also headings, titles, captions and footnotes.
+# Figures and tables are never merged: their lines are handled differently (figure text, table reader).
+MERGE_TYPES = {
+    "body": frozenset({"paragraph", "list", "form_field"}),
+    "text": frozenset({"paragraph", "list", "form_field", "heading", "title", "caption", "footnote"}),
+}
+
+
+def _overlap_of_smaller(a: Box, b: Box) -> float:
+    iw = min(a.x1, b.x1) - max(a.x0, b.x0)
+    ih = min(a.y1, b.y1) - max(a.y0, b.y0)
+    if iw <= 0 or ih <= 0:
+        return 0.0
+    return (iw * ih) / max(1e-6, min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0)))
+
+
+def merge_overlapping_regions(regions: list[tuple[str, float, Box]] | None, min_overlap: float,
+                              types: frozenset[str] = MERGE_TYPES["body"]) -> list[tuple[str, float, Box]] | None:
+    """Merge layout regions of ``types`` whose boxes overlap by >= ``min_overlap`` of the smaller box (ADR-0031).
+
+    Regions are connected components of the per-pixel class map, so their masks never overlap, but their boxes do
+    when the model alternates labels over neighbouring text bands (paragraph, list, paragraph...). Each line then
+    joins one of the overlapping regions and reading order takes all lines of one region before the other's,
+    interleaving the text. A merged region gets the union box, the label of its largest member box (ties: the
+    earlier region) and the area-weighted mean score; it takes the place of its first member, so the result is
+    deterministic. Merging repeats until no pair qualifies (a union box can reach new regions)."""
+    if not regions:
+        return regions
+    items: list[tuple[str, float, Box] | None] = list(regions)
+    # members[i]: (category, box area, score) of the original regions merged into items[i]
+    members: list[list[tuple[str, float, float]]] = [[(c, (b.x1 - b.x0) * (b.y1 - b.y0), s)] for c, s, b in regions]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(items)):
+            a = items[i]
+            if a is None or a[0] not in types:
+                continue
+            for j in range(i + 1, len(items)):
+                b = items[j]
+                if b is None or b[0] not in types or _overlap_of_smaller(a[2], b[2]) < min_overlap:
+                    continue
+                members[i] += members[j]
+                members[j] = []
+                a = _merged(members[i], [a[2], b[2]])
+                items[i], items[j] = a, None
+                changed = True
+    return [it for it in items if it is not None]
+
+
+def _merged(members: list[tuple[str, float, float]], boxes: list[Box]) -> tuple[str, float, Box]:
+    """members: (category, box area, score) of the merged regions in order. Label of the largest box (ties: the
+    earlier), area-weighted mean score, union box."""
+    best = max(range(len(members)), key=lambda k: (members[k][1], -k))
+    area = sum(m[1] for m in members) or 1.0
+    return members[best][0], round(sum(m[1] * m[2] for m in members) / area, 4), _union(boxes)
+
+
+def merge_regions_sharing_lines(lboxes: list[Box], regions: list[tuple[str, float, Box]] | None, min_share: float,
+                                types: frozenset[str] = MERGE_TYPES["body"]) -> list[tuple[str, float, Box]] | None:
+    """Merge regions of ``types`` that one text line falls into substantially: >= ``min_share`` of the line's
+    area inside each (ADR-0031).
+
+    The layout model sometimes splits centred or short lines down the middle (left half "list", right half
+    "paragraph"). The two boxes hardly overlap, so ``merge_overlapping_regions`` keeps them, but each line joins one
+    of them and the two then read as side-by-side columns. Call this with lines already split at column gutters:
+    real columns share no line then. Components are merged as in ``merge_overlapping_regions``."""
+    if not regions or not lboxes:
+        return regions
+    parent = list(range(len(regions)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for lb in lboxes:
+        area = max(1e-6, (lb.x1 - lb.x0) * (lb.y1 - lb.y0))
+        inside = []
+        for ri, (cat, _, rb) in enumerate(regions):
+            if cat not in types:
+                continue
+            iw = min(lb.x1, rb.x1) - max(lb.x0, rb.x0)
+            ih = min(lb.y1, rb.y1) - max(lb.y0, rb.y0)
+            if iw > 0 and ih > 0 and iw * ih / area >= min_share:
+                inside.append(ri)
+        for ri in inside[1:]:
+            a, b = find(inside[0]), find(ri)
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+    comps: dict[int, list[int]] = {}
+    for ri in range(len(regions)):
+        comps.setdefault(find(ri), []).append(ri)
+    out = []
+    for ri in range(len(regions)):
+        comp = comps.get(ri)
+        if comp is None:
+            continue  # merged into an earlier region
+        if len(comp) == 1:
+            out.append(regions[ri])
+            continue
+        members = [(regions[k][0], (regions[k][2].x1 - regions[k][2].x0) * (regions[k][2].y1 - regions[k][2].y0),
+                    regions[k][1]) for k in comp]
+        out.append(_merged(members, [regions[k][2] for k in comp]))
+    return out
+
 
 def assemble_blocks(lboxes: list[Box], med_h: float, regions: list[tuple[str, float, Box]] | None,
                     min_overlap: float = 0.5, column_order: bool = True, col_gap: float = 1.5,

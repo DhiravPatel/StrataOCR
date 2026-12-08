@@ -40,7 +40,7 @@ class RecModelCfg(_Cfg):
 
 
 class TokenizerCfg(_Cfg):
-    type: Literal["unicode_codepoint"] = "unicode_codepoint"
+    type: Literal["unicode_codepoint", "hybrid_aksara"] = "unicode_codepoint"
     vocabulary: str
 
 

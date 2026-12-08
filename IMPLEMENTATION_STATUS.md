@@ -1,13 +1,14 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-06 (session 28). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-08 (session 33). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
 languages, 120 books per split).
-- **Real-page quality is still poor.** The served pipeline (RC5 detector + RC6 recognizer, ADR-0027 deskew, ADR-0028
-  crop padding, ADR-0005 am. 3 Latin prior) has real test page CER **0.383** (AER 0.463; `accurate` profile 0.377),
-  down from 0.403 at session 24 and 0.427 at session 23.
+- **Real-page quality is still poor.** The served pipeline has real test page CER **0.369** (AER 0.449; `accurate`
+  profile 0.364). It is the RC5 detector, RC6 recognizer and 14-class layout model, with ADR-0027 deskew,
+  ADR-0028 crop padding, the ADR-0005 am. 3 Latin prior, ADR-0030 columns, ADR-0031 region merging and ADR-0032
+  upright tall words. That is down from 0.383 at session 28, 0.403 at session 24 and 0.427 at session 23.
 - Word confidence is now calibrated on real pages (ADR-0029): `calibrated_confidence` has test ECE 0.033, against
   0.48 for the raw score.
 - Rotated pages are now handled. Real pages rotated ±7.5–15° read at CER 0.36–0.38, against 0.342 unrotated
@@ -15,7 +16,7 @@ languages, 120 books per split).
 - So **no language is "supported"** (the `/capabilities` status is evidence-based: all ten are experimental, alpha)
   and **nothing is production-ready**.
 
-`strataocr release check --run-tests` reports **34/37** required gates (P1: 514 tests). The remaining blockers are
+`strataocr release check --run-tests` reports **34/37** required gates (P1: 599 tests). The remaining blockers are
 owner decisions:
 - **Stable promotion** (M7, detector and recognizer).
 - **Per-language quality targets** (gate P10, `configs/release/quality-targets.yaml`). Today's models would not
@@ -53,7 +54,7 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | StrataRecNet + CTC + greedy/beam + inference | done | `strataocr/recognition/` | model tests | python beam search is slow; recognizer stem dominates compute (T-027) |
 | Recognition trainer (resume, NaN guard, interrupts, tracking, export) | done | `strataocr/training/recognition.py` | model + integration | DataLoader recreated per epoch |
 | StrataDetNet (word-level seg.) + exact unshrink + metrics + trainer | done | `strataocr/detection/`, `strataocr/training/detection.py` | geometry + forward tests | detection trainer duration not cumulative across resumes yet |
-| Pipeline: limits, PDF (isolated process), **orientation (0/90/180/270)**, deskew, crop, recognize, reading order, warnings | done | `strataocr/pipeline/`, `strataocr/preprocessing/` | integration + security + rotation mapping tests | orientation costs ~3 extra detections/page; LTR only; reading order is geometric (XY-cut) |
+| Pipeline: limits, PDF (isolated process), **orientation (0/90/180/270)**, deskew, crop, recognize, reading order, warnings | done | `strataocr/pipeline/`, `strataocr/preprocessing/` | integration + security + rotation mapping tests | orientation costs ~3 extra detections/page; LTR only; reading order is XY-cut with a topological fallback (ADR-0030) |
 | Exports json/txt/md/csv + **searchable PDF** (image + invisible Unicode text layer); visualization | done | `pipeline/export.py`, `pipeline/searchable_pdf.py`, `pipeline/visualize.py` | `test_searchable_pdf_text_layer_round_trip` (Latin, ₹, Devanagari, Tamil, Gujarati, Gurmukhi, Malayalam extract back exactly), API PDF export test | text inserted unshaped (selection highlight approximate inside words); CSV = lines, not tables |
 | Evaluation reports (recognition, detection, E2E) | done | `strataocr/evaluation/` | integration | – |
 | Registry lifecycle (experimental/candidate/stable, audit, rollback, model cards) | done | `strataocr/registry/` | integration | rollback path untested |
@@ -63,11 +64,72 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Backup/restore | done | `strataocr/ops/backup.py` | `test_backup_restore.py` | – |
 | Docker/compose | written, **unverified** | `deployment/` | – | Docker daemon not running on dev machine; build not executed |
 | Studio (React/TS/Vite/Tailwind) | done (password or API-key sign-in, Users and Audit pages) | `studio/` | `studio/src/test/*` (58), `studio/e2e/` (7 Playwright journeys) | annotation/evaluation-comparison marked unavailable (no API, T-035); Chromium only in e2e |
-| Layout model (StrataLayoutNet), layout-aware reading order | done (synthetic evidence) | `strataocr/layout/`, `pipeline/reading_order.py` | `tests/unit/test_layout.py`, property tests | no footer class; synthetic only |
+| Layout model (StrataLayoutNet, 14 classes incl. footer, footnote, signature, stamp), layout-aware reading order with narrow-gutter columns (ADR-0030) and region merging (ADR-0031) | done (synthetic layout evidence; real reading-order evidence via page CER) | `strataocr/layout/`, `pipeline/reading_order.py` | `tests/unit/test_layout.py`, `test_reading_order_columns.py`, `test_region_merge.py`, property tests | trained on synthetic pages only; no real annotated layouts or newspapers to measure layout F on (T-040) |
 | Table structure: rule-based + learned StrataTableNet (hybrid reader), HTML/CSV export | done (synthetic evidence) | `strataocr/tables/` | `tests/unit/test_tables.py`, `tests/model/test_table_net.py`, routing + export tests | synthetic tables only; unruled tables not improved by the learned model (T-047) |
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+
+## Session 33 (2026-12-08): undistorted tall training crops, sideways text (T-099, T-097, ADR-0034, ADR-0035)
+
+Nothing served changed: same models, same default settings.
+
+| Item | Result | Evidence |
+|---|---|---|
+| **Recognizer `0.1.0+rec-v10-upright-20261207-163908`** (RC6 recipe, tall training crops undistorted), **waits for the RC7 build** | Real validation page CER 0.316019 → **0.301868**, −0.0141 [−0.0172, −0.0107]; word recall 0.300 → 0.332; 8 languages better, bn and ml within noise, none worse. One training run. Test not read | ADR-0034, `benchmarks/reports/real/comparisons/v10-upright-validation.json` |
+| RC builds reuse earlier crop datasets again | `upright_tall_words` no longer changes their config hash while off | `tests/unit/test_dataset_config_hash.py` |
+| Sideways text reading, opt-in (`vertical_min_aspect`, schema 1.4 `Line.rotation`) | With the served RC5 detector 26 % of sideways words on synthetic pages are read (almost none when off); real validation +0.0003, so off by default | ADR-0035, `benchmarks/reports/vertical/` |
+| Detectors `det-v5-vertical` and `det-v5b-vertical`, both **rejected** | v5b reads 50 % of sideways words, but real validation page CER +0.0068 [+0.0019, +0.0115], pa +0.042. v5: no better on sideways words, pa +0.025 | ADR-0035 |
+| Orientation check | Served models 159/160, with v10-upright 159/160 (40 synthetic pages × 4 rotations) | `scripts/orientation_eval.py` |
+
+Tests (session 33):
+- `make test-unit` → **405 passed** (baseline 392); `make test-model` → **20 passed**; ruff, mypy and Studio typecheck
+  clean.
+- `strataocr release check --run-tests` → P1 pass (**599 tests**), **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s33.log`).
+
+## Session 32 (2026-12-07): hybrid aksara tokenizer built, trained and rejected (T-098, ADR-0033)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Hybrid tokenizer (spec v2 §3.3) | 587 aksara tokens + code-point fallback (1,531 tokens); exact round trip; opt-in, nothing served changes | `tests/unit/test_hybrid_tokenizer.py` |
+| Model `0.1.0+rec-v9-aksara-20261207-132028` (RC6 recipe, only the tokenizer changed), **rejected** | Real validation page CER 0.3160 → **0.5045**, +0.1885 [+0.1669, +0.2133]; all ten languages worse. Test not read | `comparisons/v9-aksara-validation.json` |
+| Cause | Words whose aksaras all have tokens: CER 0.030 → 0.013. Words with an aksara that has none: 0.311 → 0.455 (synthetic crops) | `benchmarks/reports/aksara-coverage-v9-validation.json` |
+
+Tests (session 32):
+- `make test-unit` → **392 passed** (baseline 386); `make test-model` → **20 passed**; ruff and mypy clean; `strataocr release check --run-tests` → P1 pass (**585 tests**), **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s32.log`).
+
+## Session 31 (2026-12-07): tall words read upright, calibration refit, T-085 closed (T-096, ADR-0032)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Diagnosis (real **validation**) | `crop_word` stretched word boxes taller than wide sideways into a wide image (first described as "turned 90°", corrected in ADR-0034): 9.4 % of real words (Hindi 20 %, Punjabi 15 %). Training crops are cut the same way | ADR-0032 |
+| **`tall_words = "upright"`** (T-096), default | Real validation page CER 0.317438 → **0.316019**, −0.0014 [−0.0020, −0.0009], word recall +0.0041. **Test** (read once): 0.370736 → **0.369482**, −0.0013 [−0.0018, −0.0007], 6 languages better, none worse. No extra cost (cut upright at once) | `comparisons/tall-words-{validation,test}.json` |
+| Calibration refit (ADR-0029 rule) | Report `d2da79b7e0521f18`; test ECE 0.483 → 0.032; every word of a served page calibrated | `benchmarks/reports/real/calibration/` |
+| `CropsConfig.upright_tall_words` | Training crops can match serving; default off, so earlier datasets are byte-identical | `tests/unit/test_crops_and_concat.py` |
+| Vertical text (REQ-OCR-010) | Not supported: the detector splits vertical phrases into letter-sized boxes on a rendered test page. Recorded as T-097 | ADR-0032 |
+| T-085 closed | The served layout model has all 14 classes, with held-out F 0.84–0.98 for the new ones | TASKS |
+
+Tests (session 31):
+- `make test-unit` → **386 passed** (baseline 377); ruff clean; mypy clean on `strataocr/pipeline`.
+- Profiles re-measured (real validation / test page CER): fast 0.319 / 0.370, balanced 0.316 / 0.369, accurate 0.311 / 0.364 (`benchmarks/reports/real/profiles/*-s31-*.json`; `docs/api/README.md`).
+- `strataocr release check --run-tests` → P1 pass (**579 tests**), **34/37**; only M7 ×2 and P10 fail (owner decisions) (`artifacts/logs/release-check-s31.log`).
+
+## Session 30 (2026-12-07): layout region merging, 14-class layout model activated (T-095, T-092, ADR-0031)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Diagnosis (real **validation**) | The layout-v3-mix model's real-book loss (session 29) came from (1) boxes of differently labelled regions overlapping over the same lines (paragraph/list alternating) and (2) centred lines split down the middle into a left and a right region. Overlapping boxes occur on 198/220 pages even with the old model | ADR-0031 |
+| **Region merging** (T-095), default on | Overlap ≥ 0.5 of the smaller box, types `text`, plus regions sharing a line (≥ 0.25 of the line in each) after the gutter split. Real validation page CER 0.318123 → **0.316239**, −0.0019 [−0.0037, −0.0005], no language worse | `comparisons/region-merge-validation.json` |
+| **Layout model `0.1.0+layout-v3-mix-20261206-170514` activated** (T-092) | With merging in both: real validation +0.0012 [−0.0020, +0.0047] vs the old model, no language worse; layout F r2 0.960 → 0.953 (margin), v2 0.848 → 0.911, v3 test 0.290 → 0.616; synthetic newspaper order within articles 0.881 → 0.889 | `comparisons/layout-v3-mix-merge-validation.json`, `benchmarks/reports/columns/*merge*` |
+| **Served pipeline, real test** (read once) | Page CER **0.382704 → 0.370736**, −0.0120 [−0.0225, −0.0036]; en, te better, no language worse. Validation 0.318737 → 0.317438 (within noise) | `comparisons/served-s30-vs-20261204-{validation,test}.json` |
+| `pipeline_config_with` | `null` accepted for every optional setting (an on-by-default stage can be switched off per run) | `tests/unit/test_region_merge.py` |
+| Owner's pages | Chemistry journal: clean title/author/columns/heading/structures order. Malayalam broadsheet: lead headline now a heading; many article bodies still without a region | qualitative |
+
+Tests (session 30):
+- `make test-unit` → **377 passed** (baseline 367); ruff clean; mypy clean on changed modules.
+- Profiles re-measured (real validation / test page CER): fast 0.321 / 0.372, balanced 0.317 / 0.371, accurate
+  0.312 / 0.365 (`benchmarks/reports/real/profiles/*-s30-*.json`; `docs/api/README.md`).
+- `strataocr release check --run-tests` → P1 pass (**569 tests**), **34/37**; only M7 ×2 and P10 fail (owner decisions). New layout model: M1–M4, M6, M9 pass; M10 ONNX parity pass after `strataocr models export-onnx` (max abs diff 4e-5); M5 (no real layout eval), M7 (experimental) and M8 (trained from a dirty tree) are advisory fails (`artifacts/logs/release-check-s30.log`).
 
 ## Session 29 (2026-12-06/07): multi-column reading order, newspaper/journal pages, calibration fix (T-092…T-094, ADR-0030)
 

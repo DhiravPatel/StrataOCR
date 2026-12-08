@@ -1,0 +1,63 @@
+{
+  "aksara_tokens": 587,
+  "base": "strata-vocab-v1",
+  "base_sha256": "584bab538d2e731b1dc887a662d42c1d56487a50ffe7cb33f1dc16fa736fe315",
+  "config": "configs/recognition/v5-book.yaml",
+  "manifest_overrides": {
+    "datasets/synthetic/strata-synth-crops-v3/manifest.yaml": "datasets/synthetic/strata-synth-crops-v3-r4/manifest.yaml",
+    "datasets/synthetic/strata-synth-crops-v4/manifest.yaml": "datasets/synthetic/strata-synth-crops-v4-r6/manifest.yaml"
+  },
+  "min_count": 50,
+  "scripts": {
+    "Bengali": {
+      "clusters": 106671,
+      "multi_codepoint": 57015,
+      "multi_codepoint_covered": 0.8061,
+      "tokens": 56
+    },
+    "Devanagari": {
+      "clusters": 147641,
+      "multi_codepoint": 79687,
+      "multi_codepoint_covered": 0.7964,
+      "tokens": 110
+    },
+    "Gujarati": {
+      "clusters": 67436,
+      "multi_codepoint": 35104,
+      "multi_codepoint_covered": 0.7998,
+      "tokens": 63
+    },
+    "Gurmukhi": {
+      "clusters": 68249,
+      "multi_codepoint": 33458,
+      "multi_codepoint_covered": 0.8044,
+      "tokens": 56
+    },
+    "Kannada": {
+      "clusters": 90990,
+      "multi_codepoint": 57233,
+      "multi_codepoint_covered": 0.8226,
+      "tokens": 70
+    },
+    "Malayalam": {
+      "clusters": 130638,
+      "multi_codepoint": 79686,
+      "multi_codepoint_covered": 0.8277,
+      "tokens": 74
+    },
+    "Tamil": {
+      "clusters": 132570,
+      "multi_codepoint": 86181,
+      "multi_codepoint_covered": 0.9021,
+      "tokens": 75
+    },
+    "Telugu": {
+      "clusters": 117647,
+      "multi_codepoint": 85763,
+      "multi_codepoint_covered": 0.8631,
+      "tokens": 83
+    }
+  },
+  "tokens": 1531,
+  "vocab_sha256": "fa655cb224a6e8e46b1e304e50d2fad950853dd2f7342beecbc7fe9fd0a78d2c"
+}

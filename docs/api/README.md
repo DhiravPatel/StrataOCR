@@ -228,16 +228,17 @@ Job statuses: `queued`, `running`, `succeeded`, `partial`, `failed`, `cancelled`
 ### Pipeline profiles (spec §14.2, ADR-0028)
 `/capabilities` lists `profiles` with descriptions and settings. A profile is a preset over the **same** active
 models (StrataOCR has one detector and one recognizer size). The job's profile is recorded on the job and in the result
-(`profile`, result schema 1.2). Measured on the real validation split (220 pages, ADR-0028):
+(`profile`, result schema 1.2). Measured on the real Wikisource splits (validation 220 pages, test 215 pages;
+ADR-0028), re-measured 2026-12-07 with the column handling (ADR-0030), region merging and the 14-class layout model
+(ADR-0031) and upright tall words (ADR-0032):
 
 | Profile | Settings | Real page CER (validation / test) | Time vs balanced |
 |---|---|---|---|
-| `fast` | no layout model (geometric reading order, rule-based tables), axis-vote orientation | 0.340\* / 0.383 | about 0.85–0.95× |
-| `balanced` (default) | all stages; crop padding 0.15 | 0.319 / 0.383 | 1× |
-| `accurate` | balanced + recognition TTA (crop paddings 0.10 and 0.20, highest score kept) | 0.314 / 0.377 | about 2.5–3× |
+| `fast` | no layout model (geometric reading order, rule-based tables), axis-vote orientation | 0.319 / 0.370 | about 0.85–0.95× |
+| `balanced` (default) | all stages; crop padding 0.15 | 0.316 / 0.369 | 1× |
+| `accurate` | balanced + recognition TTA (crop paddings 0.10 and 0.20, highest score kept) | 0.311 / 0.364 | about 2.5–3× |
 
-\*Measured with the previous crop padding (0.25). Times come from one process on a shared Apple M4 host and are
-indicative only. `fast` gives no layout block types and no learned tables. No profile changes the models, and none
+Times come from one process on a shared Apple M4 host (session 25) and are indicative only. `fast` gives no layout block types and no learned tables. No profile changes the models, and none
 uses a language model.
 
 Idempotency: the same `Idempotency-Key` in the same workspace returns the original job (even if it
@@ -326,6 +327,8 @@ additive, and older stored results still validate.
   These are filled only when a calibration fitted on real validation pages (`strataocr calibrate`) exists for
   exactly the detector, recognizer and settings that produced the result. Otherwise they are `null`. The current
   calibration covers the default `balanced` profile: ECE on the real test split went from 0.48 (raw) to 0.03.
+- **1.4** (2026-12-08, ADR-0035): `Line.rotation`, the clockwise turn that makes the line horizontal on the upright
+  page: `0` for normal text, `90` for vertical text running up the page, `270` for text running down.
 
 ## OpenAPI document and changelog (spec §16.4)
 `docs/api/openapi.json` is generated from the app (`make openapi`, sorted keys, byte-stable) and committed. The

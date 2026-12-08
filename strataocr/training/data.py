@@ -17,7 +17,7 @@ from strataocr.core.errors import ValidationFailed
 from strataocr.core.io import safe_join
 from strataocr.data.manifest import LineRecord, load_manifest, manifest_data_root
 from strataocr.recognition.model import TIME_STRIDE
-from strataocr.recognition.tokenizer import CodepointTokenizer
+from strataocr.recognition.tokenizer import Tokenizer
 from strataocr.synthetic.degrade import DegradationConfig, degrade
 
 PAD_VALUE = 1.0  # white paper
@@ -72,7 +72,7 @@ class LineDataset(Dataset):
         self,
         manifest_path: str | Path,
         split: str,
-        tokenizer: CodepointTokenizer,
+        tokenizer: Tokenizer,
         height: int,
         max_width: int,
         max_samples: int | None = None,

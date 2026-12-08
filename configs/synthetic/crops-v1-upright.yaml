@@ -1,0 +1,35 @@
+# T-099 (ADR-0034): strata-synth-crops-v1-r2 (RC6 training data) with upright_tall_words. Same pages, words and box
+# jitter; only word boxes taller than wide are cut differently: undistorted, as the pipeline serves them.
+generator: crops
+seed: 4242
+dataset:
+  id: strata-synth-crops-v1-upright
+  name: StrataOCR synthetic page word crops (smoke) [strata-synth-crops-v1-r2 0.2.0], tall words upright
+  version: 0.3.0
+  description: Word crops from degraded synthetic pages in 10 languages, matching the inference crop path.
+output_dir: datasets/synthetic/strata-synth-crops-v1-upright
+languages:
+  en: 3.0
+  hi: 1.0
+  mr: 1.0
+  gu: 1.0
+  bn: 1.0
+  ta: 1.0
+  te: 1.0
+  kn: 1.0
+  ml: 1.0
+  pa: 1.0
+mix_language: en
+mix_prob: 0.1
+pages:
+  train: 1500
+  validation: 60
+  test: 60
+words_per_page: 40
+degradation_probability: 0.7
+geometric_probability: 0.3
+crop_pad: 0.25
+crop_pad_x: 0.0
+jitter: 0.08
+workers: 8
+upright_tall_words: true

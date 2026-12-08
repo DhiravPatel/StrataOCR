@@ -1,0 +1,38 @@
+# Release candidate 7 (prepared 2026-12-07). Build only from a clean commit of the session-33 work:
+#   nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc7.yaml > artifacts/logs/rc7-build.log 2>&1 &
+# Recognizer only (T-099, ADR-0034): the RC6 recipe with training crops cut undistorted (upright_tall_words), as the
+# pipeline has served them since ADR-0032. Experiment evidence (dirty tree, hence this clean RC), real Wikisource
+# VALIDATION with the active RC5 detector, paired over 120 books: page CER 0.3160 -> 0.3019, CI95 of change
+# [-0.0172, -0.0107]; 8 languages better, 2 within noise (bn, ml), none worse. One training run per recipe.
+# The real_evaluation check compares the RC recognizer with the active one inside the served pipeline (with the active
+# detector, rc5) on the REAL validation split; a significantly worse RC is never activated.
+# AFTER activation: refit the word confidence calibration (`strataocr calibrate`, ADR-0029).
+name: rc7
+smoke_test: false
+activate_if_better: true
+block_on_collapse: true
+replacement_rule: prefer_traceable
+real_evaluation: {manifest: datasets/real/strata-real-wikisource/manifest.yaml, split: validation}
+datasets:
+  - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
+  - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-v1-upright.yaml, id: strata-synth-crops-v1-r7, version: 0.3.0}
+  - {base: configs/synthetic/crops-v2-upright.yaml, id: strata-synth-crops-v2-r7, version: 0.3.0}
+  - {base: configs/synthetic/crops-v3-upright.yaml, id: strata-synth-crops-v3-r7, version: 0.3.0}
+  - {base: configs/synthetic/crops-v4-upright.yaml, id: strata-synth-crops-v4-r7, version: 0.3.0}
+  - {base: configs/synthetic/tables-v3-heldout.yaml, id: strata-synth-tables-v3-heldout-rc3, version: 0.1.0,
+     overrides: {seed: 91347}}
+models:
+  - name: recognizer
+    base: configs/recognition/v10-upright.yaml
+    non_inferiority_margin: 0.01
+    evaluate:
+      - {dataset: strata-synth-crops-v2-r7, split: test}
+      - {dataset: strata-synth-crops-v1-r7, split: test}
+      - {dataset: strata-synth-crops-v3-r7, split: test}
+      - {dataset: strata-synth-crops-v4-r7, split: test}
+      - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
+pipeline_evaluation:
+  layout_dataset: strata-synth-layout-r2
+  pages_dataset: strata-synth-pages-r2
+  tables_dataset: strata-synth-tables-v3-heldout-rc3

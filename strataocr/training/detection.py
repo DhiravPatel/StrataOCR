@@ -79,6 +79,9 @@ class DetDataCfg(_Cfg):
     workers: int = 0
     max_samples: int | None = None
     max_validation_pages: int | None = 50
+    # Share of training crops turned by 90 degrees (half each way), so the detector learns sideways words (T-097). 0 =
+    # off, no RNG draw, and left out of the recorded config.
+    rotate90_probability: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class DetEvalCfg(_Cfg):
@@ -140,6 +143,13 @@ def make_targets(polys: list[np.ndarray], ignore: list[bool], size: tuple[int, i
     return target, mask
 
 
+def turn_crop(crop: np.ndarray, polys: list[np.ndarray], *, up: bool) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Turn a square crop and its word polygons by 90 degrees, so that horizontal text runs up (or down) the page."""
+    c = crop.shape[0]
+    turned = [np.stack([p[:, 1], c - p[:, 0]] if up else [c - p[:, 1], p[:, 0]], axis=1) for p in polys]
+    return np.rot90(crop, 1 if up else -1).copy(), turned
+
+
 class DetPageDataset(Dataset):
     def __init__(self, manifest: Path, split: str, cfg: DetectionTrainConfig, seed: int,
                  extra: tuple[Path, ...] = ()):
@@ -187,6 +197,8 @@ class DetPageDataset(Dataset):
             frac = polygon_area(clipped) / max(polygon_area(q), 1e-6)
             out_polys.append(clipped)
             out_ign.append(g or frac < 0.6)
+        if self.cfg.data.rotate90_probability and rng.random() < self.cfg.data.rotate90_probability:
+            crop, out_polys = turn_crop(crop, out_polys, up=bool(rng.random() < 0.5))
         target, mask = make_targets(out_polys, out_ign, (c, c), self.cfg.model)
         x = torch.from_numpy(crop.astype(np.float32) / 255.0)[None]
         return x, torch.from_numpy(target)[None], torch.from_numpy(mask)[None]
@@ -221,6 +233,8 @@ class DetectionTrainer:
         self.config_dict = cfg.model_dump(mode="json")
         if not self.config_dict.get("data", {}).get("extra_train_manifests", True):
             del self.config_dict["data"]["extra_train_manifests"]  # unset: keep earlier recipes' config hash
+        if not self.config_dict.get("data", {}).get("rotate90_probability", True):
+            del self.config_dict["data"]["rotate90_probability"]
         self.config_sha = sha256_json(self.config_dict)
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         self.run_id = run_dir.name if run_dir else f"{cfg.experiment.name}-{stamp}"

@@ -11,7 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-RESULT_SCHEMA_VERSION = "1.3"  # 1.1: per-character confidence; 1.2: profile; 1.3 (2026-12-04): calibrated_confidence
+# 1.1: per-character confidence; 1.2: profile; 1.3 (2026-12-04): calibrated_confidence; 1.4 (2026-12-08): line rotation
+RESULT_SCHEMA_VERSION = "1.4"
 
 Point = tuple[float, float]
 
@@ -61,6 +62,9 @@ class Line(BaseModel):
                                                          "(deterministic, not a model probability; schema 1.1)")
     language_hints: list[str] = Field(description="candidate languages for the script; not a language ID result")
     direction: Literal["ltr", "rtl"] = "ltr"
+    rotation: Literal[0, 90, 270] = Field(
+        0, description="clockwise turn, relative to the upright page, that makes the line horizontal: 0 for normal "
+        "text, 90 for vertical text running up the page, 270 for text running down (schema 1.4)")
     score: float
     low_confidence: bool = Field(description="line or word mean raw score below the review threshold; "
                                              "`low_confidence_spans` carry the per-character detail")

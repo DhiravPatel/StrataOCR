@@ -1,45 +1,71 @@
 # NEXT_SESSION
 
-## Last completed (session 29, 2026-12-07)
-- **Multi-column reading order** (ADR-0030, T-093):
-  - narrow-gutter split, column order in paragraph regions, column gap 0.5 and a topological fallback, all on by default;
-  - real validation within noise with no language worse; synthetic journal and newspaper order better.
-- **Calibration fix** (T-094): `calibrated_confidence` had been silently off since session 28; it works again, and a
-  test now catches the cause.
-- **Newspaper/journal synthetic pages** and dataset strata-synth-layout-v3 (T-092).
-- **Layout model `0.1.0+layout-v3-mix-20261206-170514`:**
-  - much better on newspaper/journal pages (layout-v3 test F 0.290 → 0.616);
-  - worse on real books for en, pa and te, and synthetic newspaper order within articles is 0.890 → 0.846;
-  - registered experimental, **not activated**; usable per run with `--layout` (new on `ocr image/pdf` and `batch`).
-- `strataocr release check --run-tests` → P1 pass (**559 tests**), **34/37**; only M7 ×2 and P10 fail, all owner decisions (`artifacts/logs/release-check-s29.log`).
+## Last completed (session 33, 2026-12-08)
+- **Better recognizer, ready for RC7** (T-099, ADR-0034): the RC6 recipe with undistorted tall training crops. Real
+  validation page CER 0.316 → **0.302**, word recall 0.300 → 0.332, no language worse. Not served yet; test not read.
+- **Sideways text** (T-097, ADR-0035): reading is opt-in (`vertical_min_aspect`, off). Two retrained detectors were
+  rejected on real pages (Punjabi worse). RC5 stays.
+- `make test-unit` → **405 passed** (baseline 392); `make test-model` → **20 passed**; ruff, mypy, Studio typecheck clean.
+- `strataocr release check --run-tests` → P1 pass (**599 tests**), **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s33.log`).
+
+## Session 32 (2026-12-07)
+- **Hybrid aksara tokenizer** (spec §3.3, T-098, ADR-0033): implemented and trained, and the **model was rejected**.
+  Real validation page CER 0.3160 → 0.5045, all ten languages worse; the test split was not read. The served pipeline
+  is unchanged. Do not retry without real training text (T-090).
+- `make test-unit` → **392 passed** (baseline 386); `make test-model` → **20 passed**; ruff and mypy clean; `strataocr release check --run-tests` → P1 pass (**585 tests**), **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s32.log`).
+
+## Session 31 (2026-12-07)
+- **Tall words read upright** (ADR-0032, T-096):
+  - word boxes taller than wide (9 % of real words, 20 % in Hindi) were stretched sideways before recognition, and
+    now are not;
+  - real test page CER 0.370736 → **0.369482**, −0.0013 [−0.0018, −0.0007], with 6 languages better and none worse;
+  - the calibration was refit (test ECE 0.032).
+- `CropsConfig.upright_tall_words` makes training crops match serving. **Set it for the next recognizer data.**
+- T-085 closed: the served layout model has 14 classes.
+- Vertical text is not detected at all (T-097, new).
+- Earlier in this stretch (session 30): region merging (ADR-0031), the 14-class layout model activated, and real test
+  CER 0.3827 → 0.3707.
+- Profiles re-measured (real validation / test page CER): fast 0.319 / 0.370, balanced 0.316 / 0.369, accurate 0.311 / 0.364 (`benchmarks/reports/real/profiles/*-s31-*.json`; `docs/api/README.md`).
+- `strataocr release check --run-tests` → P1 pass (**579 tests**), **34/37**; only M7 ×2 and P10 fail (owner decisions) (`artifacts/logs/release-check-s31.log`).
 
 ## Branch / working tree
-`master` @ `5802d6c` plus **uncommitted** session-29 changes:
-- `strataocr/pipeline/{reading_order,ocr,calibration}.py`, `strataocr/synthetic/pages.py`,
-  `strataocr/evaluation/e2e_eval.py`, `strataocr/cli/main.py`;
-- configs `configs/synthetic/layout-v3.yaml` and `configs/layout/v3-mix.yaml`, plus `scripts/columns_order_eval.py`;
-- tests and docs (ADR-0030);
-- reports in `benchmarks/reports/{columns,layout-v3-mix,real}`.
+`master` @ `8e37869` plus **uncommitted** session-30, 31, 32 and 33 changes:
+- `strataocr/pipeline/{reading_order,ocr,calibration}.py`, `strataocr/synthetic/crops.py`,
+  `scripts/columns_order_eval.py`;
+- tests: `test_region_merge.py`, `test_tall_words.py`, plus additions to `test_pipeline.py` and
+  `test_crops_and_concat.py`;
+- docs: ADR-0031, ADR-0032, and amendments to ADR-0015, ADR-0029 and ADR-0030; `docs/api/README.md`;
+- session 32: `strataocr/recognition/{tokenizer,decode,inference}.py`, `strataocr/training/{config,data,recognition}.py`,
+  `scripts/{build_aksara_vocab,aksara_coverage_eval}.py`, `configs/recognition/{v9-aksara.yaml,vocab-hybrid-v1*.json}`,
+  `test_hybrid_tokenizer.py`, ADR-0033;
+- session 33: `strataocr/pipeline/{vertical,ocr,schema,calibration}.py`, `strataocr/synthetic/pages.py`,
+  `strataocr/training/detection.py`, `scripts/{vertical_text_eval,orientation_eval}.py`, `configs/release/rc7.yaml`,
+  `configs/synthetic/{crops-v*-upright,pages-v4-vertical}.yaml`, `configs/recognition/v10-upright.yaml`,
+  `configs/detection/v5{,b}-vertical.yaml`, `test_vertical_text.py`, `test_dataset_config_hash.py`, ADR-0034, ADR-0035;
+- reports in `benchmarks/reports/{real,columns}` and `benchmarks/reports/aksara-coverage-v9-validation.json`.
+
+Registry state is not in git (`artifacts/registry.sqlite`): the layout activation and the calibration file next to
+the recognizer. To undo the layout activation: `strataocr models activate 0.1.0+layout-smoke-20261125-145502`.
 
 The user commits; do not commit or push.
 
 ## Next three actions
-1. **T-090 (owner): real training text.** This is still the main lever for real-page quality.
-2. **Layout on real pages:**
-   - The v3-mix model over-fragments real book pages (validation diagnosis in ADR-0030). Before another training run,
-     either get real layout annotations (T-040; newspapers are needed to *measure* that use case), or add book-like
-     pages to the v3 mix and penalise small paragraph splits.
-   - Then judge the new model the same way: layout-r2/v2 validation, real validation paired, newspaper within-article
-     order.
-3. **Signed-bundle deployment** (ADR-0025): sign the model bundle, then run `deploy_smoke.py` with signatures enforced
-   on a quiet host (colima; stop it afterwards).
+1. **RC7 (after the owner commits sessions 30–33):**
+   - `nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc7.yaml > artifacts/logs/rc7-build.log 2>&1 &`
+     (Mac plugged in, lid open);
+   - if it is activated: `strataocr calibrate --manifest datasets/real/strata-real-wikisource/manifest.yaml --split
+     validation --check-split test`, re-measure the profiles, and read the real test split once.
+2. **Deployment refresh (after RC7):** rebuild the bundles and the container image from the clean commit, then run
+   `deploy_smoke.py`, with signed bundles enforced if possible (ADR-0025). Use colima on a quiet host and stop it
+   afterwards. The P6/P9 evidence refers to the session-28 commit.
+3. **T-090 (owner): real training text.** Recognition still dominates the error. Always set `upright_tall_words: true`
+   in new crops configs (ADR-0034).
 
 Notes:
-- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve the column handling.
-- Tiny false `figure` regions remain; a per-class minimum area is a possible follow-up.
+- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–33.
 
 ## Outstanding decisions / inputs for the user
-- Commit session 29.
+- Commit sessions 30, 31, 32 and 33.
 - Real annotated newspaper/journal pages (T-040), needed to measure and train for that use case.
 - **T-090:** a source of real, licensed training pages, or annotators.
 - **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).

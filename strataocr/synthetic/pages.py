@@ -143,6 +143,10 @@ class PagesConfig(_Cfg):
     # except a word-final one and one next to an f becomes ſ, as in 17th-19th century printing (real Wikisource English
     # books use it; recognizers need vocabulary v2). Own RNG stream; unset leaves every earlier dataset byte-identical.
     long_s: float | None = Field(None, ge=0, le=1)
+    # T-097 (ADR-0035): per-page probability of 1-3 short phrases printed sideways on free space, mostly in the
+    # margins: ``vertical_up`` (reads bottom to top) and ``vertical_down`` words. Own RNG stream after the page layout;
+    # unset leaves every earlier dataset byte-identical.
+    vertical_text: float | None = Field(None, ge=0, le=1)
     workers: int = Field(4, ge=1, le=32)
 
     @field_validator("layouts")
@@ -159,7 +163,7 @@ class PagesConfig(_Cfg):
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
 _ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables", "layout_classes",
-                   "long_s")
+                   "long_s", "vertical_text")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -167,6 +171,8 @@ def config_dict(cfg: BaseModel) -> dict:
     for k in _ADDED_OPTIONAL:
         if k in d and d[k] is None:
             del d[k]
+    if d.get("upright_tall_words") is False:  # CropsConfig flag added after RC6: same rule
+        del d["upright_tall_words"]
     return d
 
 
@@ -1378,6 +1384,55 @@ LAYOUT_CLASSES = (
 LAYOUT_CLASSES_V2 = (*LAYOUT_CLASSES, "footer", "footnote", "signature", "stamp")
 
 
+def _vertical_text(c: _Composer, body: int) -> int:
+    """Phrases printed sideways (PagesConfig.vertical_text). ``c.rng`` is the vertical stream here. Placed only on free
+    space, so earlier ground truth never changes. Returns the number of phrases placed."""
+    rng = c.rng
+    placed = 0
+    for _ in range(int(rng.integers(1, 4))):
+        size = max(10, int(body * rng.uniform(0.7, 1.5)))
+        up = bool(rng.random() < 0.65)  # spines, margin notes and axis labels mostly run up the page
+        bold = bool(rng.random() < 0.3)
+        items = []
+        for _w in range(int(rng.integers(1, 5))):
+            text, lang = c.sample_word()
+            present = scripts_in(text)
+            if present and LANGUAGE_SCRIPTS[lang] not in present:
+                lang = "en" if "Latin" in present else lang
+            items.append((text, lang, *c._render(text, size, bold)))
+        space = max(3, int(size * (0.33 + c.tracking)))
+        ascent = max(base for _, _, _, base in items)
+        thick = max(ascent - base + m.shape[0] for _, _, m, base in items)
+        length = sum(m.shape[1] for _, _, m, _ in items) + space * (len(items) - 1)
+        if length + 8 >= c.height or thick + 8 >= c.width:
+            continue
+        for _try in range(40):
+            margin = rng.random() < 0.7
+            x = int(rng.integers(3, max(4, int(c.width * 0.1)))) if margin else int(rng.integers(3, c.width - thick))
+            if margin and rng.random() < 0.5:
+                x = c.width - x - thick
+            y = int(rng.integers(3, c.height - length))
+            if c.free(x - 3, y - 3, x + thick + 3, y + length + 3):
+                break
+        else:
+            continue
+        along = 0
+        for text, lang, mask, base in items:
+            h, w = mask.shape
+            drop = ascent - base  # distance from the line's top edge to this word's ink
+            x0 = x + drop if up else x + thick - drop - h
+            y0 = y + length - along - w if up else y + along
+            region = c.ink[y0 : y0 + w, x0 : x0 + h]
+            np.maximum(region, np.rot90(mask, 1 if up else -1), out=region)
+            c.regions.append({"polygon": [[x0, y0], [x0 + h, y0], [x0 + h, y0 + w], [x0, y0 + w]], "level": "word",
+                              "text": text, "language": lang, "category": "vertical_up" if up else "vertical_down",
+                              "group": f"v{placed}-l0"})
+            along += w + space
+        c.sequence.append(f"v{placed}")
+        placed += 1
+    return placed
+
+
 def _block_regions(comp: _Composer, matrix: np.ndarray, w: int, h: int) -> list[dict]:
     """Block-level layout regions (union of member words, or figure boxes), in generation = reading order."""
     from collections import Counter
@@ -1456,6 +1511,13 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         main_rng, comp.rng = comp.rng, np.random.default_rng([cfg.seed, split_idx, index, 19])  # own stream
         extras = _classes_v2(comp, layout, body)
         comp.rng = main_rng
+    vertical = 0
+    if cfg.vertical_text:
+        vrng = np.random.default_rng([cfg.seed, split_idx, index, 29])  # own stream: main draws unchanged
+        if vrng.random() < cfg.vertical_text:
+            main_rng, comp.rng = comp.rng, vrng
+            vertical = _vertical_text(comp, body)
+            comp.rng = main_rng
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)
     print_ops: list[str] = []
@@ -1514,6 +1576,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         meta["oblique"] = round(comp.slant, 4)
     if comp.long_s:
         meta["long_s"] = True
+    if vertical:
+        meta["vertical_text"] = vertical
     if extras:
         meta["layout_classes_v2"] = extras
     return to_uint8(img), regions, meta

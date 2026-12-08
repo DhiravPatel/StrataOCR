@@ -1,0 +1,24 @@
+# T-097 / ADR-0035: the pages-v3-book recipe (other seed) plus phrases printed sideways on 90 % of the pages. The RC5
+# detector never saw vertical words and splits them into letter-sized boxes.
+generator: pages
+seed: 9797
+dataset:
+  id: strata-synth-pages-v4-vertical
+  name: StrataOCR synthetic pages v4 (vertical text)
+  version: 0.1.0
+  description: Synthetic pages with word boxes, rendered with serif/letterpress-style OFL fonts, print effects and letter-spaced pages, plus phrases printed sideways, 10 languages.
+output_dir: datasets/synthetic/strata-synth-pages-v4-vertical
+font_inventory: configs/fonts/inventory-v2.yaml
+print_realism: 0.6
+letter_spacing: 0.4
+vertical_text: 0.9
+languages: {en: 1.5, hi: 1.0, mr: 1.0, gu: 1.0, bn: 1.5, ta: 1.5, te: 2.0, kn: 2.0, ml: 2.0, pa: 1.0}
+layouts: {book: 3.0, paragraphs: 3.0, letter: 1.0, invoice: 0.5, receipt: 0.5, form: 0.5, table: 0.5}
+mix_language: en
+mix_prob: 0.1
+splits: {train: 900, validation: 100, test: 100}
+page_width: [760, 960]
+body_font_size: [12, 26]
+degradation_probability: 0.6
+geometric_probability: 0.3
+workers: 6

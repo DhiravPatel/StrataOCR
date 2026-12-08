@@ -216,3 +216,21 @@ column (`regions_from_probs` kept any component of 2 output pixels or more). The
 - Real reading order is still +0.0037, CI [+0.000, +0.0085], p = 0.05.
 - So it stays **not activated**. Book pages are where this pipeline is measured on real data, and there it is not at
   least as good.
+
+## Amendment (2026-12-07): the 14-class model is active (ADR-0030, ADR-0031)
+- The served layout model is now `0.1.0+layout-v3-mix-20261206-170514`: 14 classes, trained on newspaper and journal
+  pages (layout-v3) plus the layout-v2 and layout-r2 train splits.
+- **What changed since 2026-12-06.** The real reading-order loss of the 14-class models came from post-processing,
+  not from the model:
+  - boxes of differently labelled regions overlapped over the same lines;
+  - centred lines were split into a left and a right region.
+
+  ADR-0031 merges such text regions before lines join regions.
+- **Result.** With merging in both pipelines, the new model is within noise of the old one on real validation
+  (+0.0012 [−0.0020, +0.0047]), and no language is worse. Its layout F is:
+  - layout-r2 validation 0.953 (old 0.960; inside the 0.02 margin);
+  - layout-v2 validation 0.911 (old 0.848);
+  - layout-v3 test 0.290 → 0.616.
+- **Status:** experimental (stable promotion is an owner decision).
+- **Undo:** `strataocr models activate 0.1.0+layout-smoke-20261125-145502` (audited). `models rollback` does not
+  apply, because it restores archived *stable* versions.

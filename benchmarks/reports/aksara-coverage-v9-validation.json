@@ -1,0 +1,92 @@
+{
+  "manifest": "datasets/synthetic/strata-synth-crops-v4-r6/manifest.yaml",
+  "recognizers": {
+    "0.1.0+rc6-recognizer-20261203-094620": {
+      "all": {
+        "cer": 0.062957,
+        "char_errors": 844,
+        "chars": 13406,
+        "exact": 1919,
+        "exact_rate": 0.80834,
+        "words": 2374
+      },
+      "all_aksaras_have_a_token": {
+        "cer": 0.029469,
+        "char_errors": 212,
+        "chars": 7194,
+        "exact": 1117,
+        "exact_rate": 0.886508,
+        "words": 1260
+      },
+      "indic_single_codepoints": {
+        "cer": 0.05336,
+        "char_errors": 27,
+        "chars": 506,
+        "exact": 136,
+        "exact_rate": 0.85,
+        "words": 160
+      },
+      "non_indic": {
+        "cer": 0.041868,
+        "char_errors": 182,
+        "chars": 4347,
+        "exact": 558,
+        "exact_rate": 0.855828,
+        "words": 652
+      },
+      "some_aksara_has_no_token": {
+        "cer": 0.311258,
+        "char_errors": 423,
+        "chars": 1359,
+        "exact": 108,
+        "exact_rate": 0.357616,
+        "words": 302
+      }
+    },
+    "0.1.0+rec-v9-aksara-20261207-132028": {
+      "all": {
+        "cer": 0.071013,
+        "char_errors": 952,
+        "chars": 13406,
+        "exact": 1936,
+        "exact_rate": 0.815501,
+        "words": 2374
+      },
+      "all_aksaras_have_a_token": {
+        "cer": 0.012788,
+        "char_errors": 92,
+        "chars": 7194,
+        "exact": 1210,
+        "exact_rate": 0.960317,
+        "words": 1260
+      },
+      "indic_single_codepoints": {
+        "cer": 0.094862,
+        "char_errors": 48,
+        "chars": 506,
+        "exact": 126,
+        "exact_rate": 0.7875,
+        "words": 160
+      },
+      "non_indic": {
+        "cer": 0.044628,
+        "char_errors": 194,
+        "chars": 4347,
+        "exact": 545,
+        "exact_rate": 0.83589,
+        "words": 652
+      },
+      "some_aksara_has_no_token": {
+        "cer": 0.454746,
+        "char_errors": 618,
+        "chars": 1359,
+        "exact": 55,
+        "exact_rate": 0.182119,
+        "words": 302
+      }
+    }
+  },
+  "split": "validation",
+  "synthetic": true,
+  "vocab": "configs/recognition/vocab-hybrid-v1.json"
+}

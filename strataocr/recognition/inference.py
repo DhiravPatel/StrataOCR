@@ -13,7 +13,7 @@ from strataocr.core.device import detect_device
 from strataocr.core.errors import ProvenanceError
 from strataocr.recognition.decode import Decoded, beam_decode, greedy_decode, script_consistent_decode
 from strataocr.recognition.model import TIME_STRIDE, RecognizerConfig, StrataRecNet
-from strataocr.recognition.tokenizer import CodepointTokenizer
+from strataocr.recognition.tokenizer import Tokenizer, load_tokenizer
 from strataocr.registry.checkpoint import load_artifact
 from strataocr.registry.provenance import ModelProvenance
 from strataocr.training.data import PAD_VALUE, prepare_line_image
@@ -31,7 +31,7 @@ class RecognitionOutput:
 
 class Recognizer:
     def __init__(
-        self, model: StrataRecNet, tok: CodepointTokenizer, prov: ModelProvenance, device: str, max_width: int
+        self, model: StrataRecNet, tok: Tokenizer, prov: ModelProvenance, device: str, max_width: int
     ):
         self.model = model.eval()
         self.tok = tok
@@ -45,7 +45,7 @@ class Recognizer:
         state, cfg_dict, prov = load_artifact(artifact_dir)
         if prov.task != "recognition":
             raise ProvenanceError(f"artifact task is {prov.task}, expected recognition")
-        tok = CodepointTokenizer.load(Path(artifact_dir) / "vocab.json")
+        tok = load_tokenizer(Path(artifact_dir) / "vocab.json")
         if prov.tokenizer_sha256 and tok.sha256 != prov.tokenizer_sha256:
             raise ProvenanceError("vocabulary does not match provenance tokenizer_sha256")
         cfg = RecognizerConfig.from_dict(cfg_dict)

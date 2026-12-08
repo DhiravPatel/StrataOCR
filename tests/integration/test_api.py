@@ -1015,7 +1015,7 @@ def test_profiles_with_real_models(api, done_job, tiny_pages_dataset):
         final = wait_job(c, h, r.json()["data"]["id"])
         assert final["status"] == "succeeded", final
         res = c.get(f"/api/v1/ocr/jobs/{final['id']}/result", headers=h).json()["data"]
-        assert res["profile"] == name and res["schema_version"] == "1.3"
+        assert res["profile"] == name and res["schema_version"] == "1.4"
     r = c.post("/api/v1/ocr/preview?profile=fast", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
     assert r.status_code == 200 and r.json()["data"]["profile"] == "fast"
     assert c.post("/api/v1/ocr/preview?profile=x", headers=h,

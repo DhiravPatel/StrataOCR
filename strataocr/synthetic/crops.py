@@ -72,6 +72,10 @@ class CropsConfig(BaseModel):
     oblique: float | None = Field(None, ge=0, le=1)  # T-066; see PagesConfig.oblique
     syllables: Literal["v2"] | None = None  # T-066; see PagesConfig.syllables
     long_s: float | None = Field(None, ge=0, le=1)  # T-089; see PagesConfig.long_s
+    # T-096 / ADR-0032: cut word boxes taller than wide upright, as the served pipeline reads them
+    # (PipelineConfig.tall_words="upright"). False keeps every earlier dataset byte-identical; set it for new
+    # recognizer training data.
+    upright_tall_words: bool = False
     workers: int = Field(4, ge=1, le=32)
 
 
@@ -117,7 +121,7 @@ def _job(args: tuple[dict, dict, str, int, int, str]) -> list[dict]:
         h = float(np.ptp(poly[:, 1])) or 1.0
         if cfg.jitter:
             poly = poly + rng.uniform(-cfg.jitter * h, cfg.jitter * h, size=poly.shape)
-        crop = crop_word(img, poly, cfg.crop_pad, cfg.crop_pad_x)
+        crop = crop_word(img, poly, cfg.crop_pad, cfg.crop_pad_x, upright=cfg.upright_tall_words)
         if min(crop.shape) < 4:
             continue
         rid = f"{split}-{index:06d}-{k:03d}"

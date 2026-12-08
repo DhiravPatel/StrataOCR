@@ -62,3 +62,9 @@ A client that reads 0.98 as "98% likely right" is misled.
 - **Refitting.** Every new detector, recognizer or default setting needs `strataocr calibrate` again. Until then the
   field is `null`. RC builds do not refit automatically: the owner runs it after activation.
 - **Fitting cost.** One pass of the served pipeline over the validation split, plus one over test for the check.
+
+## Amendment (2026-12-07): refit for `tall_words = "upright"` (ADR-0032)
+The new default changes the recognised words, so the fingerprint changed and the calibration was refit with the
+same command and splits. Report `d2da79b7e0521f18` replaces `9175285e188671a8`: a = 0.8018, b = −2.4688. Test check:
+ECE 0.483 → 0.032 and Brier 0.409 → 0.152, on 41,288 words. Layout and reading-order settings (ADR-0030, ADR-0031)
+are outside the fingerprint and needed no refit.

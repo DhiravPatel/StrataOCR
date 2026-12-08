@@ -511,6 +511,8 @@ export interface Line {
   script_score?: number | null;
   language_hints: string[];
   direction: "ltr" | "rtl";
+  /** Clockwise turn that makes the line horizontal (schema 1.4); absent in older results. */
+  rotation?: 0 | 90 | 270;
   score: number;
   low_confidence: boolean;
   /** Result schema 1.1; absent in older results. Raw scores, not calibrated. */

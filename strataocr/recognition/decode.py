@@ -8,7 +8,15 @@ from dataclasses import dataclass
 
 import torch
 
-from strataocr.recognition.tokenizer import CodepointTokenizer
+from strataocr.recognition.tokenizer import Tokenizer
+
+
+def _decoded(ids: list[int], scores: list[float], tok: Tokenizer) -> Decoded:
+    """``scores``: one per emitted token. ``char_scores`` has one entry per code point of the text: a multi-code-point
+    (aksara) token's score is repeated for each of its code points, so per-character consumers stay aligned."""
+    cp = [s for k, s in zip(ids, scores, strict=True) for _ in tok.tokens[k]]
+    mean = sum(cp) / len(cp) if cp else 1.0
+    return Decoded(tok.decode(ids), ids, cp, mean, min(cp) if cp else 1.0)
 
 
 @dataclass
@@ -20,7 +28,7 @@ class Decoded:
     min_score: float
 
 
-def greedy_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: CodepointTokenizer) -> list[Decoded]:
+def greedy_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: Tokenizer) -> list[Decoded]:
     """log_probs: (T, B, C). Collapses repeats, removes blanks."""
     probs = log_probs.detach().float().exp().cpu()
     best_p, best = probs.max(dim=-1)  # (T, B)
@@ -39,21 +47,20 @@ def greedy_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: Codepoint
             elif k == prev and k != tok.blank_index and scores:
                 scores[-1] = max(scores[-1], pp[t])
             prev = k
-        mean = sum(scores) / len(scores) if scores else 1.0
-        out.append(Decoded(tok.decode(ids), ids, scores, mean, min(scores) if scores else 1.0))
+        out.append(_decoded(ids, scores, tok))
     return out
 
 
 _NEUTRAL = ("Common", "Inherited")
 
 
-def _token_scripts(tok: CodepointTokenizer) -> list[str]:
+def _token_scripts(tok: Tokenizer) -> list[str]:
     from strataocr.core.unicode import char_script
 
-    return ["blank" if i == tok.blank_index else char_script(t) for i, t in enumerate(tok.tokens)]
+    return ["blank" if i == tok.blank_index else char_script(t[0]) for i, t in enumerate(tok.tokens)]
 
 
-def _collapse(path: list[int], pp: list[float], tok: CodepointTokenizer) -> Decoded:
+def _collapse(path: list[int], pp: list[float], tok: Tokenizer) -> Decoded:
     ids: list[int] = []
     scores: list[float] = []
     prev = -1
@@ -64,11 +71,10 @@ def _collapse(path: list[int], pp: list[float], tok: CodepointTokenizer) -> Deco
         elif k == prev and k != tok.blank_index and scores:
             scores[-1] = max(scores[-1], pp[t])
         prev = k
-    mean = sum(scores) / len(scores) if scores else 1.0
-    return Decoded(tok.decode(ids), ids, scores, mean, min(scores) if scores else 1.0)
+    return _decoded(ids, scores, tok)
 
 
-def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: CodepointTokenizer,
+def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: Tokenizer,
                              allowed_scripts: frozenset[str] | None = None) -> list[Decoded]:
     """Greedy CTC decoding that keeps each space-separated segment in ONE script (plus Common/Inherited).
 
@@ -86,7 +92,7 @@ def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok
     if allowed_scripts is not None:
         keep = torch.tensor([sc in ("blank", *_NEUTRAL) or sc in allowed_scripts for sc in scripts])
         lp = lp.masked_fill(~keep, float("-inf"))
-    space = tok._index.get(" ")  # type: ignore[attr-defined]
+    space = tok._index.get(" ")  # type: ignore[union-attr]
     masks: dict[str, torch.Tensor] = {}
 
     def allowed(script: str) -> torch.Tensor:
@@ -126,7 +132,7 @@ def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok
 
 
 def beam_decode(
-    log_probs: torch.Tensor, lengths: torch.Tensor, tok: CodepointTokenizer, beam_width: int = 8
+    log_probs: torch.Tensor, lengths: torch.Tensor, tok: Tokenizer, beam_width: int = 8
 ) -> list[Decoded]:
     """CTC prefix beam search. Score is exp(log P(prefix) / max(1, len)) — a raw, uncalibrated score."""
     lp = log_probs.detach().float().cpu()
@@ -168,5 +174,6 @@ def beam_decode(
         logp = lse(pb, pnb)
         score = math.exp(logp / max(1, len(best_prefix)))
         ids = list(best_prefix)
-        results.append(Decoded(tok.decode(ids), ids, [score] * len(ids), score, score))
+        text = tok.decode(ids)
+        results.append(Decoded(text, ids, [score] * len(text), score, score))
     return results

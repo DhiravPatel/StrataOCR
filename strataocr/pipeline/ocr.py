@@ -31,10 +31,15 @@ from strataocr.pipeline.confidence import low_confidence_spans, word_char_scores
 from strataocr.pipeline.deskew import estimate_skew, rotate_expanded
 from strataocr.pipeline.reading_order import (
     COLUMN_SPLIT_TYPES,
+    MERGE_TYPES,
     Box,
+    LineGroup,
+    Unit,
     assemble_blocks,
     group_lines,
     line_regions,
+    merge_overlapping_regions,
+    merge_regions_sharing_lines,
     split_at_gutters,
 )
 from strataocr.pipeline.schema import (
@@ -53,6 +58,7 @@ from strataocr.pipeline.schema import (
     Word,
     WordRef,
 )
+from strataocr.pipeline.vertical import VerticalLine, find_vertical
 from strataocr.pipeline.word_merge import merge_word_fragments
 from strataocr.preprocessing.input import InputLimits, decode_document, sniff_mime
 from strataocr.recognition.inference import PREPROCESSING_VERSION as REC_PRE
@@ -92,6 +98,14 @@ class PipelineConfig:
     # Order blocks that no whitespace cut separates by pairwise reading-order rules (ADR-0030) instead of
     # top-to-bottom; only with region_column_order.
     topological_order: bool = True
+    # Merge text regions whose boxes overlap by >= this share of the smaller box before lines join regions
+    # (ADR-0031); None = off. region_merge_types: "body" (paragraph, list, form field) or "text" (also headings,
+    # titles, captions, footnotes). Also merge text regions that one line falls into by >= region_merge_line_share
+    # of its area in each, after the gutter split; None = off. Chosen on the REAL validation split: page CER
+    # 0.318123 -> 0.316239, -0.0019 [-0.0037, -0.0005], no language worse (0.3 overlap and 0.4 share were no better).
+    region_merge_overlap: float | None = 0.5
+    region_merge_types: str = "text"
+    region_merge_line_share: float | None = 0.25
     orientation_sample: int = 24
     orientation_candidates: str = "all"  # "all" = score 0/90/180/270; "axis" = box-aspect vote first
     # Early accept: if the upright reading scores >= this, only 180 is still checked (90/270 skipped). Chosen on
@@ -101,6 +115,15 @@ class PipelineConfig:
     # Recognition test-time augmentation (spec v2 §14.2 "accurate"): every word is read again with each of these
     # vertical crop paddings, and the reading with the highest recognizer score is kept. () = off.
     rec_tta_pads: tuple[float, ...] = ()
+    # Word boxes taller than wide (a single tall syllable, "I", a digit; 9 % of real words, 20 % in Hindi). "rotate"
+    # (historical name): stretched sideways into a wide crop, as training crops up to RC6 were cut (ADR-0034);
+    # "upright": read undistorted; "best": read both ways and keep the higher recognizer score (ties keep "rotate").
+    # "upright" chosen on the REAL validation split (ADR-0032): page CER -0.0014 [-0.0020, -0.0009], word recall
+    # +0.0044, no language worse ("best" -0.0012).
+    tall_words: str = "upright"
+    # Vertical text (ADR-0035): boxes at least this many times taller than wide are also read turned 90 degrees each
+    # way, and words that read better turned become vertical lines after the page's other text. None = off.
+    vertical_min_aspect: float | None = None
     # Page-level script prior (ADR-0005 amendment 2). Real pages are written in one Indic script plus Latin. When one
     # non-Latin script holds >= page_script_min_share of the page's recognised non-Latin letters (and there are at
     # least page_script_min_letters of them), words containing letters of another non-Latin script are re-read with
@@ -129,13 +152,14 @@ class PipelineConfig:
 
 def pipeline_config_with(options: dict[str, Any] | None, base: PipelineConfig | None = None) -> PipelineConfig:
     """The default PipelineConfig with ``options`` applied (evaluation experiments). Unknown names, ``limits`` and
-    values of the wrong type are refused; ints are accepted for float fields and ``None`` only where the default
-    is None (an optional stage that stays off). ``base`` (default: the default settings) is what the options
-    change, e.g. a profile's settings."""
+    values of the wrong type are refused; ints are accepted for float fields and ``None`` only for optional
+    settings (declared ``... | None``: an optional stage switched off). ``base`` (default: the default settings)
+    is what the options change, e.g. a profile's settings."""
     cfg = base or PipelineConfig()
     if not options:
         return cfg
     known = {f.name for f in fields(PipelineConfig)} - {"limits", "profile"}
+    optional = {f.name for f in fields(PipelineConfig) if "None" in str(f.type)}
     out: dict[str, Any] = {}
     for k, v in options.items():
         if k not in known:
@@ -146,10 +170,10 @@ def pipeline_config_with(options: dict[str, Any] | None, base: PipelineConfig | 
                 raise ValueError(f"pipeline option {k!r} needs a list of numbers, got {v!r}")
             out[k] = tuple(float(x) for x in v)
             continue
+        if v is None and k in optional:
+            out[k] = None
+            continue
         if default is None or isinstance(default, float):
-            if v is None and default is None:
-                out[k] = None
-                continue
             if isinstance(v, bool) or not isinstance(v, int | float):
                 raise ValueError(f"pipeline option {k!r} needs a number, got {v!r}")
             out[k] = float(v)
@@ -169,9 +193,22 @@ def _quality(gray: np.ndarray) -> tuple[float, float]:
     return float(cv2.Laplacian(small, cv2.CV_64F).var()), float(small.std() / 255.0)
 
 
-def crop_word(gray: np.ndarray, poly: np.ndarray, pad: float, pad_x: float | None = None) -> np.ndarray:
+def _off_horizontal(deg: float) -> float:
+    a = abs(deg) % 180.0
+    return min(a, 180.0 - a)
+
+
+def crop_word(gray: np.ndarray, poly: np.ndarray, pad: float, pad_x: float | None = None,
+              upright: bool = False) -> np.ndarray:
+    """Rectified crop of a word polygon. By default the output is as wide as the box's long side. A box taller than
+    wide is then STRETCHED into a wide image, not turned: the corners are re-ordered from the top left, so the top of
+    the word stays on top (ADR-0034; training crops up to RC6 were cut this way). ``upright``: the side closest to the
+    page's horizontal gives the width instead, so a tall word (a single tall syllable, "I", a digit) keeps its shape."""
     (cx, cy), (w, h), ang = cv2.minAreaRect(np.asarray(poly, np.float32))
-    if w < h:  # make width the long side so text is horizontal
+    if upright:
+        if _off_horizontal(ang - 90) < _off_horizontal(ang):
+            w, h, ang = h, w, ang - 90
+    elif w < h:  # make width the long side so text is horizontal
         w, h, ang = h, w, ang - 90
     p = pad * h
     px = (pad if pad_x is None else pad_x) * h  # small horizontal pad: neighbouring words are ~0.3h away
@@ -180,6 +217,21 @@ def crop_word(gray: np.ndarray, poly: np.ndarray, pad: float, pad_x: float | Non
     dst = np.array([[0, 0], [ow, 0], [ow, oh], [0, oh]], dtype=np.float32)
     m = cv2.getPerspectiveTransform(src, dst)
     return cv2.warpPerspective(gray, m, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def crop_turned(gray: np.ndarray, poly: np.ndarray, pad: float, pad_x: float, turn: int) -> np.ndarray:
+    """Crop of a word printed sideways, turned clockwise by ``turn`` (90 or 270) so that it reads horizontally. The
+    padding is relative to the text height, which is the box's width on the page."""
+    b = Box.of(np.asarray(poly))
+    k = (b.x1 - b.x0) / max(1e-6, b.h)
+    return rotate_page(crop_word(gray, poly, pad_x * k, pad * k, upright=True), turn)
+
+
+def turned_by_crop(poly: np.ndarray) -> bool:
+    """True for a word box taller than wide: its long side is more than 45 degrees off the page's horizontal, so
+    ``crop_word``'s default stretches it (the name predates ADR-0034; nothing is turned)."""
+    (_, _), (w, h), ang = cv2.minAreaRect(np.asarray(poly, np.float32))
+    return _off_horizontal(ang if w >= h else ang - 90) > 45.0
 
 
 _ROT = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
@@ -234,6 +286,15 @@ def _has_real_heldout_eval(artifact_dir: Path) -> bool:
     return False
 
 
+def _check_config(cfg: PipelineConfig) -> None:
+    if cfg.table_reader not in ("rules", "learned", "hybrid"):
+        raise ValueError("table_reader must be rules, learned or hybrid")
+    if cfg.tall_words not in ("rotate", "upright", "best"):
+        raise ValueError("tall_words must be rotate, upright or best")
+    if cfg.region_merge_types not in MERGE_TYPES:
+        raise ValueError(f"region_merge_types must be one of {', '.join(sorted(MERGE_TYPES))}")
+
+
 class OCRPipeline:
     def __init__(
         self,
@@ -252,8 +313,7 @@ class OCRPipeline:
         table_model=None,
         table_status: str = "unregistered",
     ):
-        if (config or PipelineConfig()).table_reader not in ("rules", "learned", "hybrid"):
-            raise ValueError("table_reader must be rules, learned or hybrid")
+        _check_config(config or PipelineConfig())
         self.table_model = table_model
         self.table_ref = _model_ref(table_model.provenance, table_status) if table_model is not None else None
         self.classifier = classifier
@@ -285,8 +345,7 @@ class OCRPipeline:
     def with_config(self, config: PipelineConfig) -> OCRPipeline:
         """The same loaded models with other settings (a profile): no second copy of any model; calls on both
         pipelines share one model lock."""
-        if config.table_reader not in ("rules", "learned", "hybrid"):
-            raise ValueError("table_reader must be rules, learned or hybrid")
+        _check_config(config)
         other = copy.copy(self)
         other.cfg = config
         return other
@@ -541,13 +600,49 @@ class OCRPipeline:
             out[i] = r
         return out
 
-    def _tta(self, img: np.ndarray, boxes, crops: list[np.ndarray], recs: list) -> tuple[list, list]:
+    def _tall_words(self, img: np.ndarray, boxes, crops: list[np.ndarray], recs: list) -> tuple[list, list, list]:
+        """Apply ``tall_words`` to word boxes taller than wide. Returns crops, readings and per-word upright flags
+        (so later re-reads cut the same orientation). Call with the model lock held."""
+        mode = self.cfg.tall_words
+        if mode == "upright":  # already cut upright by the caller
+            return crops, recs, [turned_by_crop(b.polygon) for b in boxes]
+        upright = [False] * len(boxes)
+        idx = [i for i, b in enumerate(boxes) if turned_by_crop(b.polygon)] if mode == "best" else []
+        if not idx:
+            return crops, recs, upright
+        crops, recs = list(crops), list(recs)
+        alt = [crop_word(img, boxes[i].polygon, self.cfg.crop_pad, self.cfg.crop_pad_x, upright=True) for i in idx]
+        again = self.recognizer.recognize(alt, batch_size=self.cfg.rec_batch_size)
+        for i, c, r in zip(idx, alt, again, strict=True):
+            if r.text.strip() and r.score > recs[i].score:
+                crops[i], recs[i], upright[i] = c, r, True
+        return crops, recs, upright
+
+    def _vertical(self, img: np.ndarray, boxes, crops: list, recs: list) -> tuple[list, list, list[VerticalLine]]:
+        """Find words printed sideways and use their turned readings. Call with the model lock held."""
+        if self.cfg.vertical_min_aspect is None:
+            return crops, recs, []
+
+        def read(keys: list[tuple[int, int]]) -> list:
+            cut = [crop_turned(img, boxes[i].polygon, self.cfg.crop_pad, self.cfg.crop_pad_x, t) for i, t in keys]
+            return list(zip(cut, self.recognizer.recognize(cut, batch_size=self.cfg.rec_batch_size), strict=True))
+
+        found = find_vertical([Box.of(b.polygon) for b in boxes], recs, self.cfg.vertical_min_aspect, read)
+        crops, recs = list(crops), list(recs)
+        for i, (c, r) in found.readings.items():
+            crops[i], recs[i] = c, r
+        return crops, recs, found.lines
+
+    def _tta(self, img: np.ndarray, boxes, crops: list[np.ndarray], recs: list,
+             upright: list[bool] | None = None) -> tuple[list, list]:
         """Re-read every word at each ``rec_tta_pads`` padding; keep the highest-scoring reading per word (ties keep
         the earlier one, so the default padding wins a tie). Returns the chosen crops with their readings, so the
         page script prior re-reads the same crop that was kept. Call with the model lock held."""
         crops, recs = list(crops), list(recs)
+        up = upright or [False] * len(boxes)
         for pad in self.cfg.rec_tta_pads:
-            alt = [crop_word(img, b.polygon, pad, self.cfg.crop_pad_x) for b in boxes]
+            alt = [crop_word(img, b.polygon, pad, self.cfg.crop_pad_x, upright=u)
+                   for b, u in zip(boxes, up, strict=True)]
             again = self.recognizer.recognize(alt, batch_size=self.cfg.rec_batch_size)
             for i, r in enumerate(again):
                 if r.text.strip() and r.score > recs[i].score:
@@ -684,11 +779,16 @@ class OCRPipeline:
         if self.cfg.word_merge_gap is not None:
             boxes = merge_word_fragments(boxes, self.cfg.word_merge_gap)
         t = time.perf_counter()
-        crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x) for b in boxes]
+        # tall_words="upright": an upright crop equals the default crop for every word that is not tall, so all
+        # crops are cut upright at once (no second read).
+        up_cut = self.cfg.tall_words == "upright"
+        crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x, upright=up_cut) for b in boxes]
         with self._lock:
             recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size) if crops else []
+            crops, recs, up_flags = self._tall_words(work, boxes, crops, recs) if crops else (crops, recs, [])
             if crops and self.cfg.rec_tta_pads:
-                crops, recs = self._tta(work, boxes, crops, recs)
+                crops, recs = self._tta(work, boxes, crops, recs, up_flags)
+            crops, recs, vertical = self._vertical(work, boxes, crops, recs) if crops else (crops, recs, [])
             recs = self._page_script_prior(crops, recs)
         timings["recognize"] = (time.perf_counter() - t) * 1000
 
@@ -696,9 +796,11 @@ class OCRPipeline:
         words: list[Word] = []
         word_scores: list[list[float]] = []  # per code point of each word's text (raw, uncalibrated)
         upright_boxes: list[Box] = []
-        for b, r in zip(boxes, recs, strict=True):
+        word_of: dict[int, int] = {}  # detector box -> word
+        for bi, (b, r) in enumerate(zip(boxes, recs, strict=True)):
             if not r.text.strip():
                 continue  # detector fired but recognizer emitted nothing: drop rather than invent text
+            word_of[bi] = len(words)
             upright_boxes.append(Box.of(b.polygon))  # reading order and layout work in the deskewed upright frame
             poly = to_page(b.polygon)
             cs = word_char_scores(r.text, r.char_scores, r.score)
@@ -717,13 +819,21 @@ class OCRPipeline:
 
         t = time.perf_counter()
         wboxes = upright_boxes  # reading order is computed in the upright frame
-        groups = group_lines(wboxes)
-        med_h = float(np.median([b.h for b in wboxes])) if wboxes else 1.0
+        # Vertical lines stay out of the horizontal reading order: a tall margin word would join every line beside it.
+        turned = [([word_of[i] for i in v.indices if i in word_of], v.turn) for v in vertical]
+        turned = [(ids, turn) for ids, turn in turned if ids]
+        sideways = {k for ids, _ in turned for k in ids}
+        flat = [k for k in range(len(wboxes)) if k not in sideways]
+        groups = [LineGroup([flat[k] for k in g.word_indices], g.box) for g in group_lines([wboxes[k] for k in flat])]
+        med_h = float(np.median([wboxes[k].h for k in flat])) if flat else 1.0
         regions = None
         if self.layout is not None and self.cfg.use_layout:
             with self._lock:
                 regions = [(rg.category, rg.score, Box(*rg.box))
                            for rg in self.layout.predict(upright, min_area_px=self.cfg.layout_min_area)]
+            if self.cfg.region_merge_overlap is not None:
+                regions = merge_overlapping_regions(regions, self.cfg.region_merge_overlap,
+                                                    MERGE_TYPES[self.cfg.region_merge_types])
         if self.cfg.gutter_split:
             # Only lines in a paragraph region (or in none) may be split at a gutter: lists, tables and forms are
             # read row by row (ADR-0030).
@@ -731,8 +841,19 @@ class OCRPipeline:
             eligible = [ri is None or (regions is not None and regions[ri][0] in COLUMN_SPLIT_TYPES) for ri in joined]
             groups = split_at_gutters(groups, wboxes, eligible=eligible)
         lboxes = [g.box for g in groups if g.box is not None]
+        if self.cfg.region_merge_line_share is not None:
+            regions = merge_regions_sharing_lines(lboxes, regions, self.cfg.region_merge_line_share,
+                                                  MERGE_TYPES[self.cfg.region_merge_types])
         units = assemble_blocks(lboxes, med_h, regions, column_order=self.cfg.region_column_order,
                                 col_gap=self.cfg.column_gap, topo=self.cfg.topological_order)
+        line_turn: dict[int, int] = {}
+        for ws_idx, turn in turned:  # one block per vertical line, after the page's other text
+            vbox = wboxes[ws_idx[0]]
+            for k in ws_idx[1:]:
+                vbox = vbox.union(wboxes[k])
+            line_turn[len(groups)] = turn
+            units.append(Unit("text", None, vbox, [len(groups)]))
+            groups.append(LineGroup(ws_idx, vbox))
         blocks: list[Block] = []
         line_counter = 0
         low_conf = 0
@@ -761,6 +882,7 @@ class OCRPipeline:
                         words=ws,
                         polygon=_box_poly(lb, to_page),
                         script=script,
+                        rotation=line_turn.get(li, 0),
                         script_score=script_share(text),
                         language_hints=SCRIPT_LANGUAGES.get(script or "", []),
                         score=round(score, 4),

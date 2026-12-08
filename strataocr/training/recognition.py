@@ -40,7 +40,7 @@ from strataocr.recognition.model import (
     StrataRecNet,
     count_parameters,
 )
-from strataocr.recognition.tokenizer import CodepointTokenizer
+from strataocr.recognition.tokenizer import load_tokenizer
 from strataocr.registry.checkpoint import (
     export_artifact,
     load_training_state,
@@ -168,7 +168,10 @@ class RecognitionTrainer:
         self.device = self.device_info.selected
         if cfg.training.mixed_precision and self.device != "cuda":
             raise ValidationFailed("mixed_precision is only validated on CUDA; disable it for cpu/mps")
-        self.tok = CodepointTokenizer.load(self._path(cfg.tokenizer.vocabulary))
+        self.tok = load_tokenizer(self._path(cfg.tokenizer.vocabulary))
+        if self.tok.to_dict()["type"] != cfg.tokenizer.type:
+            raise ValidationFailed(f"tokenizer.type {cfg.tokenizer.type} does not match the vocabulary file "
+                                   f"({self.tok.to_dict()['type']})")
         self.dataset_refs, self.validation_reports = self._validate_data()
         m = cfg.model
         self.model_cfg = RecognizerConfig(

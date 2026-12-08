@@ -1,0 +1,17 @@
+{
+  "accuracy": 1.0,
+  "correct": {
+    "0": 40,
+    "90": 40,
+    "180": 40,
+    "270": 40
+  },
+  "detector": "0.1.0+det-v5b-vertical-20261208-040044",
+  "manifest": "datasets/synthetic/strata-synth-pages-r2/manifest.yaml",
+  "pages": 40,
+  "recognizer": "0.1.0+rec-v10-upright-20261207-163908",
+  "split": "validation",
+  "synthetic": true,
+  "trials": 160,
+  "wrong": []
+}

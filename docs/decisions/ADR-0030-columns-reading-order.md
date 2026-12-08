@@ -4,9 +4,10 @@
 **Accepted (2026-12-06), session 29.**
 - Pipeline part: implemented, tested, measured, on by default.
 - Data part: generator and dataset done.
-- Layout model `layout-v3-mix` (T-092): trained, registered as **experimental, not activated**. It is much better on
-  newspaper and journal pages but worse on real books in three languages. It is available per run with `--layout`.
-  See "Layout model" below.
+- Layout model `layout-v3-mix` (T-092): trained and registered experimental. In session 29 it was **not activated**,
+  because it was worse on real books in three languages ("Layout model" below). **Amended 2026-12-07 (session 30):**
+  with the region merging of ADR-0031 it is within noise on real books with no language worse, and it is now the
+  active layout model. See ADR-0031.
 
 ## Context
 The owner compared StrataOCR with a hosted OCR product on two scanned pages: a two-column chemistry journal page and a

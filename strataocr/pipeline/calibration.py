@@ -30,12 +30,18 @@ _EPS = 1e-4
 # which silently turned calibrated_confidence off in the served pipeline (found in session 29);
 # tests/unit/test_calibration.py now makes every new PipelineConfig field choose a side.
 _FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size", "layout_min_area", "gutter_split",
-                       "region_column_order", "column_gap", "topological_order")
+                       "region_column_order", "column_gap", "topological_order",
+                       "region_merge_overlap", "region_merge_types", "region_merge_line_share")
+
+# Optional stages added after a calibration was fitted: switched off (None) they read exactly as before, so they are
+# left out and the stored calibration stays valid. Switched on, they count.
+_FINGERPRINT_OMIT_UNSET = ("vertical_min_aspect",)
 
 
 def config_fingerprint(cfg: Any) -> str:
     """SHA-256 of the pipeline settings that affect recognition output and scores."""
-    d = {k: v for k, v in asdict(cfg).items() if k not in _FINGERPRINT_IGNORE}
+    d = {k: v for k, v in asdict(cfg).items()
+         if k not in _FINGERPRINT_IGNORE and not (k in _FINGERPRINT_OMIT_UNSET and v is None)}
     return hashlib.sha256(json.dumps(d, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 

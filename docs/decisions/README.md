@@ -33,6 +33,12 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0027](ADR-0027-deskew-word-centre-projection.md) | Page deskew from word-centre projection profiles, before orientation | Accepted |
 | [0028](ADR-0028-profiles-crop-padding-retry.md) | Pipeline profiles, real-data crop padding, partial jobs and retry | Accepted |
 | [0029](ADR-0029-word-confidence-calibration.md) | Word confidence calibration fitted on real validation pages | Accepted |
+| [0030](ADR-0030-columns-reading-order.md) | Narrow-gutter columns in reading order, and newspaper/journal synthetic pages | Accepted |
+| [0031](ADR-0031-layout-region-merging.md) | Merge overlapping and line-sharing text regions before reading order | Accepted |
+| [0032](ADR-0032-tall-words-upright.md) | Read word boxes taller than wide upright | Accepted |
+| [0033](ADR-0033-hybrid-aksara-tokenizer.md) | Hybrid aksara tokenizer for the recognizer (spec §3.3) | Model rejected; tokenizer opt-in |
+| [0034](ADR-0034-undistorted-tall-training-crops.md) | Cut tall words undistorted in recognizer training data | Accepted; served after RC7 |
+| [0035](ADR-0035-vertical-text.md) | Text printed sideways (vertical text) | Detectors rejected; reading opt-in, off |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.
