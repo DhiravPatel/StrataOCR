@@ -230,14 +230,14 @@ Job statuses: `queued`, `running`, `succeeded`, `partial`, `failed`, `cancelled`
 `/capabilities` lists `profiles` with descriptions and settings. A profile is a preset over the **same** active
 models (StrataOCR has one detector and one recognizer size). The job's profile is recorded on the job and in the result
 (`profile`, result schema 1.2). Measured on the real Wikisource splits (validation 220 pages, test 215 pages;
-ADR-0028), re-measured 2026-12-08 with the RC7 recognizer (ADR-0034), the column handling (ADR-0030), region merging and the 14-class layout model
+ADR-0028), re-measured 2026-12-09 with the RC8 recognizer, word clean-up and joined dandas (ADR-0037), the column handling (ADR-0030), region merging and the 14-class layout model
 (ADR-0031) and upright tall words (ADR-0032):
 
 | Profile | Settings | Real page CER (validation / test) | Time vs balanced |
 |---|---|---|---|
-| `fast` | no layout model (geometric reading order, rule-based tables), axis-vote orientation | 0.304 / 0.357 | about 0.85–0.95× |
-| `balanced` (default) | all stages; crop padding 0.15 | 0.302 / 0.356 | 1× |
-| `accurate` | balanced + recognition TTA (crop paddings 0.10 and 0.20, highest score kept) | 0.299 / 0.350 | about 2.5–3× |
+| `fast` | no layout model (geometric reading order, rule-based tables), axis-vote orientation | 0.180 / 0.238 | about 0.85–0.95× |
+| `balanced` (default) | all stages; crop padding 0.15 | 0.176 / 0.236 | 1× |
+| `accurate` | balanced + recognition TTA (crop paddings 0.10 and 0.20, highest score kept) | 0.172 / 0.231 | about 2.5–3× |
 
 Times come from one process on a shared Apple M4 host (session 25) and are indicative only. `fast` gives no layout block types and no learned tables. No profile changes the models, and none
 uses a language model.
@@ -327,7 +327,8 @@ additive, and older stored results still validate.
   - `OCRResult.calibration`: `{report_id, method, target}`.
   These are filled only when a calibration fitted on real validation pages (`strataocr calibrate`) exists for
   exactly the detector, recognizer and settings that produced the result. Otherwise they are `null`. The current
-  calibration covers the default `balanced` profile: ECE on the real test split went from 0.48 (raw) to 0.03.
+  calibration covers the default `balanced` profile: ECE on the real test split went from 0.36 (raw) to 0.04
+  (RC8 recognizer, 2026-12-09).
 - **1.4** (2026-12-08, ADR-0035): `Line.rotation`, the clockwise turn that makes the line horizontal on the upright
   page: `0` for normal text, `90` for vertical text running up the page, `270` for text running down.
 - **1.5** (2026-12-08, ADR-0036): `Page.pdf_text_layer`, the text stored in the PDF page itself:
@@ -339,6 +340,9 @@ additive, and older stored results still validate.
 
 Page warning `noise_words_dropped` (2026-12-09, ADR-0037): low-scoring words in a script the page is not written in were
 left out. They are usually ornaments or page borders.
+
+Words (2026-12-09, ADR-0037): in Devanagari and Bengali lines, a danda printed after a space is now part of the word
+before it (`थी।`, one word with one polygon), as in standard spelling. The schema is unchanged.
 
 ## OpenAPI document and changelog (spec §16.4)
 `docs/api/openapi.json` is generated from the app (`make openapi`, sorted keys, byte-stable) and committed. The

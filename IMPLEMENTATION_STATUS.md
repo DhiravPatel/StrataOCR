@@ -1,25 +1,24 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-09 (session 36). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-09 (session 37). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
 languages, 120 books per split).
-- **Real-page quality is still poor.** The served pipeline has real test page CER **0.356** (AER 0.431; `accurate`
-  profile 0.350). It is the RC5 detector, RC7 recognizer and 14-class layout model, with ADR-0027 deskew,
+- **Real-page quality is much better but still not good enough to claim support.** The served pipeline has real test
+  page CER **0.236** (word recall 0.502; `accurate` profile 0.231). It is the RC5 detector, **RC8 recognizer**
+  (ADR-0037, varied training words) and 14-class layout model, with the ADR-0037 word clean-up and joined dandas, ADR-0027 deskew,
   ADR-0028 crop padding, the ADR-0005 am. 3 Latin prior, ADR-0030 columns, ADR-0031 region merging and ADR-0032
-  upright tall words. That is down from 0.369 at session 31, 0.383 at session 28, 0.403 at session 24 and 0.427 at session 23.
-- **A much better recognizer is trained but not served yet** (ADR-0037): varied training words, real **validation** page
-  CER 0.302 → **0.177**, all ten languages better. It must be rebuilt as RC8 from a clean commit; the test split is
-  unread.
-- Word confidence is now calibrated on real pages (ADR-0029): `calibrated_confidence` has test ECE 0.037, against
-  0.46 for the raw score.
-- Rotated pages are now handled. Real pages rotated ±7.5–15° read at CER 0.36–0.38, against 0.342 unrotated
+  upright tall words. That is down from 0.356 with RC7 (session 34), 0.369 at session 31, 0.383 at session 28,
+  0.403 at session 24 and 0.427 at session 23.
+- Word confidence is calibrated on real pages (ADR-0029): `calibrated_confidence` has test ECE 0.039, against 0.36
+  for the raw score.
+- Rotated pages are now handled. With the session-28 models, real pages rotated ±7.5–15° read at CER 0.36–0.38, against 0.342 unrotated
   (validation). Before ADR-0027 they read at 0.50–0.85.
 - So **no language is "supported"** (the `/capabilities` status is evidence-based: all ten are experimental, alpha)
   and **nothing is production-ready**.
 
-`strataocr release check --run-tests` reports **34/37** required gates (P1: 694 tests). The remaining blockers are
+`strataocr release check --run-tests` reports **34/37** required gates (P1: 703 tests). The remaining blockers are
 owner decisions:
 - **Stable promotion** (M7, detector and recognizer).
 - **Per-language quality targets** (gate P10, `configs/release/quality-targets.yaml`). Today's models would not
@@ -67,13 +66,35 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Python SDK | done | `strataocr/sdk/` | `tests/integration/test_sdk.py` | – |
 | CLI | done | `strataocr/cli/main.py` | integration | – |
 | Backup/restore | done | `strataocr/ops/backup.py` | `test_backup_restore.py` | – |
-| Docker/compose | written, **unverified** | `deployment/` | – | Docker daemon not running on dev machine; build not executed |
+| Docker/compose, offline bundle, signed model bundles | done (gates P6, P9) | `deployment/`, `scripts/offline_bundle.py`, `scripts/deploy_smoke.py` | `tests/unit/test_container_evidence.py`, `tests/security/test_bundle_signing.py`; image smoke and deployment smoke (offline install with `--network none`, compose, signatures enforced) re-run 2026-12-09 | Linux aarch64 verified; x86_64 not verified |
 | Studio (React/TS/Vite/Tailwind) | done (password or API-key sign-in, Users and Audit pages) | `studio/` | `studio/src/test/*` (58), `studio/e2e/` (7 Playwright journeys) | annotation/evaluation-comparison marked unavailable (no API, T-035); Chromium only in e2e |
 | Layout model (StrataLayoutNet, 14 classes incl. footer, footnote, signature, stamp), layout-aware reading order with narrow-gutter columns (ADR-0030) and region merging (ADR-0031) | done (synthetic layout evidence; real reading-order evidence via page CER) | `strataocr/layout/`, `pipeline/reading_order.py` | `tests/unit/test_layout.py`, `test_reading_order_columns.py`, `test_region_merge.py`, property tests | trained on synthetic pages only; no real annotated layouts or newspapers to measure layout F on (T-040) |
 | Table structure: rule-based + learned StrataTableNet (hybrid reader), HTML/CSV export | done (synthetic evidence) | `strataocr/tables/` | `tests/unit/test_tables.py`, `tests/model/test_table_net.py`, routing + export tests | synthetic tables only; unruled tables not improved by the learned model (T-047) |
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
-| Indic language support | **not established** | – | – | synthetic only; needs licensed real test data (T-016) |
+| Indic language support | **not established** (all ten experimental) | `/capabilities` | `benchmarks/reports/real/` | evaluated on real Wikisource books (evaluation-only, ADR-0026): test page CER 0.109 (kn) to 0.347 (ta), en 0.458 from a few very bad pages; no owner quality targets (P10); trained on synthetic data only |
+
+## Session 37 (2026-12-09): RC8 recognizer served, test split read once, deployment refreshed (T-101)
+
+| Item | Result | Evidence |
+|---|---|---|
+| **RC8 recognizer** `0.1.0+rc8-recognizer-20261209-043314`, **active** (candidate) | Clean commit `c9aff73`; weights identical to the experiment `rec-v13-text3` (SHA-256 `4bd1c92b947b…`), real validation CER identical (0.177408). Build verdict: real validation −0.1213 [−0.1331, −0.1106], activated | `artifacts/rc/rc8-c9aff733/report.md` |
+| **Real test split, read once** | Served page CER 0.3560 → **0.2369**, −0.1191 [−0.1368, −0.1008]; word recall 0.290 → 0.502; **all ten languages better**. Model's own gain (RC7 with clean-up → RC8): 0.3527 → 0.2369, −0.1157 [−0.1338, −0.0977] | `comparisons/rc8-served-{validation,test}.json`, `comparisons/rc8-recognizer-test.json`, ADR-0037 amendment |
+| Test CER per language | kn 0.109, mr 0.113, bn 0.159, pa 0.160, gu 0.197, hi 0.215, te 0.250, ml 0.293, ta 0.347, en 0.458 (en and ta: a few very bad pages, wide intervals) | `strata-real-wikisource-0.2.0-test.json` |
+| Calibration refit | Report `7d5c3b35090efceb`; test ECE 0.358 → **0.042** | ADR-0029 amendment 2026-12-09 (RC8) |
+| **Joined dandas** (T-102, `attach_dandas`, on by default) | From an error count of RC8 on real validation (ADR-0037 amendment): Hindi and Bengali books print a space before the danda. Validation −0.0009 [−0.0015, −0.0005]; **test (read once) 0.2369 → 0.2365**, −0.0005 [−0.0008, −0.0002]; hi and bn better, others unchanged. Gurmukhi left out (Punjabi recall fell) | `tests/unit/test_cleanup.py`, `comparisons/attach-dandas2-validation.json`, `attach-dandas-served-{validation,test}.json` |
+| Calibration refit for joined dandas | Report `3b1198c88483b759`; test ECE 0.356 → **0.039** | ADR-0029 amendment |
+| Profiles (validation / test page CER), with joined dandas | fast 0.180 / 0.238, balanced 0.176 / 0.236, accurate 0.172 / 0.231 (RC8 before the rule: 0.181 / 0.238, 0.177 / 0.237, 0.173 / 0.232) | `benchmarks/reports/real/profiles/*-s37b-*.json`, `*-s37-*.json`, `docs/api/README.md` |
+| Error analysis of RC8 (validation) | Old spellings never in training (Telugu `ఁ`, Malayalam `ൎ`, English `ſ`); faint thin marks in old Gujarati type (`ે`/`ો` read 60–63 %); split or joined words rare. Becomes T-103 | ADR-0037 amendment |
+| Crop padding with RC8 (exploration, **not adopted**) | Real validation page CER 0.15 (served) 0.177, 0.20 0.191, 0.25 0.206 | `comparisons/rc8-pad{20,25}-validation.json` |
+| Container image (gate P6) | Rebuilt from `c9aff73`'s code; image smoke passed. colima stopped afterwards | `benchmarks/reports/docker-build.json`, `artifacts/logs/docker-build-s37.log` |
+| **Deployment smoke, signatures required** (gate P9) | Signed model bundle (RC8 + its calibration) and Linux aarch64 offline bundle from a clean clone of `c9aff73` (`source_dirty: false`). Offline install with `--network none` 31 s + OCR; compose served an OCR job (22 lines), read-only, uid 10001 | `benchmarks/reports/deploy-smoke.json`, `artifacts/logs/run-deploy-s37.log` |
+| Detector input size (exploration, **not adopted**) | Real validation page CER with `max_side` 1024 / 1152 / **1280 (served)** / 1536: 0.190 / 0.189 / **0.177** / 0.192. 1536 is significantly worse (+0.0150 [+0.0025, +0.0387]). The detector was trained at 1280, so the spec's 1536 default does not apply to it. Most real pages are 960 px wide because that is the native scan size: sharper copies do not exist | `comparisons/maxside-{1024,1152,1536}-validation.json` |
+
+Tests (session 37):
+- `make test-unit` → **502 passed** (baseline 493); ruff and mypy clean.
+- `strataocr release check --run-tests` → P1 pass (**703 tests**), M5 and P8 pass for RC8, P6 and P9 pass with 2026-12-09
+  evidence, **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s37.log`).
 
 ## Session 34 (2026-12-08): RC7 recognizer served, deployment refreshed with signed bundles (T-099)
 

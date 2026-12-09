@@ -1,8 +1,8 @@
 # ADR-0037: Varied words for recognizer training, and word clean-up from context
 
 ## Status
-**Accepted (2026-12-09), session 36.** The word clean-up is on by default. The new recognizer is **not served yet**: it
-was trained from an uncommitted tree, so it has to be rebuilt as RC8 from a clean commit (`configs/release/rc8.yaml`).
+**Accepted (2026-12-09), session 36.** The word clean-up is on by default. The recognizer was rebuilt as **RC8** from
+clean commit `c9aff73` and is **served** since 2026-12-09 (amendment below).
 
 ## Context
 Up to RC7, about 65 % of all training words came from lists of about 50 words per language (106 for English). These
@@ -46,6 +46,8 @@ The recognizer reads one word at a time, so some shapes are ambiguous without th
 - `noise_script_score` 0.6: words scored below this are dropped if their script holds less than 5 % of the page's
   confidently read letters. Page borders were read as nonsense words in another script. A real second language has
   confident words of its own, so it is kept. The page gets a `noise_words_dropped` warning with the count.
+- `attach_dandas` (added 2026-12-09, session 37, amendment below): in Devanagari and Bengali lines, a word that is only
+  `।` or `॥` joins the word before it (`थी ।` → `थी।`), if that word ends in a letter or sign.
 
 Known cost: a lone Roman numeral `I` in a Hindi, Bengali or Punjabi line becomes `।`.
 
@@ -98,3 +100,50 @@ be smaller on new pages. Nothing here makes a language "supported".
 - The clean-up changes recognised words, so the calibration had to be refit (ADR-0029), and again after RC8.
 - Many evaluation pages are only 960 pixels wide. How much better sharper scans read is not measured.
 - A retry of the aksara tokenizer (ADR-0033) is now reasonable: its failure may have had the same cause.
+
+## Amendment (2026-12-09): RC8 served, test split read once
+- `configs/release/rc8.yaml` rebuilt the data and the recognizer in a clean worktree of `c9aff73`. The result,
+  `0.1.0+rc8-recognizer-20261209-043314`, has the same weights as the experiment (`model.safetensors` SHA-256
+  `4bd1c92b947b…`), and real validation page CER is identical (0.177408). The build activated it: real validation
+  CER −0.1213 [−0.1331, −0.1106] against RC7.
+- Calibration refit (ADR-0029), report `7d5c3b35090efceb`.
+- **Real test split, read once** (215 pages, 120 books, paired over books):
+
+| Comparison | Page CER | Word recall | Paired CER change |
+|---|---|---|---|
+| Served before (RC7, no clean-up) → RC8 with clean-up | 0.3560 → **0.2369** | 0.290 → **0.502** | −0.1191 [−0.1368, −0.1008] |
+| RC7 with clean-up → RC8 with clean-up (the model's own gain) | 0.3527 → 0.2369 | 0.290 → 0.502 | −0.1157 [−0.1338, −0.0977] |
+
+  All ten languages are significantly better in both comparisons. Test CER per language: kn 0.109, mr 0.113, bn 0.159,
+  pa 0.160, gu 0.197, hi 0.215, te 0.250, ml 0.293, ta 0.347, en 0.458. The en and ta values come from a few very bad
+  pages (CI95 [0.160, 0.635] and [0.090, 0.623]).
+- On test, the clean-up alone moves RC7 from 0.3560 to 0.3527, which is smaller than on validation. That is expected,
+  because its rules were found on validation pages.
+- Test CER (0.237) is well above validation CER (0.177). The splits have different books, so this gap is what new pages
+  of the same kind can expect.
+
+Reports: `benchmarks/reports/real/strata-real-wikisource-0.2.0-{validation,test}.json`,
+`benchmarks/reports/real/candidates/strata-real-wikisource-0.2.0-test-rc7-cleanup.json`,
+`benchmarks/reports/real/comparisons/{rc8-served-validation,rc8-served-test,rc8-recognizer-test}.json`,
+`artifacts/rc/rc8-c9aff733/report.md`.
+
+## Amendment (2026-12-09): RC8 error analysis, dandas joined to their word
+An error count of RC8 on real **validation** pages (code-point alignment of each reference word with its closest
+reading) found:
+- **Dandas printed after a space.** Hindi and Bengali books print `थी ।`; the transcriptions, like standard spelling,
+  write `थी।`. The reading kept the danda as its own word (hi 125, bn 95 on validation), which costs a character and
+  usually the word. `attach_dandas` joins it (merged text, scores, polygon and box; word confidence recomputed).
+  Real validation: page CER −0.0009 [−0.0015, −0.0005], word recall +0.0032; hi −0.0048, bn −0.0067, others unchanged.
+  With Gurmukhi included, Punjabi word recall fell (−0.031 [−0.084, +0.003]): its books here mostly print the danda
+  attached, so Gurmukhi is left out. **Test, read once:** page CER 0.2369 → **0.2365**, −0.0005 [−0.0008, −0.0002];
+  hi −0.0031, bn −0.0036, others unchanged in CER (mr word recall −0.0024 [−0.0040, −0.0009]). Calibration refit
+  (ADR-0029). Reports: `comparisons/attach-dandas2-validation.json`, `comparisons/attach-dandas-served-{validation,test}.json`.
+- **Old spellings never seen in training.** Telugu `ఁ` (187 on validation) and Malayalam dot reph `ൎ` (64) never occur
+  in the RC8 training crops, so they are never read; English long `ſ` is read as `f`. These need training text (a
+  next data version), not a rule.
+- **Faint marks in old Gujarati type.** `ે` and `ો` are read in only 63 % and 60 % of cases, and the losses come from a
+  few books whose type draws them as a thin stroke a few pixels high. Fonts and degradations of the training crops do
+  not cover this yet.
+- Split or joined words are rare (under 5 % of misread words). Detector input sizes 1024–1536 and crop paddings 0.20
+  and 0.25 were also tried with RC8: all worse than the served 1280 and 0.15.
+

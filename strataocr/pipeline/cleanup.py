@@ -8,12 +8,16 @@ Rules only, no model; scores are kept (a merged code point gets the lower score)
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 
 from strataocr.core.unicode import script_histogram
 
 DANDA_SCRIPTS = frozenset(("Devanagari", "Bengali", "Gurmukhi"))
+# Gurmukhi is left out of danda_attachments: its books here mostly print the danda attached already, and joining the
+# rest lowered Punjabi word recall on real validation (-0.031 [-0.084, +0.003]).
+ATTACH_SCRIPTS = frozenset(("Devanagari", "Bengali"))
 NOISE_MAX_SHARE = 0.05
 _END = r"(?=[\"'”’)]*$)"
 # "II" is left alone (Roman numeral); "I" alone is far more often a danda in these scripts.
@@ -44,6 +48,31 @@ def clean_word(text: str, scores: Sequence[float], line_script: str | None) -> t
     if line_script == "Latin" and out == "।":
         return "I", sc
     return out, sc
+
+
+_LONE_DANDA = re.compile(r"[।॥]+[\"'”’)]*")
+
+
+def _ends_in_letter(text: str) -> bool:
+    """True when ``text`` ends with a letter or sign of the danda scripts (not a digit, danda or other mark)."""
+    c = text[-1:] if text else ""
+    return "\u0900" <= c <= "\u0a7f" and unicodedata.category(c)[0] in "LM"
+
+
+def danda_attachments(texts: Sequence[str], line_script: str | None) -> list[int]:
+    """Indexes of words that are only a danda (or double danda), to be joined to the word before them in the line.
+
+    Old books print a space before the danda ("थी ।"); standard spelling has none ("थी।"). Only in Devanagari and
+    Bengali lines, and only after a word ending in a letter or sign, so verse numbers ("॥ १ ॥") and runs of dandas
+    stay apart.
+    """
+    if line_script not in ATTACH_SCRIPTS:
+        return []
+    out = []
+    for n in range(1, len(texts)):
+        if _LONE_DANDA.fullmatch(texts[n]) and n - 1 not in out and _ends_in_letter(texts[n - 1]):
+            out.append(n)
+    return out
 
 
 def noise_words(readings: Sequence[tuple[str, float]], min_score: float, min_letters: int) -> set[int]:

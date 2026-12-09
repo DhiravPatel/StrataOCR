@@ -76,3 +76,12 @@ ECE 0.464 → 0.037 and Brier 0.397 → 0.154, on 41,415 words.
 ## Amendment (2026-12-09): refit for the word clean-up (ADR-0037)
 Still the RC7 recognizer. Report `367559043bc91057` replaces `ae15189083dcb490`: a = 0.8188, b = −2.4393. Validation ECE
 0.456 → 0.043, on 38,554 words. The test split was not read: this fit is replaced again when RC8 is activated.
+
+## Amendment (2026-12-09): refit for the RC8 recognizer (ADR-0037)
+Report `7d5c3b35090efceb` replaces `367559043bc91057` (RC8 recognizer + RC5 detector, profile `balanced`):
+a = 0.6542, b = −2.2531. Fit on validation (38,350 words): ECE 0.373 → 0.041, Brier 0.345 → 0.161. **Checked once on
+test** (40,717 words): ECE 0.358 → **0.042**, Brier 0.334 → 0.164. Word accuracy is 0.52 on validation and 0.54 on test.
+
+## Amendment (2026-12-09): refit for joined dandas (ADR-0037)
+`attach_dandas` changes recognised words, so report `3b1198c88483b759` replaces `7d5c3b35090efceb`: a = 0.6697,
+b = −2.2635. Validation ECE 0.366 → 0.041 (38,099 words); **test** ECE 0.356 → **0.039** (40,520 words).

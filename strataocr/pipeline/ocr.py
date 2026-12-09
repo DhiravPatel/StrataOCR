@@ -27,7 +27,7 @@ from strataocr.core.unicode import SCRIPT_LANGUAGES, dominant_script, script_sha
 from strataocr.detection.geometry import order_clockwise
 from strataocr.detection.inference import PREPROCESSING_VERSION as DET_PRE
 from strataocr.detection.inference import Detector
-from strataocr.pipeline.cleanup import clean_word, noise_words
+from strataocr.pipeline.cleanup import clean_word, danda_attachments, noise_words
 from strataocr.pipeline.confidence import low_confidence_spans, word_char_scores
 from strataocr.pipeline.deskew import estimate_skew, rotate_expanded
 from strataocr.pipeline.pdf_text_check import check_text_layer
@@ -145,6 +145,9 @@ class PipelineConfig:
     # (ornaments and borders; None = off). Both chosen on the REAL validation split.
     mark_cleanup: bool = True
     noise_script_score: float | None = 0.6
+    # A word that is only a danda joins the word before it in a Devanagari or Bengali line ("थी ।" -> "थी।"):
+    # old books print a space before the danda, standard spelling has none (pipeline/cleanup.py).
+    attach_dandas: bool = True
     # Join same-line detector boxes closer than this x their height before recognition: fragments of one word
     # (ADR-0006 amendment 2). None = off: rejected on real validation (gaps inside letterpress words overlap the
     # spaces between words).
@@ -717,6 +720,28 @@ class OCRPipeline:
         assert best is not None
         return best[1], best[2], best[3]
 
+    @staticmethod
+    def _attach(idx: list[int], joins: list[int], words: list[Word], word_scores: list, wboxes: list[Box],
+                cal) -> list[int]:
+        """Join the words at positions ``joins`` of a line (word indexes ``idx``) to the word before each: text,
+        per-character scores, polygon (on the page) and upright box. Returns the line's remaining word indexes."""
+        for n in sorted(joins, reverse=True):
+            a, b = words[idx[n - 1]], words[idx[n]]
+            ka, kb = idx[n - 1], idx[n]
+            na, nb = max(1, len(a.text)), max(1, len(b.text))
+            pts = np.asarray([*a.polygon, *b.polygon], np.float32)
+            hull = order_clockwise(cv2.boxPoints(cv2.minAreaRect(pts)))
+            a.polygon = [(round(float(x), 2), round(float(y), 2)) for x, y in hull]
+            a.text = a.text + b.text
+            a.score = round((a.score * na + b.score * nb) / (na + nb), 4)
+            a.detection_score = min(a.detection_score, b.detection_score)
+            word_scores[ka] = [*word_scores[ka], *word_scores[kb]]
+            a.min_char_score = round(min(word_scores[ka]), 4) if word_scores[ka] else None
+            a.calibrated_confidence = cal(a.score) if cal is not None else None
+            wboxes[ka] = wboxes[ka].union(wboxes[kb])
+            del idx[n]
+        return idx
+
     def _table(self, upright, unit, groups, wboxes, lines, to_page, warnings) -> Table | None:
         """Structure recognition for a layout 'table' block; cell polygons mapped back to the original page."""
         from strataocr.core.errors import ValidationFailed
@@ -893,6 +918,11 @@ class OCRPipeline:
                         fixed, word_scores[k] = clean_word(wd.text, word_scores[k], line_script)
                         if fixed != wd.text:
                             wd.text, wd.script = fixed, dominant_script(fixed)
+                if self.cfg.attach_dandas:
+                    joins = danda_attachments([wd.text for wd in ws], dominant_script(" ".join(wd.text for wd in ws)))
+                    if joins:
+                        g.word_indices = self._attach(g.word_indices, joins, words, word_scores, wboxes, cal)
+                        ws = [words[k] for k in g.word_indices]
                 text = " ".join(wd.text for wd in ws)
                 cp_scores: list[float | None] = []
                 for n, k in enumerate(g.word_indices):

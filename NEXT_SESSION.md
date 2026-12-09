@@ -1,6 +1,22 @@
 # NEXT_SESSION
 
-## Last completed (session 36, 2026-12-09)
+## Last completed (session 37, 2026-12-09)
+- **RC8 recognizer is live** (T-101 done, ADR-0037 amendment): built from clean `c9aff73`, weights identical to the
+  experiment. **Real test page CER 0.356 → 0.237**, word recall 0.290 → 0.502, all ten languages better (test read once).
+  The model's own gain, with the clean-up on both sides: −0.1157 [−0.1338, −0.0977].
+- **Error analysis of RC8** on real validation (ADR-0037 amendment). From it, **joined dandas** (T-102, `attach_dandas`,
+  on): Hindi and Bengali books print a space before the danda. Test (read once) 0.2369 → **0.2365**,
+  −0.0005 [−0.0008, −0.0002]. Also found: old spellings never in training and faint old Gujarati marks (T-103).
+- Calibration refit twice (last `3b1198c88483b759`, test ECE 0.039); profiles: fast 0.180 / 0.238, balanced
+  0.176 / 0.236, accurate 0.172 / 0.231 (validation / test).
+- Crop padding and detector input size re-checked with RC8: the served 0.15 and 1280 stay best.
+- `make test-unit` → **502 passed** (baseline 493); ruff and mypy clean.
+- Container image rebuilt and deployment smoke re-run with signed bundles (gates P6, P9), Linux aarch64.
+- Detector input size swept on validation (1024–1536): the served 1280 is best; not changed. Low-resolution pages
+  (960 px) are the native scans: no sharper copies exist.
+- `strataocr release check --run-tests` → P1 pass (**703 tests**), **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s37.log`).
+
+## Session 36 (2026-12-09)
 - **Varied training words** (T-101, ADR-0037): about two thirds of the old training words came from 50-word lists. With
   varied words and longer training, real validation page CER is 0.302 → **0.177**, word recall 0.332 → 0.546, and all ten
   languages are better. The recognizer `rec-v13-text3` is **not served**: rebuild it as RC8. Test split not read.
@@ -57,26 +73,30 @@
 - `strataocr release check --run-tests` → P1 pass (**579 tests**), **34/37**; only M7 ×2 and P10 fail (owner decisions) (`artifacts/logs/release-check-s31.log`).
 
 ## Branch / working tree
-`master` @ `486d427` plus **uncommitted** sessions 35 (PDF text layer) and 36 (varied words, word clean-up).
+`master` @ `c9aff73` plus **uncommitted** session 37: documents, reports and the `attach_dandas` code.
 
-Registry state is not in git (`artifacts/registry.sqlite`): the layout and RC7 activations and the calibration file
-next to the recognizer. To undo the layout activation: `strataocr models activate 0.1.0+layout-smoke-20261125-145502`.
+The deployment bundles in `dist/` were built from `c9aff73` (without joined dandas, with calibration
+`7d5c3b35090efceb`). They are consistent, but **rebuild them after the commit** (`artifacts/logs/run-deploy-s37.sh`
+with a fresh clean clone) so the deployed code matches the served one.
+
+Registry state is not in git (`artifacts/registry.sqlite`): the layout and RC8 activations and the calibration file
+next to the recognizer. To undo the RC8 activation: `strataocr models activate 0.1.0+rc7-recognizer-20261208-063357`
+(its calibration file is still next to it).
 
 The user commits; do not commit or push.
 
 ## Next three actions
-1. **After the commit: build RC8** (`configs/release/rc8.yaml`, about 5 hours, charger connected and lid open). If it is
-   activated: `strataocr calibrate`, re-measure the profiles, read the real test split once, rebuild the deployment
-   bundles, and update the served numbers.
-2. Measure how much sharper scans help (many evaluation pages are only 960 pixels wide), then retry the aksara tokenizer
-   (T-098) or a larger recognizer with the v3 words.
+1. **After the commit:** rebuild the signed bundles and re-run the deployment smoke test (step above).
+2. **T-103:** a `text: v4` word version with old spellings (Telugu `ఁ`, Malayalam `ൎ`, English `ſ`) and a rendering
+   change for thin, faint marks (old Gujarati type), then one ~5 hour retrain judged on real validation. A larger
+   recognizer or the aksara tokenizer (T-098) with these words is the next option. Charger connected, lid open.
 3. **T-090 (owner): a first use case with real pages**, 50–100 with correct text to measure. Also real digital PDFs.
 
 Notes:
-- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–36 and RC7.
+- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–37 and RC8.
 
 ## Outstanding decisions / inputs for the user
-- Commit sessions 35 and 36, then RC8.
+- Commit session 37.
 - Real annotated newspaper/journal pages (T-040), needed to measure and train for that use case.
 - **T-090:** a source of real, licensed training pages, or annotators.
 - **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).

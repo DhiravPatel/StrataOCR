@@ -1,19 +1,19 @@
 {
-  "created_at": "2026-12-08T08:41:55+00:00",
+  "created_at": "2026-12-09T09:16:21+00:00",
   "docker": "29.5.2 linux/arm64",
   "offline_install": {
     "passed": true,
     "network": "none",
-    "seconds": 39.8,
+    "seconds": 31.0,
     "signature_required": true,
     "bundle": {
       "platform": "linux-aarch64",
-      "source_commit": "e0310a8ad39af2b4fe424da1a5078fa1a68b990c",
+      "source_commit": "c9aff733a8aea3debe6df9b947a6ba1d08de7aca",
       "source_dirty": false,
       "lock_sha256": "992ce229c8ad6c9b9ab71c62dff12904ef11af05752950dd8e251f81a06a800a",
       "wheels": 40,
-      "files": 190,
-      "bytes": 406500586,
+      "files": 194,
+      "bytes": 408179070,
       "models_signed_by": "9e4c6dcc9a954bd7"
     },
     "ocr": {
@@ -24,12 +24,12 @@
   },
   "compose": {
     "passed": true,
-    "healthy_after_s": 6.2,
+    "healthy_after_s": 6.5,
     "ready": {
       "status": 200,
       "models": {
         "strataocr-recognition-ctc": {
-          "version": "0.1.0+rc7-recognizer-20261208-063357",
+          "version": "0.1.0+rc8-recognizer-20261209-043314",
           "status": "candidate"
         },
         "strataocr-detection-seg": {

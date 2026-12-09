@@ -59,7 +59,7 @@ FINGERPRINTED = {
     "deskew_min_degrees", "deskew_max_degrees", "detect_orientation", "use_layout", "orientation_sample",
     "orientation_candidates", "orientation_accept", "rec_tta_pads", "page_script_prior", "page_script_min_share",
     "page_script_min_letters", "page_latin_min_share", "word_merge_gap", "table_reader", "profile", "tall_words",
-    "vertical_min_aspect", "mark_cleanup", "noise_script_score",
+    "vertical_min_aspect", "mark_cleanup", "noise_script_score", "attach_dandas",
 }
 
 
