@@ -1,6 +1,27 @@
 # NEXT_SESSION
 
-## Last completed (session 34, 2026-12-08)
+## Last completed (session 36, 2026-12-09)
+- **Varied training words** (T-101, ADR-0037): about two thirds of the old training words came from 50-word lists. With
+  varied words and longer training, real validation page CER is 0.302 → **0.177**, word recall 0.332 → 0.546, and all ten
+  languages are better. The recognizer `rec-v13-text3` is **not served**: rebuild it as RC8. Test split not read.
+- **Word clean-up** (`pipeline/cleanup.py`, on by default): dandas, split vowel signs, ornament noise. The RC7 calibration
+  was refit for it (`367559043bc91057`).
+- Page direction, synthetic rotation test with the new recognizer: 158 of 160 (RC7 159). Illustrated posters can still be turned wrongly.
+- RC builds: a training step may run for 24 hours (was 4).
+- `make test-unit` → **493 passed** (baseline 435); `make test-model` → **20 passed**; ruff, mypy and docs check clean.
+- `strataocr release check --run-tests` → P1 pass (**694 tests**), **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s36.log`).
+
+## Session 35 (2026-12-08)
+- **Text stored in digital PDFs** (T-100, ADR-0036): read in the PDF child process, checked against the page and the
+  OCR result, and reported separately as `Page.pdf_text_layer` (schema 1.5). New export `best_txt`; new Studio tab.
+  The OCR output and the calibration are unchanged.
+- `scripts/pdf_text_eval.py`: 25 of 30 test PDFs accepted, all with 100 % exact words. The threshold was set on the same
+  PDFs, and PDFs from real use are not measured.
+- `make test-unit` → **435 passed** (baseline 405); `make test-model` → **20 passed**; Studio `npm test` → 149 passed,
+  build OK; ruff, mypy and docs check clean.
+- `strataocr release check --run-tests` → P1 pass (**636 tests**), **34/37**; only M7 ×2 and P10 fail among required gates (owner decisions) (`artifacts/logs/release-check-s35.log`).
+
+## Session 34 (2026-12-08)
 - **RC7 recognizer is live** (ADR-0034): real test page CER 0.369 → **0.356**, word recall 0.257 → 0.290, no language
   worse. Calibration refit; profiles re-measured.
 - **Deployment refreshed** from `e0310a8` with signed bundles enforced (gates P6, P9). Linux aarch64 only.
@@ -36,7 +57,7 @@
 - `strataocr release check --run-tests` → P1 pass (**579 tests**), **34/37**; only M7 ×2 and P10 fail (owner decisions) (`artifacts/logs/release-check-s31.log`).
 
 ## Branch / working tree
-`master` @ `e0310a8` plus **uncommitted** session-34 changes: reports, documents and `.dockerignore` only (no code).
+`master` @ `486d427` plus **uncommitted** sessions 35 (PDF text layer) and 36 (varied words, word clean-up).
 
 Registry state is not in git (`artifacts/registry.sqlite`): the layout and RC7 activations and the calibration file
 next to the recognizer. To undo the layout activation: `strataocr models activate 0.1.0+layout-smoke-20261125-145502`.
@@ -44,17 +65,18 @@ next to the recognizer. To undo the layout activation: `strataocr models activat
 The user commits; do not commit or push.
 
 ## Next three actions
-1. **Built-in text of digital PDFs** (proposed to the owner, not confirmed): use a PDF's own text layer when it is
-   reliable instead of reading the page as an image. Needs a check for legacy Indic fonts, whose text layer is garbled.
-2. **T-090 (owner): a first use case with real pages.** 50–100 pages with correct text to measure, then several hundred
-   to train on. Recognition still dominates the error. Always set `upright_tall_words: true` in new crops configs.
-3. Verify the deployment on Linux x86_64 (NFR-PORT-001) when such a host is available.
+1. **After the commit: build RC8** (`configs/release/rc8.yaml`, about 5 hours, charger connected and lid open). If it is
+   activated: `strataocr calibrate`, re-measure the profiles, read the real test split once, rebuild the deployment
+   bundles, and update the served numbers.
+2. Measure how much sharper scans help (many evaluation pages are only 960 pixels wide), then retry the aksara tokenizer
+   (T-098) or a larger recognizer with the v3 words.
+3. **T-090 (owner): a first use case with real pages**, 50–100 with correct text to measure. Also real digital PDFs.
 
 Notes:
-- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–34 and RC7.
+- The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–36 and RC7.
 
 ## Outstanding decisions / inputs for the user
-- Commit session 34 (reports, documents, `.dockerignore`).
+- Commit sessions 35 and 36, then RC8.
 - Real annotated newspaper/journal pages (T-040), needed to measure and train for that use case.
 - **T-090:** a source of real, licensed training pages, or annotators.
 - **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).

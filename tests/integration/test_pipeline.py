@@ -29,10 +29,10 @@ def test_image_ocr_returns_schema_and_honest_warnings(pipe, tiny_pages_dataset):
     assert {"smoke_test_model", "model_not_stable", "accuracy_unmeasured_on_real_documents"} <= codes
     assert res.models["recognizer"].track == "strataocr-scratch"
     OCRResult.model_validate_json(res.model_dump_json())
-    for fmt in ("json", "txt", "md", "csv", "alto", "hocr"):
+    for fmt in ("json", "txt", "best_txt", "md", "csv", "alto", "hocr"):
         content, media = export_result(res, fmt)
         assert content and media
-    assert res.schema_version == "1.4" and res.profile == "balanced" and res.calibration is None
+    assert res.schema_version == "1.5" and res.profile == "balanced" and res.calibration is None
 
 
 def test_multipage_pdf(pipe, tiny_pages_dataset):

@@ -54,6 +54,7 @@ from strataocr.synthetic.degrade import (
 )
 from strataocr.synthetic.fonts import DEFAULT_FONT_DIR, DEFAULT_INVENTORY, FontRegistry, require_complex_shaping
 from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, shear_mask, to_uint8
+from strataocr.synthetic.words import WordSampler
 
 GENERATOR_ID = f"strataocr.synthetic.pages {__version__} r2"  # r2: hash-seed-independent font draws
 SPLIT_ORDER = ("test", "validation", "train")
@@ -147,6 +148,9 @@ class PagesConfig(_Cfg):
     # margins: ``vertical_up`` (reads bottom to top) and ``vertical_down`` words. Own RNG stream after the page layout;
     # unset leaves every earlier dataset byte-identical.
     vertical_text: float | None = Field(None, ge=0, le=1)
+    # ADR-0037: "v2"/"v3" draw varied words (synthetic/words.py) instead of mostly the 50-word lists. Changes every
+    # page, so only for new datasets; unset leaves every earlier dataset byte-identical. Overrides ``syllables``.
+    text: Literal["v2", "v3"] | None = None
     workers: int = Field(4, ge=1, le=32)
 
     @field_validator("layouts")
@@ -163,7 +167,7 @@ class PagesConfig(_Cfg):
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
 _ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables", "layout_classes",
-                   "long_s", "vertical_text")
+                   "long_s", "vertical_text", "text")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -174,6 +178,15 @@ def config_dict(cfg: BaseModel) -> dict:
     if d.get("upright_tall_words") is False:  # CropsConfig flag added after RC6: same rule
         del d["upright_tall_words"]
     return d
+
+
+def license_evidence(text: str | None) -> str:
+    extra = " Unicode CLDR words are Unicode-3.0 (strataocr/synthetic/lexicon/cldr/README.md)." if text else ""
+    return "All inputs are repository-authored (CC0-1.0) or OFL-1.1 fonts pinned by SHA-256." + extra
+
+
+def text_components(text: str | None) -> list[str]:
+    return ["Unicode-3.0: CLDR 47 names (strataocr/synthetic/lexicon/cldr)"] if text else []
 
 
 def load_pages_config(path: str | Path) -> PagesConfig:
@@ -1486,8 +1499,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     height = int(width * rng.uniform(1.3, 1.45))
     body = int(rng.integers(cfg.body_font_size[0], cfg.body_font_size[1] + 1))
     comp = _Composer(
-        rng, reg, TextSampler(syllables=cfg.syllables or "v1"), lang, cfg.mix_language,
-        cfg.mix_prob if lang != cfg.mix_language else 0, width, height,
+        rng, reg, WordSampler(cfg.text) if cfg.text else TextSampler(syllables=cfg.syllables or "v1"), lang,
+        cfg.mix_language, cfg.mix_prob if lang != cfg.mix_language else 0, width, height,
     )
     comp.figure_prob = cfg.figure_probability
     comp.table_merge_prob = cfg.table_merge_probability
@@ -1652,7 +1665,7 @@ def generate_pages(cfg: PagesConfig, *, overwrite: bool = False, repo_root: Path
         license=LicenseInfo(
             spdx="LicenseRef-StrataOCR-Synthetic",
             license_url="docs/data-governance/license-policy.md",
-            evidence="All inputs are repository-authored (CC0-1.0) or OFL-1.1 fonts pinned by SHA-256.",
+            evidence=license_evidence(cfg.text),
             verified=True,
             verified_by=f"automated: {GENERATOR_ID}",
             verified_on=date.today(),
@@ -1660,9 +1673,10 @@ def generate_pages(cfg: PagesConfig, *, overwrite: bool = False, repo_root: Path
             redistribution=Permission.allowed,
             derivatives=Permission.allowed,
             model_weights_redistribution=Permission.allowed,
-            attribution_required=False,
+            attribution_required=bool(cfg.text),
             components=[f"OFL-1.1: {'Noto fonts' if not cfg.font_inventory else 'fonts'} "
-                        f"({cfg.font_inventory or 'configs/fonts/inventory.yaml'})", "CC0-1.0: StrataOCR lexicons"],
+                        f"({cfg.font_inventory or 'configs/fonts/inventory.yaml'})", "CC0-1.0: StrataOCR lexicons",
+                        *text_components(cfg.text)],
         ),
         privacy=Privacy(
             contains_personal_data=False,

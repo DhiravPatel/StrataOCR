@@ -15,6 +15,9 @@ The policy is fail-closed: anything unverified, unknown or without evidence is r
 Each failed rule adds a reason; the dataset is allowed only if there are no reasons.
 1. `license.spdx` must not be empty, `UNVERIFIED`, `UNKNOWN`, `NOASSERTION` or `NONE` (case-insensitive).
 2. The SPDX id must be in the reviewed lists. Known permissive: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `Apache-2.0`, `MIT`, `BSD-3-Clause`, `OFL-1.1`, `LicenseRef-StrataOCR-Synthetic`. Known restricted: `CC-BY-NC-4.0`, `CC-BY-NC-SA-4.0`, `CC-BY-NC-ND-4.0`, `LicenseRef-Research-Only`. Any other id is rejected until added through an ADR.
+   Synthetic datasets with `text: v2` or `v3` (ADR-0037) also contain single words from Unicode CLDR names (Unicode-3.0,
+   permissive, notice required). They list it under `license.components` and set `attribution_required`. The license
+   text is in `strataocr/synthetic/lexicon/cldr/README.md`.
 3. `license.verified` must be true.
 4. `license.evidence` or `license.license_url` must be present.
 5. If verified, `verified_by` and `verified_on` must both be recorded.

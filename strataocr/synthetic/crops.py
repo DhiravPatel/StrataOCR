@@ -41,7 +41,15 @@ from strataocr.data.manifest import (
 )
 from strataocr.synthetic.fonts import require_complex_shaping
 from strataocr.synthetic.pages import GENERATOR_ID as PAGES_GENERATOR_ID
-from strataocr.synthetic.pages import LAYOUTS, SPLIT_ORDER, PagesDatasetMeta, config_dict, render_page
+from strataocr.synthetic.pages import (
+    LAYOUTS,
+    SPLIT_ORDER,
+    PagesDatasetMeta,
+    config_dict,
+    license_evidence,
+    render_page,
+    text_components,
+)
 
 # Crops are cut from pages rendered by the pages generator, so its revision is part of this generator's identity.
 GENERATOR_ID = f"strataocr.synthetic.crops {__version__} via [{PAGES_GENERATOR_ID}]"
@@ -72,6 +80,7 @@ class CropsConfig(BaseModel):
     oblique: float | None = Field(None, ge=0, le=1)  # T-066; see PagesConfig.oblique
     syllables: Literal["v2"] | None = None  # T-066; see PagesConfig.syllables
     long_s: float | None = Field(None, ge=0, le=1)  # T-089; see PagesConfig.long_s
+    text: Literal["v2", "v3"] | None = None  # ADR-0037; see PagesConfig.text
     # T-096 / ADR-0032: cut word boxes taller than wide upright, as the served pipeline reads them
     # (PipelineConfig.tall_words="upright"). False keeps every earlier dataset byte-identical; set it for new
     # recognizer training data.
@@ -101,6 +110,7 @@ def _page_config(cfg: CropsConfig) -> dict:
         **({"oblique": cfg.oblique} if cfg.oblique else {}),
         **({"syllables": cfg.syllables} if cfg.syllables else {}),
         **({"long_s": cfg.long_s} if cfg.long_s else {}),
+        **({"text": cfg.text} if cfg.text else {}),
     }
 
 
@@ -202,7 +212,7 @@ def generate_crops(cfg: CropsConfig, *, overwrite: bool = False, repo_root: Path
         license=LicenseInfo(
             spdx="LicenseRef-StrataOCR-Synthetic",
             license_url="docs/data-governance/license-policy.md",
-            evidence="All inputs are repository-authored (CC0-1.0) or OFL-1.1 fonts pinned by SHA-256.",
+            evidence=license_evidence(cfg.text),
             verified=True,
             verified_by=f"automated: {GENERATOR_ID}",
             verified_on=date.today(),
@@ -210,9 +220,10 @@ def generate_crops(cfg: CropsConfig, *, overwrite: bool = False, repo_root: Path
             redistribution=Permission.allowed,
             derivatives=Permission.allowed,
             model_weights_redistribution=Permission.allowed,
-            attribution_required=False,
+            attribution_required=bool(cfg.text),
             components=[f"OFL-1.1: {'Noto fonts' if not cfg.font_inventory else 'fonts'} "
-                        f"({cfg.font_inventory or 'configs/fonts/inventory.yaml'})", "CC0-1.0: StrataOCR lexicons"],
+                        f"({cfg.font_inventory or 'configs/fonts/inventory.yaml'})", "CC0-1.0: StrataOCR lexicons",
+                        *text_components(cfg.text)],
         ),
         privacy=Privacy(contains_personal_data=False, consent_status="not_applicable"),
         tasks=[Task.recognition],

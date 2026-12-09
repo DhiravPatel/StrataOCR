@@ -1,0 +1,400 @@
+{
+  "created_at": "2026-12-08T10:07:27+00:00",
+  "split": "validation",
+  "note": "Real text, printed digitally by two producers. Not a sample of PDFs found in the wild.",
+  "models": {
+    "detector": "0.1.0+rc5-detector-20261203-031052",
+    "recognizer": "0.1.0+rc7-recognizer-20261208-063357",
+    "layout": "0.1.0+layout-v3-mix-20261206-170514",
+    "classifier": "0.1.0+rc3-classifier-20261201-121404",
+    "table": "0.1.0+rc3-table-20261201-121621"
+  },
+  "min_agreement": 0.4,
+  "summary": {
+    "pdfs": 30,
+    "accepted": 25,
+    "accepted_words_exact_min": 1.0,
+    "accepted_agreement_min": 0.5263,
+    "wrong_text_agreement_max": 0.3112,
+    "rejected": [
+      "bn-quartz",
+      "gu-quartz",
+      "ml-quartz",
+      "pa-quartz",
+      "ta-quartz"
+    ]
+  },
+  "pdfs": [
+    {
+      "language": "bn",
+      "producer": "noto",
+      "pages": 1,
+      "words": 168,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.7372,
+      "wrong_text_agreement_max": 0.1499,
+      "wrong_texts": 19
+    },
+    {
+      "language": "bn",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 168,
+      "words_exact": 0.6667,
+      "reliable": false,
+      "issues": [
+        "broken_syllables",
+        "disagrees_with_ocr"
+      ],
+      "ocr_agreement_min": 0.3751,
+      "wrong_text_agreement_max": 0.102,
+      "wrong_texts": 19
+    },
+    {
+      "language": "bn",
+      "producer": "system",
+      "pages": 2,
+      "words": 168,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.5768,
+      "wrong_text_agreement_max": 0.1339,
+      "wrong_texts": 38
+    },
+    {
+      "language": "en",
+      "producer": "noto",
+      "pages": 2,
+      "words": 509,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.9592,
+      "wrong_text_agreement_max": 0.2966,
+      "wrong_texts": 34
+    },
+    {
+      "language": "en",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 509,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.9349,
+      "wrong_text_agreement_max": 0.282,
+      "wrong_texts": 17
+    },
+    {
+      "language": "en",
+      "producer": "system",
+      "pages": 2,
+      "words": 509,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.8641,
+      "wrong_text_agreement_max": 0.3112,
+      "wrong_texts": 34
+    },
+    {
+      "language": "gu",
+      "producer": "noto",
+      "pages": 1,
+      "words": 186,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.7886,
+      "wrong_text_agreement_max": 0.1779,
+      "wrong_texts": 23
+    },
+    {
+      "language": "gu",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 186,
+      "words_exact": 1.0,
+      "reliable": false,
+      "issues": [
+        "disagrees_with_ocr"
+      ],
+      "ocr_agreement_min": 0.2928,
+      "wrong_text_agreement_max": 0.0768,
+      "wrong_texts": 23
+    },
+    {
+      "language": "gu",
+      "producer": "system",
+      "pages": 1,
+      "words": 186,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.5852,
+      "wrong_text_agreement_max": 0.1561,
+      "wrong_texts": 23
+    },
+    {
+      "language": "hi",
+      "producer": "noto",
+      "pages": 1,
+      "words": 386,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.833,
+      "wrong_text_agreement_max": 0.1583,
+      "wrong_texts": 21
+    },
+    {
+      "language": "hi",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 386,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.7512,
+      "wrong_text_agreement_max": 0.1472,
+      "wrong_texts": 21
+    },
+    {
+      "language": "hi",
+      "producer": "system",
+      "pages": 1,
+      "words": 386,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.8108,
+      "wrong_text_agreement_max": 0.1579,
+      "wrong_texts": 21
+    },
+    {
+      "language": "kn",
+      "producer": "noto",
+      "pages": 1,
+      "words": 141,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.7576,
+      "wrong_text_agreement_max": 0.1705,
+      "wrong_texts": 23
+    },
+    {
+      "language": "kn",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 141,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.635,
+      "wrong_text_agreement_max": 0.134,
+      "wrong_texts": 23
+    },
+    {
+      "language": "kn",
+      "producer": "system",
+      "pages": 1,
+      "words": 141,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.7618,
+      "wrong_text_agreement_max": 0.1738,
+      "wrong_texts": 23
+    },
+    {
+      "language": "ml",
+      "producer": "noto",
+      "pages": 1,
+      "words": 76,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.6847,
+      "wrong_text_agreement_max": 0.1295,
+      "wrong_texts": 21
+    },
+    {
+      "language": "ml",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 76,
+      "words_exact": 0.7632,
+      "reliable": false,
+      "issues": [
+        "broken_syllables"
+      ],
+      "ocr_agreement_min": 0.543,
+      "wrong_text_agreement_max": 0.1224,
+      "wrong_texts": 21
+    },
+    {
+      "language": "ml",
+      "producer": "system",
+      "pages": 1,
+      "words": 76,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.6346,
+      "wrong_text_agreement_max": 0.1283,
+      "wrong_texts": 21
+    },
+    {
+      "language": "mr",
+      "producer": "noto",
+      "pages": 1,
+      "words": 46,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.8736,
+      "wrong_text_agreement_max": 0.093,
+      "wrong_texts": 20
+    },
+    {
+      "language": "mr",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 46,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.8355,
+      "wrong_text_agreement_max": 0.0792,
+      "wrong_texts": 20
+    },
+    {
+      "language": "mr",
+      "producer": "system",
+      "pages": 1,
+      "words": 46,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.8038,
+      "wrong_text_agreement_max": 0.089,
+      "wrong_texts": 20
+    },
+    {
+      "language": "pa",
+      "producer": "noto",
+      "pages": 1,
+      "words": 226,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.7248,
+      "wrong_text_agreement_max": 0.1201,
+      "wrong_texts": 22
+    },
+    {
+      "language": "pa",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 226,
+      "words_exact": 0.9115,
+      "reliable": false,
+      "issues": [
+        "broken_syllables"
+      ],
+      "ocr_agreement_min": 0.5171,
+      "wrong_text_agreement_max": 0.0906,
+      "wrong_texts": 22
+    },
+    {
+      "language": "pa",
+      "producer": "system",
+      "pages": 1,
+      "words": 226,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.6882,
+      "wrong_text_agreement_max": 0.1184,
+      "wrong_texts": 22
+    },
+    {
+      "language": "ta",
+      "producer": "noto",
+      "pages": 1,
+      "words": 165,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.9004,
+      "wrong_text_agreement_max": 0.2281,
+      "wrong_texts": 23
+    },
+    {
+      "language": "ta",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 165,
+      "words_exact": 0.6061,
+      "reliable": false,
+      "issues": [
+        "broken_syllables"
+      ],
+      "ocr_agreement_min": 0.777,
+      "wrong_text_agreement_max": 0.2382,
+      "wrong_texts": 23
+    },
+    {
+      "language": "ta",
+      "producer": "system",
+      "pages": 1,
+      "words": 165,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.8803,
+      "wrong_text_agreement_max": 0.2562,
+      "wrong_texts": 23
+    },
+    {
+      "language": "te",
+      "producer": "noto",
+      "pages": 1,
+      "words": 121,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.6877,
+      "wrong_text_agreement_max": 0.1805,
+      "wrong_texts": 21
+    },
+    {
+      "language": "te",
+      "producer": "quartz",
+      "pages": 1,
+      "words": 121,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.5263,
+      "wrong_text_agreement_max": 0.1458,
+      "wrong_texts": 21
+    },
+    {
+      "language": "te",
+      "producer": "system",
+      "pages": 1,
+      "words": 121,
+      "words_exact": 1.0,
+      "reliable": true,
+      "issues": [],
+      "ocr_agreement_min": 0.5976,
+      "wrong_text_agreement_max": 0.1744,
+      "wrong_texts": 21
+    }
+  ]
+}

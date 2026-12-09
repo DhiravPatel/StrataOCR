@@ -27,8 +27,10 @@ from strataocr.core.unicode import SCRIPT_LANGUAGES, dominant_script, script_sha
 from strataocr.detection.geometry import order_clockwise
 from strataocr.detection.inference import PREPROCESSING_VERSION as DET_PRE
 from strataocr.detection.inference import Detector
+from strataocr.pipeline.cleanup import clean_word, noise_words
 from strataocr.pipeline.confidence import low_confidence_spans, word_char_scores
 from strataocr.pipeline.deskew import estimate_skew, rotate_expanded
+from strataocr.pipeline.pdf_text_check import check_text_layer
 from strataocr.pipeline.reading_order import (
     COLUMN_SPLIT_TYPES,
     MERGE_TYPES,
@@ -60,7 +62,8 @@ from strataocr.pipeline.schema import (
 )
 from strataocr.pipeline.vertical import VerticalLine, find_vertical
 from strataocr.pipeline.word_merge import merge_word_fragments
-from strataocr.preprocessing.input import InputLimits, decode_document, sniff_mime
+from strataocr.preprocessing.input import InputLimits, decode_document_with_text, sniff_mime
+from strataocr.preprocessing.pdf_text import PageText
 from strataocr.recognition.inference import PREPROCESSING_VERSION as REC_PRE
 from strataocr.recognition.inference import Recognizer
 
@@ -137,6 +140,11 @@ class PipelineConfig:
     # validation split (en CER -0.003, others unchanged; 0.90 gained a little more but risks bilingual pages, which the
     # evaluation set does not contain). None = off.
     page_latin_min_share: float | None = 0.97
+    # Word clean-up from line and page context (ADR-0037, pipeline/cleanup.py): dandas read as l, I or |, and split
+    # vowel signs; and dropping words scored below noise_script_score in a script the page is not written in
+    # (ornaments and borders; None = off). Both chosen on the REAL validation split.
+    mark_cleanup: bool = True
+    noise_script_score: float | None = 0.6
     # Join same-line detector boxes closer than this x their height before recognition: fragments of one word
     # (ADR-0006 amendment 2). None = off: rejected on real validation (gaps inside letterpress words overlap the
     # spaces between words).
@@ -429,7 +437,7 @@ class OCRPipeline:
     ) -> OCRResult:
         mime = sniff_mime(data)
         t0 = time.perf_counter()
-        pages = decode_document(data, self.cfg.limits)
+        pages, text_layers = decode_document_with_text(data, self.cfg.limits)
         decode_ms = (time.perf_counter() - t0) * 1000
         source = {
             "mime": mime,
@@ -444,6 +452,7 @@ class OCRPipeline:
             cancel=cancel,
             request_id=request_id,
             extra_timings={"decode": decode_ms},
+            text_layers=text_layers,
         )
 
     def process_image_file(self, path: str | Path) -> OCRResult:
@@ -465,7 +474,10 @@ class OCRPipeline:
         cancel: threading.Event | None = None,
         request_id: str | None = None,
         extra_timings: dict | None = None,
+        text_layers: list[PageText | None] | None = None,
     ) -> OCRResult:
+        """``text_layers``: each PDF page's own text. It is checked against the finished OCR result and reported next
+        to it (``Page.pdf_text_layer``); it never influences the OCR output (spec v2 §5.1)."""
         deadline = time.monotonic() + self.cfg.document_timeout_s
         t0 = time.perf_counter()
         out_pages: list[Page] = []
@@ -482,6 +494,11 @@ class OCRPipeline:
                 out_pages.append(self._failed_page(gray, i, exc.code, exc.message))
             except Exception as exc:  # noqa: BLE001 - isolate unexpected failures to this page
                 out_pages.append(self._failed_page(gray, i, "page_failed", type(exc).__name__))
+            if text_layers and text_layers[i] is not None:
+                try:
+                    out_pages[i].pdf_text_layer = check_text_layer(text_layers[i], gray, out_pages[i])
+                except Exception as exc:  # noqa: BLE001 - an optional extra must not cost the OCR result
+                    out_pages[i].warnings.append(Warning_(code="pdf_text_layer_failed", message=type(exc).__name__))
         warnings = []
         refs = (self.det_ref, self.rec_ref, self.layout_ref, self.cls_ref, self.table_ref)
         for ref in (r for r in refs if r is not None):
@@ -797,7 +814,14 @@ class OCRPipeline:
         word_scores: list[list[float]] = []  # per code point of each word's text (raw, uncalibrated)
         upright_boxes: list[Box] = []
         word_of: dict[int, int] = {}  # detector box -> word
+        noise = (noise_words([(r.text, r.score) for r in recs], self.cfg.noise_script_score,
+                             self.cfg.page_script_min_letters) if self.cfg.noise_script_score is not None else set())
+        if noise:
+            warnings.append(Warning_(code="noise_words_dropped", message=f"{len(noise)} low-scoring word(s) in a "
+                                     "script the page is not written in were dropped (ornaments or borders)"))
         for bi, (b, r) in enumerate(zip(boxes, recs, strict=True)):
+            if bi in noise:
+                continue
             if not r.text.strip():
                 continue  # detector fired but recognizer emitted nothing: drop rather than invent text
             word_of[bi] = len(words)
@@ -863,6 +887,12 @@ class OCRPipeline:
             for li in unit.lines:
                 g = groups[li]
                 ws = [words[k] for k in g.word_indices]
+                if self.cfg.mark_cleanup:
+                    line_script = dominant_script(" ".join(wd.text for wd in ws))
+                    for k, wd in zip(g.word_indices, ws, strict=True):
+                        fixed, word_scores[k] = clean_word(wd.text, word_scores[k], line_script)
+                        if fixed != wd.text:
+                            wd.text, wd.script = fixed, dominant_script(fixed)
                 text = " ".join(wd.text for wd in ws)
                 cp_scores: list[float | None] = []
                 for n, k in enumerate(g.word_indices):

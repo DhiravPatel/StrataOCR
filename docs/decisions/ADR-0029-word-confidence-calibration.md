@@ -72,3 +72,7 @@ are outside the fingerprint and needed no refit.
 ## Amendment (2026-12-08): refit for the RC7 recognizer (ADR-0034)
 Same command and splits. Report `ae15189083dcb490` replaces `d2da79b7e0521f18`: a = 0.8244, b = −2.4547. Test check:
 ECE 0.464 → 0.037 and Brier 0.397 → 0.154, on 41,415 words.
+
+## Amendment (2026-12-09): refit for the word clean-up (ADR-0037)
+Still the RC7 recognizer. Report `367559043bc91057` replaces `ae15189083dcb490`: a = 0.8188, b = −2.4393. Validation ECE
+0.456 → 0.043, on 38,554 words. The test split was not read: this fit is replaced again when RC8 is activated.

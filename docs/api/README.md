@@ -25,6 +25,7 @@ the OpenAPI schema is at `GET /api/v1/openapi.json` (unauthenticated, contains n
 | `STRATAOCR_MAX_UPLOAD_BYTES` | 52428800 (50 MB) | document upload limit |
 | `STRATAOCR_MAX_PIXELS` / `STRATAOCR_MAX_SIDE` | 40,000,000 / 12,000 | decoded image limits |
 | `STRATAOCR_MAX_PDF_PAGES` / `STRATAOCR_PDF_DPI` | 50 / 200 | pages per document (PDF pages and multi-page TIFF frames) / PDF rasterization DPI |
+| `STRATAOCR_PDF_TIMEOUT_S` / `STRATAOCR_PDF_TEXT_TIMEOUT_S` | 120 / 20 | time to render a PDF / extra time to read its stored text (`pdf_text_layer`); 0 for the second turns that off |
 | `STRATAOCR_MAX_TOTAL_PIXELS` | 200000000 | decoded pixels across all frames of a multi-page TIFF (checked from headers before decoding) |
 | `STRATAOCR_PREVIEW_MAX_BYTES` / `STRATAOCR_PREVIEW_TIMEOUT_S` | 10 MB / 60 | `/ocr/preview` limits |
 | `STRATAOCR_MAX_QUEUE` | 16 | bounded job queue; full queue => 503 `queue_full` |
@@ -169,7 +170,7 @@ down), `worker_crashed` (the worker child process died while processing the job)
 | GET | `/documents` | any key | `limit` (1-200), `offset`, `status` (`uploaded` or a job status of the latest job) |
 | GET | `/documents/{id}` | any key | metadata |
 | DELETE | `/documents/{id}` | operator | deletes upload + all results, cancels queued jobs, audited |
-| GET | `/documents/{id}/export?format=json\|txt\|md\|csv\|html\|table_csv\|alto\|hocr\|pdf` | reviewer | latest succeeded job; file download (not enveloped). `alto` is ALTO v4 XML (`<id>.alto.xml`, validated against the ALTO 4.4 XSD), `hocr` is hOCR HTML (`<id>.hocr.html`); both carry boxes in original-page pixels and raw, uncalibrated scores. `pdf` (searchable PDF) is built in a render child process |
+| GET | `/documents/{id}/export?format=json\|txt\|best_txt\|md\|csv\|html\|table_csv\|alto\|hocr\|pdf` | reviewer | latest succeeded job; file download (not enveloped). `best_txt` takes, page by page, the PDF's own text if it passed every check and the OCR text otherwise, and labels each page with its source (ADR-0036); all other formats contain OCR text only. `alto` is ALTO v4 XML (`<id>.alto.xml`, validated against the ALTO 4.4 XSD), `hocr` is hOCR HTML (`<id>.hocr.html`); both carry boxes in original-page pixels and raw, uncalibrated scores. `pdf` (searchable PDF) is built in a render child process |
 | GET | `/documents/{id}/pages/{n}/image` | any key | page `n` (0-based) as grayscale PNG, decoded with the job limits so it matches result geometry; rendered in a render child and cached on disk; 404 `not_found` if out of range |
 | POST | `/ocr/jobs` | operator | body `{"document_id": "…", "profile": "fast"\|"balanced"\|"accurate"}` (`profile` optional, default `balanced`), optional `Idempotency-Key` header; 202 (200 on replay) |
 | GET | `/ocr/jobs` | any key | `limit`, `offset`, `status`, `document_id` |
@@ -329,6 +330,15 @@ additive, and older stored results still validate.
   calibration covers the default `balanced` profile: ECE on the real test split went from 0.48 (raw) to 0.03.
 - **1.4** (2026-12-08, ADR-0035): `Line.rotation`, the clockwise turn that makes the line horizontal on the upright
   page: `0` for normal text, `90` for vertical text running up the page, `270` for text running down.
+- **1.5** (2026-12-08, ADR-0036): `Page.pdf_text_layer`, the text stored in the PDF page itself:
+  - `text`, `reliable` (every check passed), `issues` (the failed checks) and `ocr_agreement` (0 to 1, a plausibility
+    check, not an accuracy);
+  - `null` for images and for pages without stored text;
+  - it never changes the OCR text. It is no protection against forged PDFs: a few stored words can differ from the
+    visible ones.
+
+Page warning `noise_words_dropped` (2026-12-09, ADR-0037): low-scoring words in a script the page is not written in were
+left out. They are usually ornaments or page borders.
 
 ## OpenAPI document and changelog (spec §16.4)
 `docs/api/openapi.json` is generated from the app (`make openapi`, sorted keys, byte-stable) and committed. The

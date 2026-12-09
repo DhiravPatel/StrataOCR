@@ -8,7 +8,7 @@ export type JobStatus = "queued" | "running" | "succeeded" | "partial" | "failed
 export type ProfileName = "fast" | "balanced" | "accurate";
 export type DocumentStatus = "uploaded" | JobStatus;
 /** Whole-document export formats. "table_csv" exports a single table (see ApiClient.exportTable). */
-export type ExportFormat = "json" | "txt" | "md" | "csv" | "html" | "table_csv" | "alto" | "hocr";
+export type ExportFormat = "json" | "txt" | "best_txt" | "md" | "csv" | "html" | "table_csv" | "alto" | "hocr";
 
 export interface Pagination {
   limit: number;
@@ -584,6 +584,14 @@ export interface Block {
   table?: Table | null;
 }
 
+/** The PDF page's own text (schema 1.5). Reported next to the OCR result, never mixed into it. */
+export interface PdfTextLayer {
+  text: string;
+  reliable: boolean;
+  issues: string[];
+  ocr_agreement: number | null;
+}
+
 export interface Page {
   index: number;
   width: number;
@@ -595,6 +603,7 @@ export interface Page {
   warnings: OcrWarning[];
   timings_ms: Record<string, number>;
   error: OcrWarning | null;
+  pdf_text_layer?: PdfTextLayer | null;
 }
 
 export interface OCRResult {

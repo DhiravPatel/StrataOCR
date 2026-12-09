@@ -702,13 +702,13 @@ def cmd_ocr_line(args) -> int:
 
 
 def _run_with_pages(pipe, path: str):
-    from strataocr.preprocessing.input import decode_document, sniff_mime
+    from strataocr.preprocessing.input import decode_document_with_text, sniff_mime
 
     data = Path(path).read_bytes()
     mime = sniff_mime(data)
-    pages = decode_document(data, pipe.cfg.limits)
+    pages, layers = decode_document_with_text(data, pipe.cfg.limits)
     source = {"mime": mime, "bytes": len(data), "filename": Path(path).name, "pages": len(pages)}
-    return pipe.process_pages(pages, source=source), pages
+    return pipe.process_pages(pages, source=source, text_layers=layers), pages
 
 
 def _maybe_searchable(args, result, pages) -> None:
@@ -1286,7 +1286,8 @@ def build_parser() -> argparse.ArgumentParser:
         op.add_argument("--device", default="auto")
         op.add_argument("--searchable-pdf", metavar="OUT.pdf", help="also write image + invisible text layer PDF")
         op.add_argument("--format", default="json", choices=export_formats,
-                        help="output format (spec §21): json (canonical), txt, md, csv, html, table_csv, alto, hocr")
+                        help="output format (spec §21): json (canonical), txt, best_txt (per page the PDF's own text if"
+                             " it passed every check, otherwise OCR; labelled), md, csv, html, table_csv, alto, hocr")
         _add_profile(op)
         op.set_defaults(fn=fn)
 

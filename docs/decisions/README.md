@@ -39,6 +39,8 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0033](ADR-0033-hybrid-aksara-tokenizer.md) | Hybrid aksara tokenizer for the recognizer (spec §3.3) | Model rejected; tokenizer opt-in |
 | [0034](ADR-0034-undistorted-tall-training-crops.md) | Cut tall words undistorted in recognizer training data | Accepted; served (RC7) |
 | [0035](ADR-0035-vertical-text.md) | Text printed sideways (vertical text) | Detectors rejected; reading opt-in, off |
+| [0036](ADR-0036-pdf-text-layer.md) | Text stored in digital PDFs | Accepted |
+| [0037](ADR-0037-varied-training-words.md) | Varied training words; word clean-up from context | Accepted; recognizer waits for RC8 |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

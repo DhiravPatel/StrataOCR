@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { AuthProvider } from "../lib/auth";
 import { ResultViewer } from "../components/ResultViewer";
 import { tableRows, tablesOf } from "../lib/document";
-import type { ExportFormat, Line, OCRResult, Page, Point } from "../api/types";
+import type { ExportFormat, Line, OCRResult, Page, Point, PdfTextLayer } from "../api/types";
 import { errorEnvelope, mockFetch, type MockRoute } from "./fetchMock";
 
 // Pages are 760 px wide so the blank-page overlay (max 760 px in jsdom) renders at scale 1.
@@ -324,5 +324,41 @@ describe("ResultViewer: calibrated confidence (schema 1.3)", () => {
       </MemoryRouter>,
     );
     expect(screen.getAllByText(/^calibrated /)).toHaveLength(1);
+  });
+});
+
+describe("ResultViewer: PDF text layer (schema 1.5)", () => {
+  function renderWith(layer: PdfTextLayer | null) {
+    const r: OCRResult = JSON.parse(JSON.stringify(result));
+    r.pages[0]!.pdf_text_layer = layer;
+    render(
+      <MemoryRouter>
+        <AuthProvider fetchImpl={mockFetch([]) as unknown as typeof fetch}>
+          <ResultViewer result={r} imageUrl={null} noImageReason="test" documentId="doc1" exportFormats={["txt", "best_txt"]} canExport />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("has no PDF text tab for pages without stored text", () => {
+    renderWith(null);
+    expect(screen.queryByRole("tab", { name: "PDF text" })).toBeNull();
+  });
+
+  it("shows the stored text, the verdict and the reason, and leaves the tab on a page without one", async () => {
+    const user = userEvent.setup();
+    renderWith({ text: "Stored words", reliable: false, issues: ["invisible_text", "future_check"], ocr_agreement: 0.2 });
+    await user.click(screen.getByRole("tab", { name: "PDF text" }));
+    expect(screen.getByLabelText("Text stored in the PDF")).toHaveTextContent("Stored words");
+    expect(screen.getByText("not reliable")).toBeInTheDocument();
+    const reasons = within(screen.getByRole("list", { name: "Failed checks" })).getAllByRole("listitem");
+    expect(reasons.map((r) => r.textContent)).toEqual([expect.stringContaining("invisible"), "future_check"]);
+    await user.click(screen.getByRole("button", { name: /Next/ }));
+    expect(screen.getByRole("tab", { name: "Text" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("names the best-text export in plain words", () => {
+    renderWith({ text: "x", reliable: true, issues: [], ocr_agreement: 0.9 });
+    expect(screen.getByRole("button", { name: "Export best text (PDF or OCR, per page)" })).toBeInTheDocument();
   });
 });

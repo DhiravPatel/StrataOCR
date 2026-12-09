@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image, ImageOps
 
 from strataocr.core.errors import InputRejected, LimitExceeded
+
+if TYPE_CHECKING:
+    from strataocr.preprocessing.pdf_text import PageText
 
 
 @dataclass(frozen=True)
@@ -21,6 +25,9 @@ class InputLimits:
     max_total_pixels: int = 200_000_000  # decoded pixels per multi-page image (all frames), bounds worker memory
     pdf_dpi: int = 200
     pdf_timeout_s: float = 120.0
+    # Extra time to read the PDF's own text after all pages are rendered (ADR-0036); 0 = off. Running out of time or
+    # a crash there only drops the text layer, never the document.
+    pdf_text_timeout_s: float = 20.0
 
 
 SIGNATURES = {
@@ -119,6 +126,16 @@ def decode_document(data: bytes, limits: InputLimits) -> list[np.ndarray]:
 
         return rasterize_pdf(data, limits)
     return decode_image_pages(data, limits)
+
+
+def decode_document_with_text(data: bytes, limits: InputLimits) -> tuple[list[np.ndarray], list[PageText | None]]:
+    """``decode_document`` plus each PDF page's own text (None for images and for pages that could not be read)."""
+    if sniff_mime(data) == "application/pdf":
+        from strataocr.preprocessing.pdf import read_pdf
+
+        return read_pdf(data, limits, with_text=True)
+    pages = decode_image_pages(data, limits)
+    return pages, [None] * len(pages)
 
 
 def read_gray(path) -> np.ndarray:

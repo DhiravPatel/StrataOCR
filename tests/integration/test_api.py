@@ -110,7 +110,7 @@ def test_capabilities(api):
     r = c.get("/api/v1/capabilities", headers=keys["readonly"])
     assert r.status_code == 200
     d = r.json()["data"]
-    assert d["export_formats"] == ["json", "txt", "md", "csv", "html", "table_csv", "alto", "hocr", "pdf"]
+    assert d["export_formats"] == ["json", "txt", "best_txt", "md", "csv", "html", "table_csv", "alto", "hocr", "pdf"]
     assert d["limits"]["max_document_pages"] == d["limits"]["max_pdf_pages"] and d["limits"]["max_total_pixels"] > 0
     assert d["limits"]["preview_max_bytes"] == 10 * 1024 * 1024
     # evidence-based (spec §24): no real test report for these models -> experimental, nothing supported
@@ -1015,7 +1015,7 @@ def test_profiles_with_real_models(api, done_job, tiny_pages_dataset):
         final = wait_job(c, h, r.json()["data"]["id"])
         assert final["status"] == "succeeded", final
         res = c.get(f"/api/v1/ocr/jobs/{final['id']}/result", headers=h).json()["data"]
-        assert res["profile"] == name and res["schema_version"] == "1.4"
+        assert res["profile"] == name and res["schema_version"] == "1.5"
     r = c.post("/api/v1/ocr/preview?profile=fast", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
     assert r.status_code == 200 and r.json()["data"]["profile"] == "fast"
     assert c.post("/api/v1/ocr/preview?profile=x", headers=h,

@@ -146,6 +146,7 @@ class Settings:
             max_total_pixels=_env_int("MAX_TOTAL_PIXELS", base.max_total_pixels),
             pdf_dpi=_env_int("PDF_DPI", base.pdf_dpi),
             pdf_timeout_s=_env_float("PDF_TIMEOUT_S", base.pdf_timeout_s),
+            pdf_text_timeout_s=_env_float("PDF_TEXT_TIMEOUT_S", base.pdf_text_timeout_s),
         )
         cors = tuple(o.strip() for o in (_env("CORS_ORIGINS", "") or "").split(",") if o.strip())
         ds = _env("DATASETS_ROOT", "datasets")

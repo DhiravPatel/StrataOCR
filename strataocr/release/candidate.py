@@ -308,6 +308,9 @@ def _dig(d: dict, path: tuple[str, ...]) -> Any:
     return d
 
 
+TRAIN_TIMEOUT_S = 24 * 3600.0  # RC8 trains for about 4 hours on a quiet host; the default step limit is 4 hours
+
+
 class RCBuild:
     def __init__(self, repo: Path, plan_path: Path, artifacts: Path, python: str | None = None):
         self.repo = repo.resolve()
@@ -493,7 +496,7 @@ class RCBuild:
                 if resumed is not None:  # an interrupted stage continues from its checkpoint instead of restarting
                     self.log(f"{m['name']}: resuming interrupted training from {resumed.name}")
                     args += ["--resume", str(resumed)]
-                out = _last_json(self.cli(*args, log_name=f"train-{m['name']}"))
+                out = _last_json(self.cli(*args, log_name=f"train-{m['name']}", timeout=TRAIN_TIMEOUT_S))
             if out.get("status") != "completed" or not out.get("artifact"):
                 raise ValidationFailed(f"training {m['name']} did not complete: {out}")
             version = out["registered"].split("@", 1)[1].split(" ", 1)[0]

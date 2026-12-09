@@ -11,8 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# 1.1: per-character confidence; 1.2: profile; 1.3 (2026-12-04): calibrated_confidence; 1.4 (2026-12-08): line rotation
-RESULT_SCHEMA_VERSION = "1.4"
+# 1.1: per-character confidence; 1.2: profile; 1.3 (2026-12-04): calibrated_confidence; 1.4 (2026-12-08): line rotation;
+# 1.5 (2026-12-08): pdf_text_layer
+RESULT_SCHEMA_VERSION = "1.5"
 
 Point = tuple[float, float]
 
@@ -123,6 +124,18 @@ class PageQuality(BaseModel):
     )
 
 
+class PdfTextLayer(BaseModel):
+    """Text stored in the PDF itself. Separate from the OCR result and never mixed into it (spec v2 §5.1)."""
+
+    text: str
+    reliable: bool = Field(description="every check passed; false means use the OCR text instead")
+    issues: list[str] = Field(description="failed checks: truncated, unmapped_characters, invisible_text, "
+                              "page_is_an_image, hidden_text, broken_syllables, legacy_font, not_verified, "
+                              "script_mismatch, partial_text, disagrees_with_ocr")
+    ocr_agreement: float | None = Field(None, description="letter-pair overlap with the OCR text of the page, 0 to 1; "
+                                        "a plausibility check, not an accuracy")
+
+
 class Page(BaseModel):
     index: int
     width: int
@@ -134,6 +147,9 @@ class Page(BaseModel):
     warnings: list[Warning_]
     timings_ms: dict[str, float]
     error: Warning_ | None = None
+    pdf_text_layer: PdfTextLayer | None = Field(
+        None, description="the PDF page's own text with a reliability verdict; null for images and for PDF pages "
+        "without text (schema 1.5)")
 
 
 class SourceWords(BaseModel):

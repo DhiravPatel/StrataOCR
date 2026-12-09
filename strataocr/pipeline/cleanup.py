@@ -1,0 +1,68 @@
+"""Clean-up of word readings that need the rest of the line or page (ADR-0037).
+
+The recognizer sees one word at a time, so some glyphs are ambiguous: a lone vertical stroke is a danda in a Hindi
+line and the letter I in an English one. Ornaments and page borders are read as low-scoring words in some other script.
+Rules only, no model; scores are kept (a merged code point gets the lower score).
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Sequence
+
+from strataocr.core.unicode import script_histogram
+
+DANDA_SCRIPTS = frozenset(("Devanagari", "Bengali", "Gurmukhi"))
+NOISE_MAX_SHARE = 0.05
+_END = r"(?=[\"'”’)]*$)"
+# "II" is left alone (Roman numeral); "I" alone is far more often a danda in these scripts.
+_DANDA = (
+    (re.compile(r"(?:^|(?<=[ऀ-੿]))[l|।]{2}" + _END), "॥"),
+    (re.compile(r"(?:^|(?<=[ऀ-੿]))[lI|]" + _END), "।"),
+)
+# Two vowel signs on one letter are not valid spelling: the reader saw the two strokes of one sign.
+_SIGNS = (
+    (re.compile("ેા|ાે"), "ો"), (re.compile("ૈા|ાૈ"), "ૌ"),
+    (re.compile("ेा|ाे"), "ो"), (re.compile("ैा|ाै"), "ौ"),
+)
+
+
+def _replace(text: str, scores: list[float], rules: Sequence[tuple[re.Pattern[str], str]]) -> tuple[str, list[float]]:
+    for pattern, new in rules:
+        for m in reversed(list(pattern.finditer(text))):
+            a, b = m.span()
+            text, scores = text[:a] + new + text[b:], [*scores[:a], min(scores[a:b]), *scores[b:]]
+    return text, scores
+
+
+def clean_word(text: str, scores: Sequence[float], line_script: str | None) -> tuple[str, list[float]]:
+    """``text`` (with one score per code point) as it reads in a line written in ``line_script``."""
+    out, sc = _replace(text, list(scores), _SIGNS)
+    if line_script in DANDA_SCRIPTS:
+        return _replace(out, sc, _DANDA)
+    if line_script == "Latin" and out == "।":
+        return "I", sc
+    return out, sc
+
+
+def noise_words(readings: Sequence[tuple[str, float]], min_score: float, min_letters: int) -> set[int]:
+    """Indexes of words to drop as ornament noise: scored below ``min_score`` and written in a non-Latin script that
+    holds almost none (< 5 %) of the page's confidently read letters. A real second language on the page has
+    confidently read words of its own, so it is kept. Pages with fewer than ``min_letters`` such letters are not judged.
+    """
+    sure: Counter[str] = Counter()
+    for text, score in readings:
+        if score >= min_score:
+            sure += script_histogram(text)
+    total = sum(sure.values())
+    if total < min_letters:
+        return set()
+    out = set()
+    for i, (text, score) in enumerate(readings):
+        hist = script_histogram(text)
+        if score < min_score and hist:
+            script = hist.most_common(1)[0][0]
+            if script != "Latin" and sure[script] < NOISE_MAX_SHARE * total:
+                out.add(i)
+    return out

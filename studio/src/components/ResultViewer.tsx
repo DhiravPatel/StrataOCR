@@ -5,11 +5,15 @@ import { useApi } from "../lib/auth";
 import { blockType, blockTypeStyle, tablesOf, type Highlight } from "../lib/document";
 import { downloadBlob, formatScore } from "../lib/format";
 import { FieldsPanel } from "./FieldsPanel";
+import { PdfTextPanel } from "./PdfTextPanel";
 import { PolygonOverlay, type OverlayLayers } from "./PolygonOverlay";
 import { TablesPanel } from "./TablesPanel";
 import { Button, Card, ErrorNotice, StatusBadge } from "./ui";
 
-type DetailTab = "text" | "blocks" | "tables" | "fields";
+type DetailTab = "text" | "blocks" | "tables" | "fields" | "pdf";
+
+const EXPORT_LABELS: Partial<Record<ExportFormat, string>> = { best_txt: "best text (PDF or OCR, per page)" };
+const exportLabel = (f: ExportFormat) => EXPORT_LABELS[f] ?? f.toUpperCase();
 
 /** Formats offered as whole-document exports; table_csv needs a table index (Tables panel). */
 const PER_TABLE_FORMATS: ExportFormat[] = ["table_csv"];
@@ -37,7 +41,7 @@ export function ResultViewer({ result, imageUrl: localImageUrl, noImageReason, d
   const [selectedLine, setSelectedLine] = useState<string | null>(null);
   const [selectedBlock, setSelectedBlock] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
-  const [tab, setTab] = useState<DetailTab>("text");
+  const [chosenTab, setTab] = useState<DetailTab>("text");
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [exportState, setExportState] = useState<{ busy: ExportFormat | null; error: unknown; done: string }>({ busy: null, error: null, done: "" });
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
@@ -48,6 +52,9 @@ export function ResultViewer({ result, imageUrl: localImageUrl, noImageReason, d
   const tabsId = useId();
 
   const page = result.pages[pageIdx];
+  const pdfText = page?.pdf_text_layer ?? null;
+  // The PDF text tab exists only on pages that have such text.
+  const tab: DetailTab = chosenTab === "pdf" && !pdfText ? "text" : chosenTab;
 
   // Without a local file (PDFs, documents reopened later) fetch the server-rendered page image.
   useEffect(() => {
@@ -331,6 +338,7 @@ export function ResultViewer({ result, imageUrl: localImageUrl, noImageReason, d
                 ["blocks", `Blocks (${pageBlocks.length})`],
                 ["tables", `Tables (${tableCount})`],
                 ["fields", "Fields"],
+                ...(pdfText ? ([["pdf", "PDF text"]] as const) : []),
               ] as const
             ).map(([k, label]) => (
               <button
@@ -477,6 +485,7 @@ export function ResultViewer({ result, imageUrl: localImageUrl, noImageReason, d
               />
             ) : null}
             {tab === "fields" ? <FieldsPanel result={result} highlightKey={highlight?.key ?? null} onHighlight={showHighlight} /> : null}
+            {tab === "pdf" && pdfText ? <PdfTextPanel layer={pdfText} /> : null}
           </div>
         </Card>
       </div>
@@ -495,7 +504,7 @@ export function ResultViewer({ result, imageUrl: localImageUrl, noImageReason, d
             <div className="flex flex-wrap gap-2">
               {documentExportFormats.map((f) => (
                 <Button key={f} onClick={() => void doExport(f)} disabled={exportState.busy !== null}>
-                  {exportState.busy === f ? `Exporting ${f}…` : `Export ${f.toUpperCase()}`}
+                  {exportState.busy === f ? `Exporting ${exportLabel(f)}…` : `Export ${exportLabel(f)}`}
                 </Button>
               ))}
             </div>

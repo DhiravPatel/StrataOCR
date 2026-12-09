@@ -251,3 +251,7 @@ from about 0.319: crop geometry (v6), input resolution (v7), and typography plus
 alone appears to have reached its plateau for real book pages. The next real gain probably needs *real* training text
 (licensed page images with transcriptions), which is an owner decision. The Wikisource set is evaluation-only
 (ADR-0026). The annotation workflow (ADR-0022) can produce such data.
+
+**Correction (2026-12-08, ADR-0037): this conclusion was wrong.** The limit was the words, not synthetic data: about two
+thirds of the training words came from lists of about 50 words per language. With varied words the same model reads
+real pages far better.

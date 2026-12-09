@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-08 (session 34). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-09 (session 36). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
@@ -9,6 +9,9 @@ languages, 120 books per split).
   profile 0.350). It is the RC5 detector, RC7 recognizer and 14-class layout model, with ADR-0027 deskew,
   ADR-0028 crop padding, the ADR-0005 am. 3 Latin prior, ADR-0030 columns, ADR-0031 region merging and ADR-0032
   upright tall words. That is down from 0.369 at session 31, 0.383 at session 28, 0.403 at session 24 and 0.427 at session 23.
+- **A much better recognizer is trained but not served yet** (ADR-0037): varied training words, real **validation** page
+  CER 0.302 → **0.177**, all ten languages better. It must be rebuilt as RC8 from a clean commit; the test split is
+  unread.
 - Word confidence is now calibrated on real pages (ADR-0029): `calibrated_confidence` has test ECE 0.037, against
   0.46 for the raw score.
 - Rotated pages are now handled. Real pages rotated ±7.5–15° read at CER 0.36–0.38, against 0.342 unrotated
@@ -16,7 +19,7 @@ languages, 120 books per split).
 - So **no language is "supported"** (the `/capabilities` status is evidence-based: all ten are experimental, alpha)
   and **nothing is production-ready**.
 
-`strataocr release check --run-tests` reports **34/37** required gates (P1: 599 tests). The remaining blockers are
+`strataocr release check --run-tests` reports **34/37** required gates (P1: 694 tests). The remaining blockers are
 owner decisions:
 - **Stable promotion** (M7, detector and recognizer).
 - **Per-language quality targets** (gate P10, `configs/release/quality-targets.yaml`). Today's models would not
@@ -56,6 +59,8 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | StrataDetNet (word-level seg.) + exact unshrink + metrics + trainer | done | `strataocr/detection/`, `strataocr/training/detection.py` | geometry + forward tests | detection trainer duration not cumulative across resumes yet |
 | Pipeline: limits, PDF (isolated process), **orientation (0/90/180/270)**, deskew, crop, recognize, reading order, warnings | done | `strataocr/pipeline/`, `strataocr/preprocessing/` | integration + security + rotation mapping tests | orientation costs ~3 extra detections/page; LTR only; reading order is XY-cut with a topological fallback (ADR-0030) |
 | Exports json/txt/md/csv + **searchable PDF** (image + invisible Unicode text layer); visualization | done | `pipeline/export.py`, `pipeline/searchable_pdf.py`, `pipeline/visualize.py` | `test_searchable_pdf_text_layer_round_trip` (Latin, ₹, Devanagari, Tamil, Gujarati, Gurmukhi, Malayalam extract back exactly), API PDF export test | text inserted unshaped (selection highlight approximate inside words); CSV = lines, not tables |
+| Text stored in digital PDFs: read, checked, reported separately (`pdf_text_layer`, schema 1.5); labelled `best_txt` export; Studio tab | done (ADR-0036) | `preprocessing/pdf_text.py`, `pipeline/pdf_text_check.py` | unit + security; `benchmarks/reports/pdf-text/validation.json` (25 of 30 PDFs accepted, 100 % exact words) | measured on two producers only; no protection against forged PDFs; visual-order vowel signs are rejected, not repaired |
+| Word clean-up from line and page context (dandas, split vowel signs, ornament noise) | done (ADR-0037) | `pipeline/cleanup.py` | `test_cleanup.py`; real validation −0.0086 [−0.0184, −0.0026] with the new recognizer | a lone Roman `I` in a Hindi, Bengali or Punjabi line becomes a danda |
 | Evaluation reports (recognition, detection, E2E) | done | `strataocr/evaluation/` | integration | – |
 | Registry lifecycle (experimental/candidate/stable, audit, rollback, model cards) | done | `strataocr/registry/` | integration | rollback path untested |
 | REST API (API keys + user sessions with CSRF, roles, workspaces, jobs, rate limits, envelope, filtered audit) | done | `strataocr/api/`, `docs/api/README.md`, ADR-0021 | API/SDK/security tests incl. `tests/security/test_sessions_csrf.py` | in-memory rate limits; no MFA/SSO (T-049) |
@@ -76,6 +81,7 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 |---|---|---|
 | **RC7 recognizer** `0.1.0+rc7-recognizer-20261208-063357`, **active** (candidate) | Clean commit `e0310a8`, byte-identical to the experiment. Real **test** page CER 0.369482 → **0.356035**, −0.0134 [−0.0169, −0.0101]; word recall 0.257 → 0.290; 6 languages better, none worse | `artifacts/rc/rc7-e0310a8a/report.md`, `comparisons/rc7-recognizer-{validation,test}.json` |
 | Calibration refit | Report `ae15189083dcb490`; test ECE 0.464 → 0.037 | ADR-0029 amendment 2026-12-08 |
+| Calibration refit for the word clean-up (session 36) | Report `367559043bc91057`; validation ECE 0.456 → 0.043 (test not read) | ADR-0029 amendment 2026-12-09 |
 | Profiles with RC7 (validation / test page CER) | fast 0.304 / 0.357, balanced 0.302 / 0.356, accurate 0.299 / 0.350 | `benchmarks/reports/real/profiles/*-s34-*.json` |
 | Container image (gate P6) | Rebuilt from `e0310a8`'s code; image smoke passed. colima stopped afterwards | `benchmarks/reports/docker-build.json` |
 | **Deployment smoke, signatures required** (gate P9) | Linux aarch64 offline bundle from a clean clone (`source_dirty: false`). Install with `--network none` 40 s + OCR; compose healthy in 6 s, OCR job succeeded, read-only, uid 10001. Project test key `9e4c6dcc…`. x86_64 not verified | `benchmarks/reports/deploy-smoke.json`, `artifacts/logs/run-deploy-s34.log` |
