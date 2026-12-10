@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-09 (session 37). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-09 (session 38). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
@@ -73,6 +73,17 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** (all ten experimental) | `/capabilities` | `benchmarks/reports/real/` | evaluated on real Wikisource books (evaluation-only, ADR-0026): test page CER 0.109 (kn) to 0.347 (ta), en 0.458 from a few very bad pages; no owner quality targets (P10); trained on synthetic data only |
+
+## Session 38 (2026-12-09): deployment from the session-37 commit; old print in training data (T-103, in progress)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Container image, signed bundles, deployment smoke from commit `e7c592a` (joined dandas, calibration `3b1198c88483b759`) | Built from a clean clone: image `sha256:32824b9442f0…` (smoke passed, runs as `strata`); model bundle signed and verified (5 models, 79 files); offline bundle `source_commit` `e7c592a`, `source_dirty` false; compose OCR job succeeded (22 lines), read-only root and artifacts | `benchmarks/reports/{docker-build,deploy-smoke}.json`, `artifacts/logs/run-deploy-s38{,b}.log` |
+| Error analysis of RC8 for old print (real validation) | Telugu `ఁ` 0 of 187 read (10 books); Malayalam `ൎ` 0 of 64 and old `ു` endings dropped 186 times; Hindi old `अ` (shaped like `ग्र`): 38 % of `अ`/`आ`/`औ` right, 6 of 12 books; Gujarati two-piece `ો`: `ો`→`ા` 232 times, 7–8 of 12 books; English `ſ` not in vocabulary v1 | ADR-0038 |
+| **`old_print` option** (pages and crops configs, `strataocr/synthetic/oldprint.py`) | Old spellings in the label (Telugu `ఁ`, Malayalam `ൎ` and `ു`/`ു്` endings); old letter forms in the drawing only (Hindi `अ` as `ग्र`, Gujarati `ો` as `ેા`). Own RNG stream: other pages byte-identical; unset leaves earlier datasets unchanged | `tests/unit/test_oldprint.py` (10 tests) |
+| Experiment `rec-v14-text4` | RC8 recipe on eight `text4` crop datasets (`old_print: 0.3`, `long_s: 0.04`, same seeds) with vocabulary v2. **Not run yet**: data generation stopped when the disk filled (4 of 8 datasets), and the text4 data was then deleted to free space. Rerun with `artifacts/logs/run-rec-text4.sh`; it will be judged on real validation against the served pipeline (page CER 0.1765) | `configs/recognition/v14-text4.yaml`, `artifacts/logs/rec-v14-text4.log` |
+
+Tests: `make test-unit` → **512 passed** (baseline 502); ruff clean on the changed files; `make docs-check` OK.
 
 ## Session 37 (2026-12-09): RC8 recognizer served, test split read once, deployment refreshed (T-101)
 

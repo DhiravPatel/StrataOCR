@@ -41,6 +41,7 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0035](ADR-0035-vertical-text.md) | Text printed sideways (vertical text) | Detectors rejected; reading opt-in, off |
 | [0036](ADR-0036-pdf-text-layer.md) | Text stored in digital PDFs | Accepted |
 | [0037](ADR-0037-varied-training-words.md) | Varied training words; word clean-up from context | Accepted; RC8 served |
+| [0038](ADR-0038-old-print.md) | Old print in recognizer training data | Proposed; experiment not run yet |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

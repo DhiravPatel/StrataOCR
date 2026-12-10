@@ -1,0 +1,37 @@
+# T-103: crops-v1-text3-b with old print (old_print: 0.3; synthetic/oldprint.py) and the long s on
+# 4 % of English pages (vocabulary v2). Same seed, so pages that are not drawn in old print are unchanged.
+generator: crops
+seed: 104242
+dataset:
+  id: strata-synth-crops-v1-text4-b
+  name: StrataOCR synthetic page word crops (smoke), varied words v3, old print (second draw)
+  version: 0.6.0
+  description: Word crops from degraded synthetic pages in 10 languages, matching the inference crop path.
+output_dir: datasets/synthetic/strata-synth-crops-v1-text4-b
+languages:
+  en: 3.0
+  hi: 1.0
+  mr: 1.0
+  gu: 1.0
+  bn: 1.0
+  ta: 1.0
+  te: 1.0
+  kn: 1.0
+  ml: 1.0
+  pa: 1.0
+mix_language: en
+mix_prob: 0.1
+pages:
+  train: 1500
+  validation: 10
+words_per_page: 40
+degradation_probability: 0.7
+geometric_probability: 0.3
+crop_pad: 0.25
+crop_pad_x: 0.0
+jitter: 0.08
+workers: 8
+upright_tall_words: true
+text: v3
+old_print: 0.3
+long_s: 0.04

@@ -43,6 +43,7 @@ from strataocr.data.manifest import (
     Task,
     dump_manifest,
 )
+from strataocr.synthetic import oldprint
 from strataocr.synthetic.corpus import CORPUS_VERSION, TextSampler
 from strataocr.synthetic.degrade import (
     DegradationConfig,
@@ -151,6 +152,10 @@ class PagesConfig(_Cfg):
     # ADR-0037: "v2"/"v3" draw varied words (synthetic/words.py) instead of mostly the 50-word lists. Changes every
     # page, so only for new datasets; unset leaves every earlier dataset byte-identical. Overrides ``syllables``.
     text: Literal["v2", "v3"] | None = None
+    # T-103: per-page probability that a Hindi, Gujarati, Telugu or Malayalam page is set in old print
+    # (synthetic/oldprint.py): old spellings (Telugu arasunna, Malayalam dot reph and u endings) and old letter forms
+    # (Hindi old a, Gujarati two-piece o). Own RNG stream; unset leaves every earlier dataset byte-identical.
+    old_print: float | None = Field(None, ge=0, le=1)
     workers: int = Field(4, ge=1, le=32)
 
     @field_validator("layouts")
@@ -167,7 +172,7 @@ class PagesConfig(_Cfg):
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
 _ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables", "layout_classes",
-                   "long_s", "vertical_text", "text")
+                   "long_s", "vertical_text", "text", "old_print")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -227,6 +232,8 @@ class _Composer:
     tracking: float = 0.0  # letter spacing, fraction of the font size (PagesConfig.letter_spacing)
     slant: float = 0.0  # oblique shear, tan of the slant angle (PagesConfig.oblique)
     long_s: bool = False  # PagesConfig.long_s drew this page: English words use the long s
+    old_print: bool = False  # PagesConfig.old_print drew this page (synthetic/oldprint.py)
+    old_rng: np.random.Generator | None = None  # own stream for old spellings
     marks: list[dict] = field(default_factory=list)  # non-word ink that belongs to a block: {key, box, category}
     classes_v2: bool = False  # PagesConfig.layout_classes == "v2"
 
@@ -260,10 +267,19 @@ class _Composer:
             w = self.sampler.word(lang, self.rng)
             present = scripts_in(w)
             if not present or LANGUAGE_SCRIPTS[lang] in present:
-                return (long_s_word(w) if self.long_s and lang == "en" else w), lang
-        return (long_s_word(w) if self.long_s and lang == "en" else w), lang
+                return self._old(w, lang), lang
+        return self._old(w, lang), lang
+
+    def _old(self, w: str, lang: str) -> str:
+        if self.long_s and lang == "en":
+            return long_s_word(w)
+        if self.old_print and lang == self.lang and self.old_rng is not None:
+            return oldprint.old_spelling(w, lang, self.old_rng)
+        return w
 
     def _render(self, text: str, size: int, bold: bool) -> tuple[np.ndarray, int]:
+        if self.old_print:
+            text = oldprint.old_drawing(text, self.lang)  # drawn form only: the caller keeps the label
         weight = "bold" if bold else "regular"
         primary = {s: self.reg.by_id[self.fonts[(s, weight)]] for s in scripts_in(text) if (s, weight) in self.fonts}
         primary.setdefault(
@@ -1517,6 +1533,10 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     if cfg.long_s and lang == "en":
         lrng = np.random.default_rng([cfg.seed, split_idx, index, 23])  # own stream: main draws unchanged
         comp.long_s = bool(lrng.random() < cfg.long_s)
+    if cfg.old_print and lang in oldprint.LANGS:
+        oprng = np.random.default_rng([cfg.seed, split_idx, index, 31])  # own stream: main draws unchanged
+        comp.old_print = bool(oprng.random() < cfg.old_print)
+        comp.old_rng = oprng
     LAYOUT_FNS[layout](comp, body)
     extras: list[str] = []
     if cfg.layout_classes == "v2":
@@ -1589,6 +1609,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         meta["oblique"] = round(comp.slant, 4)
     if comp.long_s:
         meta["long_s"] = True
+    if comp.old_print:
+        meta["old_print"] = True
     if vertical:
         meta["vertical_text"] = vertical
     if extras:
