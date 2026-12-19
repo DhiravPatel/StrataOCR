@@ -1,6 +1,17 @@
 # NEXT_SESSION
 
-## Last completed (session 39, 2026-12-19)
+## Last completed (session 40, 2026-12-19/20)
+- **Word language model** (T-105, ADR-0040): official real validation page CER 0.1765 → **0.1554**, word recall 0.549 →
+  0.627, all ten languages better. Built and tested, **still off** (`lm_weight`).
+- **`rec-v15-vocab`** (T-104, ADR-0039): rejected as a replacement for RC8 (Gujarati, Hindi and one English page worse).
+- **Next: T-106**, both recognizers together with the language model. Experiment on saved readings: 0.1756 → **0.1395**,
+  all ten languages better. Then switch both on, refit the calibration, measure speed, and read the test split once.
+- The page-direction check turned one 1689 page upside down with the new recognizer; keep RC8 for page direction.
+- Generated datasets and downloads were deleted. Word lists can be rebuilt from the sources in
+  `strataocr/synthetic/lexicon/words/README.md`.
+- `pytest tests/unit` → 525 passed, 2 skipped.
+
+## Session 39 (2026-12-19)
 - **T-103 finished: the old-print recognizer is rejected** (ADR-0038). Real validation page CER +0.0007
   [−0.0022, +0.0036]; Telugu better, Gujarati and Bengali worse. **RC8 stays live**, no RC9, test split not read.
 - Generated datasets were deleted after the run (owner's standing request). `datasets/synthetic/` is empty: regenerate

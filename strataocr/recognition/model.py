@@ -4,7 +4,7 @@ Architecture v0.1 ("strata-rec-ctc"):
     input (B, 1, H, W) grayscale, H fixed (default 48), W variable (padded)
     -> 4 residual conv stages (channels configurable) with pooling 2x2, 2x2, 2x1, 2x1
        => horizontal stride 4, vertical stride 16
-    -> mean over remaining height  -> (B, T=W/4, C)
+    -> mean over the remaining 3 rows -> (B, T=W/4, C), or with ``height_features: concat`` all rows -> (B, T, 3C)
     -> linear projection -> sequence model (BiLSTM, packed by true widths, or none)
     -> linear CTC head over vocabulary (index 0 = blank)
 
@@ -38,9 +38,14 @@ class RecognizerConfig:
     # v0.2 option (T-042): stride-(2,1) stem halves the height before the most expensive full-resolution stage.
     # Horizontal stride (CTC time steps) is unchanged. Default False = the v0.1 architecture exactly.
     stem_downsample: bool = False
+    # v0.3 option (T-104): "concat" keeps the rows apart instead of averaging them, so the sequence model is told
+    # whether a mark is above, on or below the line (Indic vowel signs). "mean" = v0.1/v0.2 exactly.
+    height_features: str = "mean"  # "mean" | "concat"
 
     @property
     def architecture_version(self) -> str:
+        if self.height_features != "mean":
+            return "0.3.0"
         return "0.2.0" if self.stem_downsample else ARCHITECTURE_VERSION
 
     def to_dict(self) -> dict:
@@ -83,6 +88,8 @@ class StrataRecNet(nn.Module):
             raise ValueError("input_height must be a multiple of 16")
         if len(cfg.channels) != 4:
             raise ValueError("channels must list 4 stage widths")
+        if cfg.height_features not in ("mean", "concat"):
+            raise ValueError(f"unknown height_features {cfg.height_features}")
         self.cfg = cfg
         c1, c2, c3, c4 = cfg.channels
         stem_stride = (2, 1) if cfg.stem_downsample else 1
@@ -101,7 +108,8 @@ class StrataRecNet(nn.Module):
         if not cfg.stem_downsample:  # v0.1: the last vertical halving happens here instead of in the stem
             layers.append(nn.MaxPool2d((2, 1), (2, 1)))
         self.stages = nn.Sequential(*layers)
-        self.proj = nn.Sequential(nn.Linear(c4, cfg.hidden_size), nn.ReLU(inplace=True), nn.Dropout(cfg.dropout))
+        rows = cfg.input_height // 16 if cfg.height_features == "concat" else 1
+        self.proj = nn.Sequential(nn.Linear(c4 * rows, cfg.hidden_size), nn.ReLU(inplace=True), nn.Dropout(cfg.dropout))
         if cfg.sequence_model == "bilstm":
             self.seq: nn.LSTM | None = nn.LSTM(
                 cfg.hidden_size,
@@ -150,7 +158,10 @@ class StrataRecNet(nn.Module):
     def forward(self, images: torch.Tensor, widths: torch.Tensor | None = None) -> torch.Tensor:
         """Return log-probabilities shaped (T, B, vocab) as expected by ``nn.CTCLoss``."""
         feats = self.stages(self.stem(images))  # (B, C, H', T)
-        feats = feats.mean(dim=2).transpose(1, 2)  # (B, T, C)
+        if self.cfg.height_features == "concat":
+            feats = feats.flatten(1, 2).transpose(1, 2)  # (B, T, C * H')
+        else:
+            feats = feats.mean(dim=2).transpose(1, 2)  # (B, T, C)
         x = self.proj(feats)
         if self.seq is not None:
             t = x.shape[1]

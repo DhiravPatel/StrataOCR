@@ -1,0 +1,35 @@
+# T-104 (ADR-0039): crops-v1-text3 with 25,000 real words per language (text: v4) and an own seed.
+generator: crops
+seed: 504242
+dataset:
+  id: strata-synth-crops-v1-vocab
+  name: StrataOCR synthetic page word crops (smoke), large vocabulary
+  version: 0.5.0
+  description: Word crops from degraded synthetic pages in 10 languages, matching the inference crop path.
+output_dir: datasets/synthetic/strata-synth-crops-v1-vocab
+languages:
+  en: 3.0
+  hi: 1.0
+  mr: 1.0
+  gu: 1.0
+  bn: 1.0
+  ta: 1.0
+  te: 1.0
+  kn: 1.0
+  ml: 1.0
+  pa: 1.0
+mix_language: en
+mix_prob: 0.1
+pages:
+  train: 1500
+  validation: 60
+  test: 60
+words_per_page: 40
+degradation_probability: 0.7
+geometric_probability: 0.3
+crop_pad: 0.25
+crop_pad_x: 0.0
+jitter: 0.08
+workers: 8
+upright_tall_words: true
+text: v4

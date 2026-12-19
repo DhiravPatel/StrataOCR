@@ -80,7 +80,7 @@ class CropsConfig(BaseModel):
     oblique: float | None = Field(None, ge=0, le=1)  # T-066; see PagesConfig.oblique
     syllables: Literal["v2"] | None = None  # T-066; see PagesConfig.syllables
     long_s: float | None = Field(None, ge=0, le=1)  # T-089; see PagesConfig.long_s
-    text: Literal["v2", "v3"] | None = None  # ADR-0037; see PagesConfig.text
+    text: Literal["v2", "v3", "v4"] | None = None  # ADR-0037; see PagesConfig.text
     old_print: float | None = Field(None, ge=0, le=1)  # T-103; see PagesConfig.old_print
     # T-096 / ADR-0032: cut word boxes taller than wide upright, as the served pipeline reads them
     # (PipelineConfig.tall_words="upright"). False keeps every earlier dataset byte-identical; set it for new

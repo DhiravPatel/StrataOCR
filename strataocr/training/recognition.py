@@ -183,6 +183,7 @@ class RecognitionTrainer:
             sequence_model=m.sequence_model,
             dropout=m.dropout,
             stem_downsample=m.stem_downsample,
+            height_features=m.height_features,
         )
         torch.manual_seed(cfg.experiment.seed)
         self.model = StrataRecNet(self.model_cfg).to(self.device)

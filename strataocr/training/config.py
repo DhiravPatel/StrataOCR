@@ -37,6 +37,7 @@ class RecModelCfg(_Cfg):
     sequence_model: Literal["bilstm", "none"] = "bilstm"
     dropout: float = Field(0.1, ge=0, lt=1)
     stem_downsample: bool = False  # architecture v0.2 (T-042)
+    height_features: Literal["mean", "concat"] = "mean"  # architecture v0.3 (T-104)
 
 
 class TokenizerCfg(_Cfg):

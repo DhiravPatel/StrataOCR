@@ -11,7 +11,14 @@ import torch
 
 from strataocr.core.device import detect_device
 from strataocr.core.errors import ProvenanceError
-from strataocr.recognition.decode import Decoded, beam_decode, greedy_decode, script_consistent_decode
+from strataocr.recognition.decode import (
+    Decoded,
+    _token_scripts,
+    beam_decode,
+    greedy_decode,
+    script_consistent_decode,
+)
+from strataocr.recognition.language_model import CONFIDENT, WordLanguageModel, aligned_scores
 from strataocr.recognition.model import TIME_STRIDE, RecognizerConfig, StrataRecNet
 from strataocr.recognition.tokenizer import Tokenizer, load_tokenizer
 from strataocr.registry.checkpoint import load_artifact
@@ -39,6 +46,7 @@ class Recognizer:
         self.device = device
         self.max_width = max_width
         self.height = model.cfg.input_height
+        self._scripts: list[str] | None = None
 
     @classmethod
     def from_artifact(cls, artifact_dir: str | Path, device: str = "auto") -> Recognizer:
@@ -58,13 +66,17 @@ class Recognizer:
     @torch.no_grad()
     def recognize(self, images: list[np.ndarray], batch_size: int = 32, beam_width: int = 0,
                   script_consistent: bool = True,
-                  allowed_scripts: frozenset[str] | None = None) -> list[RecognitionOutput]:
+                  allowed_scripts: frozenset[str] | None = None,
+                  language_model: WordLanguageModel | None = None) -> list[RecognitionOutput]:
         """images: grayscale uint8 line crops (H, W). Returns outputs in input order.
 
         Greedy decoding is script-consistent by default (``decode.script_consistent_decode``): on validation it
         changed only outputs containing a mixed-script word, 62 better vs 8 worse, sign test
         p = 1.8e-11 (2026-12-01). Pass ``script_consistent=False`` for the plain best path.
-        ``allowed_scripts`` restricts the output to those scripts (plus Common/Inherited); greedy decoding only."""
+        ``allowed_scripts`` restricts the output to those scripts (plus Common/Inherited); greedy decoding only.
+        ``language_model`` re-ranks uncertain words (images must be single words); scores stay the recognizer's."""
+        if language_model is not None and beam_width > 1:
+            raise ValueError("language_model needs greedy decoding")
         if allowed_scripts is not None and (beam_width > 1 or not script_consistent):
             raise ValueError("allowed_scripts needs script-consistent greedy decoding")
         prepared = [prepare_line_image(im, self.height, self.max_width) for im in images]
@@ -86,6 +98,24 @@ class Recognizer:
                 decoded = script_consistent_decode(log_probs, lens, self.tok, allowed_scripts)
             else:
                 decoded = greedy_decode(log_probs, lens, self.tok)
+            if language_model is not None:
+                decoded = self._rerank(decoded, log_probs, lens, language_model)
             for i, d in zip(idx, decoded, strict=True):
                 results[i] = RecognitionOutput(d.text, d.score, d.min_score, d.char_scores)
         return [r for r in results if r is not None]
+
+    def _rerank(self, decoded: list[Decoded], log_probs: torch.Tensor, lens: torch.Tensor,
+                language_model: WordLanguageModel) -> list[Decoded]:
+        if self._scripts is None:
+            self._scripts = _token_scripts(self.tok)
+        rows = log_probs.detach().float().cpu()
+        out = []
+        for b, d in enumerate(decoded):
+            if d.text and d.min_score < CONFIDENT:
+                text = language_model.choose(d.text, rows[: int(lens[b]), b], self.tok.tokens, self._scripts,
+                                             self.tok.blank_index)
+                if text != d.text:
+                    scores = aligned_scores(d.text, text, d.char_scores)
+                    d = Decoded(text, d.ids, scores, d.score, d.min_score)
+            out.append(d)
+        return out

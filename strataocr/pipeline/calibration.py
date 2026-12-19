@@ -35,7 +35,7 @@ _FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size", "layout
 
 # Optional stages added after a calibration was fitted: switched off (None) they read exactly as before, so they are
 # left out and the stored calibration stays valid. Switched on, they count.
-_FINGERPRINT_OMIT_UNSET = ("vertical_min_aspect",)
+_FINGERPRINT_OMIT_UNSET = ("vertical_min_aspect", "lm_weight")
 
 
 def config_fingerprint(cfg: Any) -> str:

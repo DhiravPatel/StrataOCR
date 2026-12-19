@@ -37,6 +37,10 @@ strataocr = "strataocr.cli.main:main"
 [tool.setuptools.packages.find]
 include = ["strataocr*"]
 
+# Word lists: the recognizer's language model reads them at runtime (ADR-0040).
+[tool.setuptools.package-data]
+strataocr = ["synthetic/lexicon/*", "synthetic/lexicon/*/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

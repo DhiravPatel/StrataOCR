@@ -149,9 +149,10 @@ class PagesConfig(_Cfg):
     # margins: ``vertical_up`` (reads bottom to top) and ``vertical_down`` words. Own RNG stream after the page layout;
     # unset leaves every earlier dataset byte-identical.
     vertical_text: float | None = Field(None, ge=0, le=1)
-    # ADR-0037: "v2"/"v3" draw varied words (synthetic/words.py) instead of mostly the 50-word lists. Changes every
-    # page, so only for new datasets; unset leaves every earlier dataset byte-identical. Overrides ``syllables``.
-    text: Literal["v2", "v3"] | None = None
+    # ADR-0037, ADR-0039: "v2"/"v3"/"v4" draw varied words (synthetic/words.py) instead of mostly the 50-word lists.
+    # Changes every page, so only for new datasets; unset leaves every earlier dataset byte-identical. Overrides
+    # ``syllables``.
+    text: Literal["v2", "v3", "v4"] | None = None
     # T-103: per-page probability that a Hindi, Gujarati, Telugu or Malayalam page is set in old print
     # (synthetic/oldprint.py): old spellings (Telugu arasunna, Malayalam dot reph and u endings) and old letter forms
     # (Hindi old a, Gujarati two-piece o). Own RNG stream; unset leaves every earlier dataset byte-identical.
@@ -187,11 +188,16 @@ def config_dict(cfg: BaseModel) -> dict:
 
 def license_evidence(text: str | None) -> str:
     extra = " Unicode CLDR words are Unicode-3.0 (strataocr/synthetic/lexicon/cldr/README.md)." if text else ""
+    if text == "v4":
+        extra += " Frequent words: CC0-1.0 text (strataocr/synthetic/lexicon/words/README.md)."
     return "All inputs are repository-authored (CC0-1.0) or OFL-1.1 fonts pinned by SHA-256." + extra
 
 
 def text_components(text: str | None) -> list[str]:
-    return ["Unicode-3.0: CLDR 47 names (strataocr/synthetic/lexicon/cldr)"] if text else []
+    out = ["Unicode-3.0: CLDR 47 names (strataocr/synthetic/lexicon/cldr)"] if text else []
+    if text == "v4":
+        out.append("CC0-1.0: Common Voice and Wikidata words (strataocr/synthetic/lexicon/words)")
+    return out
 
 
 def load_pages_config(path: str | Path) -> PagesConfig:

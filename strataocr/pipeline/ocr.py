@@ -66,6 +66,7 @@ from strataocr.preprocessing.input import InputLimits, decode_document_with_text
 from strataocr.preprocessing.pdf_text import PageText
 from strataocr.recognition.inference import PREPROCESSING_VERSION as REC_PRE
 from strataocr.recognition.inference import Recognizer
+from strataocr.recognition.language_model import WordLanguageModel
 
 REC_FAMILY = "strataocr-recognition-ctc"
 DET_FAMILY = "strataocr-detection-seg"
@@ -127,6 +128,9 @@ class PipelineConfig:
     # Vertical text (ADR-0035): boxes at least this many times taller than wide are also read turned 90 degrees each
     # way, and words that read better turned become vertical lines after the page's other text. None = off.
     vertical_min_aspect: float | None = None
+    # Language model (ADR-0040): weight of a letter-sequence model built from the CC0 word lists that re-ranks the
+    # recognizer's own best readings of uncertain words. None = off.
+    lm_weight: float | None = None
     # Page-level script prior (ADR-0005 amendment 2). Real pages are written in one Indic script plus Latin. When one
     # non-Latin script holds >= page_script_min_share of the page's recognised non-Latin letters (and there are at
     # least page_script_min_letters of them), words containing letters of another non-Latin script are re-read with
@@ -302,6 +306,8 @@ def _check_config(cfg: PipelineConfig) -> None:
         raise ValueError("table_reader must be rules, learned or hybrid")
     if cfg.tall_words not in ("rotate", "upright", "best"):
         raise ValueError("tall_words must be rotate, upright or best")
+    if cfg.lm_weight is not None and not 0 < cfg.lm_weight <= 5:
+        raise ValueError("lm_weight must be in (0, 5], or None to switch the language model off")
     if cfg.region_merge_types not in MERGE_TYPES:
         raise ValueError(f"region_merge_types must be one of {', '.join(sorted(MERGE_TYPES))}")
 
@@ -601,6 +607,9 @@ class OCRPipeline:
             return "Latin"
         return None
 
+    def _lm(self) -> WordLanguageModel | None:
+        return None if self.cfg.lm_weight is None else WordLanguageModel(self.cfg.lm_weight)
+
     def _page_script_prior(self, crops: list[np.ndarray], recs: list) -> list:
         if not self.cfg.page_script_prior or not recs:
             return recs
@@ -614,7 +623,7 @@ class OCRPipeline:
         if not redo:
             return recs
         again = self.recognizer.recognize([crops[i] for i in redo], batch_size=self.cfg.rec_batch_size,
-                                          allowed_scripts=allowed)
+                                          allowed_scripts=allowed, language_model=self._lm())
         out = list(recs)
         for i, r in zip(redo, again, strict=True):
             out[i] = r
@@ -663,7 +672,7 @@ class OCRPipeline:
         for pad in self.cfg.rec_tta_pads:
             alt = [crop_word(img, b.polygon, pad, self.cfg.crop_pad_x, upright=u)
                    for b, u in zip(boxes, up, strict=True)]
-            again = self.recognizer.recognize(alt, batch_size=self.cfg.rec_batch_size)
+            again = self.recognizer.recognize(alt, batch_size=self.cfg.rec_batch_size, language_model=self._lm())
             for i, r in enumerate(again):
                 if r.text.strip() and r.score > recs[i].score:
                     crops[i], recs[i] = alt[i], r
@@ -826,7 +835,8 @@ class OCRPipeline:
         up_cut = self.cfg.tall_words == "upright"
         crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x, upright=up_cut) for b in boxes]
         with self._lock:
-            recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size) if crops else []
+            recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size,
+                                             language_model=self._lm()) if crops else []
             crops, recs, up_flags = self._tall_words(work, boxes, crops, recs) if crops else (crops, recs, [])
             if crops and self.cfg.rec_tta_pads:
                 crops, recs = self._tta(work, boxes, crops, recs, up_flags)

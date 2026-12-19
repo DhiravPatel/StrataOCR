@@ -247,6 +247,27 @@ def test_mps_matches_cpu():
     assert abs(cpu_loss.item() - mps_loss.item()) < 1e-2
 
 
+def test_concat_height_features_v03_see_the_row_of_a_mark():
+    old, new = small_model(0, stem_downsample=True), small_model(0, stem_downsample=True, height_features="concat")
+    assert new.cfg.architecture_version == "0.3.0" and old.cfg.architecture_version == "0.2.0"
+    x, w = torch.rand(2, 1, 48, 256), torch.tensor([256, 180])
+    assert new.eval()(x, w).shape == old.eval()(x, w).shape
+    assert new.proj[0].in_features == 3 * old.proj[0].in_features
+    # feature rows swapped top to bottom: an average cannot tell, separate rows can
+    for m, same in ((old, True), (new, False)):
+        stages = m.stages
+        a = m(x, w)
+        m.stages = torch.nn.Sequential(stages, torch.nn.Module())
+        m.stages[1].forward = lambda f: f.flip(2)
+        assert torch.allclose(a, m(x, w), atol=1e-5) is same
+    d = old.cfg.to_dict()
+    del d["height_features"]  # artifacts from before the option
+    assert RecognizerConfig.from_dict(d).height_features == "mean"
+    assert RecognizerConfig.from_dict(new.cfg.to_dict()) == new.cfg
+    with pytest.raises(ValueError, match="height_features"):
+        small_model(0, height_features="max")
+
+
 def test_stem_downsample_v02_same_time_axis_fewer_flops():
     from torch.utils.flop_counter import FlopCounterMode
 

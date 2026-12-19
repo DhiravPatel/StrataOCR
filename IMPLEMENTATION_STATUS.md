@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-19 (session 39). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-19 (session 40). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
@@ -73,6 +73,15 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** (all ten experimental) | `/capabilities` | `benchmarks/reports/real/` | evaluated on real Wikisource books (evaluation-only, ADR-0026): test page CER 0.109 (kn) to 0.347 (ta), en 0.458 from a few very bad pages; no owner quality targets (P10); trained on synthetic data only |
+
+## Session 40 (2026-12-19): large real vocabulary and a wider recognizer, word language model (T-104, T-105)
+
+| Item | Result | Evidence |
+|---|---|---|
+| **Word lists** (`strataocr/synthetic/lexicon/words/`, `text: v4`) | 25,000 real words per language from CC0-1.0 text (Common Voice, Wikidata). They raise the share of real validation words covered from 12–59 % to 29–90 %. `v2`/`v3` draws unchanged | `tests/unit/test_words.py`, `scripts/build_word_lexicon.py`, source README |
+| **Recognizer option `height_features: concat`** (architecture 0.3.0) | Feature rows kept apart instead of averaged; default unchanged, RC8 loads as before | `tests/model/test_recognizer_model.py` |
+| **Word language model** (`lm_weight`, off by default for now) | Real validation page CER 0.1765 → **0.1554**, −0.0211 [−0.0235, −0.0187]; word recall 0.549 → 0.627; all ten languages better. Test split not read | ADR-0040, `benchmarks/reports/real/comparisons/rc8-lm-validation.json`, `tests/unit/test_language_model.py` |
+| Experiment `rec-v15-vocab` (5.2 million parameters, 73,662 steps) | **Rejected as replacement:** real validation page CER +0.0019 [−0.0082, +0.0186]; five languages better, Gujarati, Hindi and English worse. Both recognizers plus the language model reach 0.1395 in an experiment on saved readings (T-106) | ADR-0039, `benchmarks/reports/real/comparisons/v15-vocab-validation.json` |
 
 ## Session 39 (2026-12-19): old-print recognizer trained and rejected (T-103)
 
