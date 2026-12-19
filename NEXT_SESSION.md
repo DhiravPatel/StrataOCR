@@ -1,11 +1,13 @@
 # NEXT_SESSION
 
-## In progress (session 38, 2026-12-09)
-- Deployment rebuilt from commit `e7c592a` (image, signed bundles, smoke passed).
-- **T-103 / ADR-0038:** `old_print` training data (Telugu `ఁ`, Malayalam `ൎ` and old endings, Hindi old `अ`, Gujarati
-  two-piece `ો`) and the long s; experiment `rec-v14-text4` not run yet (stopped at data generation when the disk filled; text4 data deleted, rerun `artifacts/logs/run-rec-text4.sh`). `make test-unit` → 512 passed.
+## Last completed (session 39, 2026-12-19)
+- **T-103 finished: the old-print recognizer is rejected** (ADR-0038). Real validation page CER +0.0007
+  [−0.0022, +0.0036]; Telugu better, Gujarati and Bengali worse. **RC8 stays live**, no RC9, test split not read.
+- Generated datasets were deleted after the run (owner's standing request). `datasets/synthetic/` is empty: regenerate
+  what a job needs from `configs/synthetic/`. The real evaluation set is intact.
+- `make test-unit` -> 510 passed, 2 skipped (they need `strata-synth-layout-r2`). No product code changed.
 
-## Last completed (session 37, 2026-12-09)
+## Session 37 (2026-12-09)
 - **RC8 recognizer is live** (T-101 done, ADR-0037 amendment): built from clean `c9aff73`, weights identical to the
   experiment. **Real test page CER 0.356 → 0.237**, word recall 0.290 → 0.502, all ten languages better (test read once).
   The model's own gain, with the clean-up on both sides: −0.1157 [−0.1338, −0.0977].
@@ -78,27 +80,19 @@
 - `strataocr release check --run-tests` → P1 pass (**579 tests**), **34/37**; only M7 ×2 and P10 fail (owner decisions) (`artifacts/logs/release-check-s31.log`).
 
 ## Branch / working tree
-`master` @ `e7c592a` (session 37, committed by the user) plus **uncommitted** session 38: `old_print` code and tests,
-text4 crop configs, `v14-text4`, ADR-0038, refreshed deployment evidence.
-
-The deployment in `dist/` (signed model bundle, offline bundle) and the docker image were rebuilt from a clean clone of
-`e7c592a` on 2026-12-09 (`source_dirty` false, smoke passed). Session 38's code changes only synthetic data generation,
-so they need no redeployment unless a new recognizer (RC9) is served.
+`master` @ `d4e24d3` (session 38, committed by the user) plus **uncommitted** session 39: docs and the two T-103 reports.
+The deployment in `dist/` and the docker image are from `e7c592a`; nothing served has changed since.
 
 Registry state is not in git (`artifacts/registry.sqlite`). To undo the RC8 activation:
 `strataocr models activate 0.1.0+rc7-recognizer-20261208-063357`.
 
-Disk: about 11 GB free (98 % used). An RC9 build regenerates the eight text4 crop datasets (about 3.5 GB) inside its
-worktree: check free space first.
+Disk: check free space before a recognizer experiment or RC build (about 4 GB of crops).
 
 The user commits; do not commit or push.
 
 ## Next three actions
-1. **T-103:** wait for `artifacts/logs/run-rec-text4.sh` (resumable: rerun it). It writes
-   `benchmarks/reports/real/comparisons/v14-text4-validation.json`. If page CER is better with a CI excluding 0 and no
-   language is significantly worse: write `configs/release/rc9.yaml` (rc8.yaml with the text4 datasets and
-   `v14-text4`), have the user commit, build RC9, read test once, recalibrate, refresh profiles and deployment.
-   Otherwise record the rejection in ADR-0038 and look per language at what helped.
+1. **Measure run-to-run variation** before more recognizer experiments: one recipe, two or three seeds, on real
+   validation. Per-language changes of about 0.01 cannot be judged without it (Bengali moved 0.009 with no change to its data).
 2. Other RC8 errors from the analysis: Bengali `।`/`খ`/`ূ`; straight quotes in references versus curly quotes in print
    (a metric question, needs an ADR before any change); Malayalam `ൾ` read as `ം`.
 3. **T-090 (owner): a first use case with real pages**, 50–100 with correct text to measure. Also real digital PDFs.
@@ -107,7 +101,7 @@ Notes:
 - The API server started earlier on port 8765 runs pre-session-29 code. Restart it to serve sessions 29–38 and RC8.
 
 ## Outstanding decisions / inputs for the user
-- Commit session 38.
+- Commit session 39.
 - Real annotated newspaper/journal pages (T-040), needed to measure and train for that use case.
 - **T-090:** a source of real, licensed training pages, or annotators.
 - **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).

@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-09 (session 38). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-19 (session 39). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models are **trained
 only on synthetic data**. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
@@ -73,6 +73,17 @@ Tests: `.venv/bin/python -m pytest -q` → **205 passed, 1 warning** (90.6 s; la
 | Document classification (StrataDocNet) + evidence-only fields | done (baseline) | `strataocr/document/` | `tests/unit/test_fields.py` | template labels; rule-based fields |
 | Handwriting | **not started** | – | – | blocked on licensed data |
 | Indic language support | **not established** (all ten experimental) | `/capabilities` | `benchmarks/reports/real/` | evaluated on real Wikisource books (evaluation-only, ADR-0026): test page CER 0.109 (kn) to 0.347 (ta), en 0.458 from a few very bad pages; no owner quality targets (P10); trained on synthetic data only |
+
+## Session 39 (2026-12-19): old-print recognizer trained and rejected (T-103)
+
+| Item | Result | Evidence |
+|---|---|---|
+| `rec-v14-text4` (RC8 recipe, text4 crops, vocabulary v2, 73,779 steps) | **Rejected.** Real validation page CER 0.1765 → 0.1772, +0.0007 [−0.0022, +0.0036]. Telugu better (−0.0149); Gujarati (+0.0102) and Bengali (+0.0090) worse. RC8 stays served; test split not read | ADR-0038, `benchmarks/reports/real/comparisons/v14-text4-validation.json` |
+| Line dataset regenerated | Train and validation splits byte-identical to the ones RC8 was trained on | split SHA-256 in RC8 provenance |
+| Disk | All generated datasets deleted after the run (3.9 GB freed), at the owner's request | – |
+
+Tests: no product code changed. `make test-unit` at the session start → **510 passed, 2 skipped** (both need
+`strata-synth-layout-r2`, which is not on this machine); docs check OK.
 
 ## Session 38 (2026-12-09): deployment from the session-37 commit; old print in training data (T-103, in progress)
 

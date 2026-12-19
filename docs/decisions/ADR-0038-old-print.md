@@ -1,8 +1,9 @@
 # ADR-0038: Old print in recognizer training data
 
 ## Status
-**Proposed (2026-12-09), session 38.** The `old_print` option is implemented and tested. The recognizer trained with it
-(`rec-v14-text4`) has not been trained yet (the disk filled during data generation); its real validation result decides whether it becomes RC9.
+**Model rejected (2026-12-19), session 39.** The `old_print` option is implemented and tested and stays available, off by
+default. The recognizer trained with it (`rec-v14-text4`) did not pass its real validation gate, so there is no RC9 and
+RC8 stays served. The test split was not read.
 
 ## Context
 Many books in the real evaluation set were printed before about 1960. An error analysis of the served RC8 on the real
@@ -60,4 +61,31 @@ commit and read the test split once.
 
 ## Evidence
 `tests/unit/test_oldprint.py`: the transforms, opt-in, byte-identity of other pages, reproducibility, labels.
-The result of the real validation run will be added here.
+Checked before training (2026-12-19), `crops-v1-text4` train split, 59,637 crops: `ఁ` in 349 of 4,272 Telugu crops, `ൎ` in 64 and
+`ു്` in 46 of 3,776 Malayalam crops, `ſ` in 96 of 21,390 English crops; no character outside vocabulary v2. A contact sheet
+confirmed that the drawings match their labels, including old Hindi `अ`/`ओ` drawn as `ग्र`/`ग्रो`.
+
+### Result on real validation (2026-12-19, 220 pages, 120 books, paired over books, against the served RC8)
+Overall page CER 0.1765 → 0.1772, **+0.0007 [−0.0022, +0.0036]**, p = 0.62: within noise. Word recall −0.0019
+[−0.0077, +0.0038].
+
+| Language | CER change | Old print added for it | Verdict |
+|---|---|---|---|
+| Telugu | −0.0149 [−0.0273, −0.0053], word recall +0.028 | `ఁ` in the label | **better** |
+| Gujarati | +0.0102 [+0.0044, +0.0156], word recall −0.018 | two-piece `ો` in the drawing | **worse** |
+| Bengali | +0.0090 [+0.0019, +0.0185] | none | **worse** |
+| Hindi | −0.0081 [−0.0240, +0.0062], but AER +0.0108 [+0.0027, +0.0191] | old `अ` in the drawing | within noise |
+| Malayalam | +0.0013 [−0.0073, +0.0152] | `ൎ`, old endings in the label | within noise |
+| English | −0.0021 [−0.0102, +0.0031] | long s | within noise |
+| mr, kn, pa, ta | within ±0.0045 | none | within noise |
+
+Both acceptance conditions fail (no overall gain; two languages worse).
+- Only Telugu gained. The Gujarati drawing did not help; why has not been analysed.
+- Bengali got no old print and still got worse. One training run per recipe cannot separate the recipe from run-to-run
+  variation, so per-language changes of about ±0.01 should be read with that in mind, including the Gujarati one.
+- Do not repeat this recipe. A Telugu-only version is possible, but its expected gain is about 0.0015 overall (one
+  language of ten), so it should be combined with a larger change, not trained for alone.
+
+Reports: `benchmarks/reports/real/candidates/strata-real-wikisource-0.2.0-validation-v14-text4.json`,
+`benchmarks/reports/real/comparisons/v14-text4-validation.json`. Best synthetic validation CER was 0.0346. The text4
+datasets were deleted after the run; their configs regenerate them.
