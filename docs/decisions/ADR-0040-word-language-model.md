@@ -1,16 +1,15 @@
 # ADR-0040: Language model that re-ranks uncertain words
 
 ## Status
-**Gate passed on validation (2026-12-19), session 40; not switched on yet.** It is switched on by default after the
-running comparison of `rec-v15-vocab` (ADR-0039), which must use the same settings as the RC8 report. Then the
-calibration is refit and the test split is read once.
+**Accepted and on by default (2026-12-20), session 40.** The validation gate passed and the calibration was refit. The test
+split has not been read: it is read once, together with the partner recognizer (ADR-0041).
 
 ## Context
 The recognizer reads every word from its picture alone. On old scans two readings are often almost equally likely, and
 nothing told it which one is spelled like the language. ADR-0039 brought 25,000 real CC0 words per language.
 
 ## Decision
-`PipelineConfig.lm_weight` (None = off) switches on `strataocr/recognition/language_model.py`:
+`PipelineConfig.lm_weight` (default 0.5, None = off) controls `strataocr/recognition/language_model.py`:
 
 - For a word whose weakest letter scores below 0.98, a CTC beam search (width 16) lists the recognizer's best readings.
 - They are re-ranked by the recognizer's log-probability plus the weighted log-probability of the letters in a five-gram
@@ -34,4 +33,3 @@ End-to-end time has not been measured on a quiet machine.
 ## Risks
 - A rare name or an old spelling can be changed into a more usual one. The recognizer's own score limits this, but exact
   transcription of unusual words needs the option off.
-- The stored calibration does not cover this setting, so calibrated confidence is unavailable until it is refit.

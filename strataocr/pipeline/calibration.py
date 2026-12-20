@@ -31,7 +31,8 @@ _EPS = 1e-4
 # tests/unit/test_calibration.py now makes every new PipelineConfig field choose a side.
 _FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size", "layout_min_area", "gutter_split",
                        "region_column_order", "column_gap", "topological_order",
-                       "region_merge_overlap", "region_merge_types", "region_merge_line_share")
+                       "region_merge_overlap", "region_merge_types", "region_merge_line_share",
+                       "use_partner")  # the partner that was used is compared by its checksum instead
 
 # Optional stages added after a calibration was fitted: switched off (None) they read exactly as before, so they are
 # left out and the stored calibration stays valid. Switched on, they count.
@@ -150,8 +151,9 @@ def calibration_path(recognizer_dir: Path) -> Path:
 
 
 def load_calibration(recognizer_dir: Path | None, detector_sha256: str, recognizer_sha256: str,
-                     fingerprint: str) -> Calibration | None:
-    """The recognizer's calibration if it was fitted on exactly this detector, recognizer and configuration."""
+                     fingerprint: str, partner_sha256: str | None = None) -> Calibration | None:
+    """The recognizer's calibration if it was fitted on exactly this detector, recognizer, partner
+    recognizer (None: not used) and configuration."""
     if recognizer_dir is None:
         return None
     path = calibration_path(recognizer_dir)
@@ -161,7 +163,8 @@ def load_calibration(recognizer_dir: Path | None, detector_sha256: str, recogniz
         rep = json.loads(path.read_text(encoding="utf-8"))
         fit = rep["fitted_on"]
         if (rep.get("version") != CALIBRATION_VERSION or fit["detector_sha256"] != detector_sha256
-                or fit["recognizer_sha256"] != recognizer_sha256 or fit["config_fingerprint"] != fingerprint):
+                or fit["recognizer_sha256"] != recognizer_sha256 or fit["config_fingerprint"] != fingerprint
+                or fit.get("partner_sha256") != partner_sha256):
             return None
         return Calibration(float(rep["params"]["a"]), float(rep["params"]["b"]), detector_sha256, recognizer_sha256,
                            fingerprint, str(rep["report_id"]))

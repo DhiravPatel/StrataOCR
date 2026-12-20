@@ -91,6 +91,7 @@ def test_calibration_applies_only_to_the_exact_configuration(tmp_path):
     assert load_calibration(tmp_path, "other-detector", "r", "f") is None
     assert load_calibration(tmp_path, "d", "other-recognizer", "f") is None
     assert load_calibration(tmp_path, "d", "r", "other-config") is None
+    assert load_calibration(tmp_path, "d", "r", "f", "some-partner") is None  # fitted without a partner
     calibration_path(tmp_path).write_text("{not json")
     assert load_calibration(tmp_path, "d", "r", "f") is None
 

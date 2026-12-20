@@ -484,7 +484,7 @@ def cmd_evaluate_pages(args) -> int:
     r = evaluate_pages(args.manifest, args.split, artifacts=args.artifacts, device=args.device,
                        max_pages=args.max_pages, write_report=not args.no_report, out_dir=args.out_dir,
                        recognizer_ref=args.recognizer, detector_ref=args.detector, label=args.label,
-                       layout_ref=args.layout,
+                       layout_ref=args.layout, partner_ref=args.partner,
                        pipeline_options=_pipeline_options(args.set), rotate_deg=args.rotate_deg,
                        profile=args.profile)
     if args.json:
@@ -1138,6 +1138,8 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--no-report", action="store_true", help="do not write reports (exploration)")
     ep.add_argument("--recognizer", help="recognizer version or artifact directory (default: the active model)")
     ep.add_argument("--detector", help="detector version or artifact directory (default: the active model)")
+    ep.add_argument("--partner", help="partner recognizer version or artifact directory (ADR-0041; default: the active "
+                                      "one, if any); such reports are never written to model evaluations")
     ep.add_argument("--layout", help="layout model version or artifact directory (default: the active model); reports "
                                      "with a non-active layout model are never written to model evaluations")
     ep.add_argument("--label", help="suffix for the report name (e.g. a candidate's name)")

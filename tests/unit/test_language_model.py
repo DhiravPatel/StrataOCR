@@ -34,7 +34,7 @@ def rows(steps: list[dict[str, float]]) -> torch.Tensor:
 
 
 def choose(text: str, steps: list[dict[str, float]], weight: float = 0.5) -> str:
-    return WordLanguageModel(weight).choose(text, rows(steps), TOK.tokens, SCRIPTS, TOK.blank_index)
+    return WordLanguageModel(weight).choose(text, [rows(steps)], TOK.tokens, SCRIPTS, TOK.blank_index)
 
 
 def test_search_matches_a_hand_count():
@@ -85,10 +85,10 @@ def test_changed_letters_never_look_more_certain():
     assert aligned_scores("abc", "ab", [0.9]) == [0.9, 0.9]
 
 
-def test_off_by_default_and_checked():
-    assert PipelineConfig().lm_weight is None
-    on = pipeline_config_with({"lm_weight": 0.5})
-    assert on.lm_weight == 0.5 and config_fingerprint(on) != config_fingerprint(PipelineConfig())
+def test_on_by_default_and_checked():
+    assert PipelineConfig().lm_weight == 0.5 and PipelineConfig().use_partner
+    off = pipeline_config_with({"lm_weight": None})
+    assert off.lm_weight is None and config_fingerprint(off) != config_fingerprint(PipelineConfig())
     for bad in (0.0, -1.0, 9.0):
         with pytest.raises(ValueError, match="lm_weight"):
             _check_config(pipeline_config_with({"lm_weight": bad}))
@@ -122,3 +122,57 @@ def test_word_lists_ship_with_the_installed_package():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]
     shipped = {p for pattern in data["strataocr"] for p in (ROOT / "strataocr").glob(pattern)}
     assert set((ROOT / "strataocr/synthetic/lexicon/words").glob("*.txt")) <= shipped
+
+
+def test_two_recognizers_share_the_decision():
+    from strataocr.recognition.language_model import reading_log_probs
+
+    first, second = rows([{"4": 0.55, "9": 0.45}]), rows([{"9": 0.9, "4": 0.1}])
+    lm = WordLanguageModel(0.5)
+    assert lm.choose("4", [first], TOK.tokens, SCRIPTS, TOK.blank_index) == "4"  # alone, numbers stay as read
+    assert lm.choose("4", [first, second], TOK.tokens, SCRIPTS, TOK.blank_index) == "9"
+    assert lm.choose("aक", [first, second], TOK.tokens, SCRIPTS, TOK.blank_index) == "aक"
+    four, nine = (TOK.tokens.index(c) for c in "49")
+    got = reading_log_probs([first, second], [(four,), (nine,)], TOK.blank_index)
+    assert got == pytest.approx([(math.log(0.55) + math.log(0.1)) / 2, (math.log(0.45) + math.log(0.9)) / 2], abs=0.01)
+
+
+def test_partner_must_match_and_is_really_used():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from strataocr.recognition.inference import Recognizer
+    from strataocr.recognition.model import RecognizerConfig, StrataRecNet
+
+    def recognizer(seed: int, height: int = 48) -> Recognizer:
+        torch.manual_seed(seed)
+        cfg = RecognizerConfig(vocab_size=len(TOK.tokens), channels=[8, 8, 8, 8], hidden_size=16, input_height=height)
+        return Recognizer(StrataRecNet(cfg), TOK, SimpleNamespace(), "cpu", 512)
+
+    a, b = recognizer(0), recognizer(1)
+    calls = []
+    real = b.model.forward
+    b.model.forward = lambda *x: calls.append(1) or real(*x)
+    images = [np.random.default_rng(i).integers(0, 255, (48, 80), dtype=np.uint8) for i in range(3)]
+    out = a.recognize(images, language_model=WordLanguageModel(0.5), partner=b)
+    assert calls and len(out) == 3 and all(len(r.char_scores) == len(r.text) for r in out)
+    with pytest.raises(ValueError, match="same vocabulary"):
+        a.recognize(images, language_model=WordLanguageModel(0.5), partner=recognizer(1, 64))
+    with pytest.raises(ValueError, match="partner needs"):
+        a.recognize(images, partner=b)
+
+
+def test_partner_follows_the_settings_and_is_named():
+    from types import SimpleNamespace
+
+    from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.pipeline.profiles import profile_config
+
+    pipe = OCRPipeline.__new__(OCRPipeline)
+    pipe._partner, pipe._partner_ref, pipe.cfg = SimpleNamespace(), SimpleNamespace(), PipelineConfig()
+    assert pipe.partner is pipe._partner and pipe.partner_ref is pipe._partner_ref
+    for cfg in (profile_config("fast"), pipeline_config_with({"use_partner": False}),
+                pipeline_config_with({"lm_weight": None})):
+        pipe.cfg = cfg
+        assert pipe.partner is None and pipe.partner_ref is None

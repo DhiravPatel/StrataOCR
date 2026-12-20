@@ -70,6 +70,7 @@ from strataocr.recognition.language_model import WordLanguageModel
 
 REC_FAMILY = "strataocr-recognition-ctc"
 DET_FAMILY = "strataocr-detection-seg"
+PARTNER_FAMILY = "strataocr-recognition-partner"  # optional second recognizer (ADR-0041)
 LAYOUT_FAMILY = "strataocr-layout-seg"
 CLS_FAMILY = "strataocr-doc-classifier"
 TABLE_FAMILY = "strataocr-table-split"
@@ -129,8 +130,11 @@ class PipelineConfig:
     # way, and words that read better turned become vertical lines after the page's other text. None = off.
     vertical_min_aspect: float | None = None
     # Language model (ADR-0040): weight of a letter-sequence model built from the CC0 word lists that re-ranks the
-    # recognizer's own best readings of uncertain words. None = off.
-    lm_weight: float | None = None
+    # recognizer's own best readings of uncertain words. None = off. Chosen on the REAL validation split: page CER
+    # 0.1765 -> 0.1554, all ten languages better.
+    lm_weight: float | None = 0.5
+    # Let an active partner recognizer (ADR-0041) read every word too. Needs lm_weight; no effect without a partner.
+    use_partner: bool = True
     # Page-level script prior (ADR-0005 amendment 2). Real pages are written in one Indic script plus Latin. When one
     # non-Latin script holds >= page_script_min_share of the page's recognised non-Latin letters (and there are at
     # least page_script_min_letters of them), words containing letters of another non-Latin script are re-read with
@@ -329,6 +333,8 @@ class OCRPipeline:
         classifier_status: str = "unregistered",
         table_model=None,
         table_status: str = "unregistered",
+        partner: Recognizer | None = None,
+        partner_status: str = "unregistered",
     ):
         _check_config(config or PipelineConfig())
         self.table_model = table_model
@@ -339,6 +345,10 @@ class OCRPipeline:
         self.layout = layout
         self.layout_ref = _model_ref(layout.provenance, layout_status) if layout is not None else None
         self.recognizer = recognizer
+        if partner is not None:
+            recognizer.check_partner(partner)
+        self._partner = partner
+        self._partner_ref = _model_ref(partner.provenance, partner_status) if partner is not None else None
         self.cfg = config or PipelineConfig()
         self.det_ref = _model_ref(detector.provenance, det_status)
         self.rec_ref = _model_ref(recognizer.provenance, rec_status)
@@ -349,13 +359,23 @@ class OCRPipeline:
         )
         self._lock = threading.Lock()  # models are not re-entrant across threads on all backends
 
+    @property
+    def partner(self) -> Recognizer | None:
+        """The second recognizer, when there is one and the settings use it."""
+        return self._partner if self.cfg.use_partner and self.cfg.lm_weight is not None else None
+
+    @property
+    def partner_ref(self):
+        return self._partner_ref if self.partner is not None else None
+
     def calibration(self):
         """The word calibration fitted on exactly this detector, recognizer and configuration, or None (ADR-0029)."""
         from strataocr.pipeline.calibration import config_fingerprint, load_calibration
 
         fp = config_fingerprint(self.cfg)
         if self._cal_cache is None or self._cal_cache[0] != fp:
-            cal = load_calibration(self.rec_dir, self.det_ref.checkpoint_sha256, self.rec_ref.checkpoint_sha256, fp)
+            cal = load_calibration(self.rec_dir, self.det_ref.checkpoint_sha256, self.rec_ref.checkpoint_sha256, fp,
+                                   self.partner_ref.checkpoint_sha256 if self.partner_ref else None)
             self._cal_cache = (fp, cal)
         return self._cal_cache[1]
 
@@ -377,6 +397,7 @@ class OCRPipeline:
         detector_ref: str | None = None,
         layout_ref: str | None = None,
         table_ref: str | None = None,
+        partner_ref: str | None = None,
         config: PipelineConfig | None = None,
     ) -> OCRPipeline:
         from strataocr.registry.registry import ModelRegistry
@@ -400,6 +421,11 @@ class OCRPipeline:
 
         rec_dir, rec_status = resolve(recognizer_ref, REC_FAMILY)
         det_dir, det_status = resolve(detector_ref, DET_FAMILY)
+        partner, partner_status = None, "unregistered"
+        if (config is None or (config.use_partner and config.lm_weight is not None)) and (
+                partner_ref or reg.active(PARTNER_FAMILY) is not None):
+            partner_dir, partner_status = resolve(partner_ref, PARTNER_FAMILY)  # optional model
+            partner = Recognizer.from_artifact(partner_dir, device)
         layout, layout_status = None, "unregistered"
         if (config is None or config.use_layout) and (layout_ref or reg.active(LAYOUT_FAMILY) is not None):
             from strataocr.layout.inference import LayoutModel
@@ -432,6 +458,8 @@ class OCRPipeline:
             classifier_status=cls_status,
             table_model=table_model,
             table_status=table_status,
+            partner=partner,
+            partner_status=partner_status,
         )
 
     # ------------------------------------------------------------------ public entry points
@@ -509,7 +537,7 @@ class OCRPipeline:
                 except Exception as exc:  # noqa: BLE001 - an optional extra must not cost the OCR result
                     out_pages[i].warnings.append(Warning_(code="pdf_text_layer_failed", message=type(exc).__name__))
         warnings = []
-        refs = (self.det_ref, self.rec_ref, self.layout_ref, self.cls_ref, self.table_ref)
+        refs = (self.det_ref, self.rec_ref, self.partner_ref, self.layout_ref, self.cls_ref, self.table_ref)
         for ref in (r for r in refs if r is not None):
             if ref.status != "stable":
                 warnings.append(
@@ -541,6 +569,7 @@ class OCRPipeline:
             models={
                 "detector": self.det_ref,
                 "recognizer": self.rec_ref,
+                **({"recognizer_partner": self.partner_ref} if self.partner_ref else {}),
                 **({"layout": self.layout_ref} if self.layout_ref else {}),
                 **({"classifier": self.cls_ref} if self.cls_ref else {}),
                 **({"table": self.table_ref} if self.table_ref else {}),
@@ -623,7 +652,8 @@ class OCRPipeline:
         if not redo:
             return recs
         again = self.recognizer.recognize([crops[i] for i in redo], batch_size=self.cfg.rec_batch_size,
-                                          allowed_scripts=allowed, language_model=self._lm())
+                                          allowed_scripts=allowed, language_model=self._lm(),
+                                          partner=self.partner)
         out = list(recs)
         for i, r in zip(redo, again, strict=True):
             out[i] = r
@@ -672,7 +702,8 @@ class OCRPipeline:
         for pad in self.cfg.rec_tta_pads:
             alt = [crop_word(img, b.polygon, pad, self.cfg.crop_pad_x, upright=u)
                    for b, u in zip(boxes, up, strict=True)]
-            again = self.recognizer.recognize(alt, batch_size=self.cfg.rec_batch_size, language_model=self._lm())
+            again = self.recognizer.recognize(alt, batch_size=self.cfg.rec_batch_size, language_model=self._lm(),
+                                          partner=self.partner)
             for i, r in enumerate(again):
                 if r.text.strip() and r.score > recs[i].score:
                     crops[i], recs[i] = alt[i], r
@@ -836,7 +867,8 @@ class OCRPipeline:
         crops = [crop_word(work, b.polygon, self.cfg.crop_pad, self.cfg.crop_pad_x, upright=up_cut) for b in boxes]
         with self._lock:
             recs = self.recognizer.recognize(crops, batch_size=self.cfg.rec_batch_size,
-                                             language_model=self._lm()) if crops else []
+                                             language_model=self._lm(),
+                                          partner=self.partner) if crops else []
             crops, recs, up_flags = self._tall_words(work, boxes, crops, recs) if crops else (crops, recs, [])
             if crops and self.cfg.rec_tta_pads:
                 crops, recs = self._tta(work, boxes, crops, recs, up_flags)

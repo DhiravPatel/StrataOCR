@@ -36,8 +36,9 @@ PROFILES: dict[str, Profile] = {
         Profile(
             "fast",
             "High volume: no layout model (geometric reading order, rule-based tables), orientation checked only "
-            "along the axis the word boxes suggest.",
-            {"use_layout": False, "orientation_candidates": "axis", "table_reader": "rules"},
+            "along the axis the word boxes suggest, one recognizer only.",
+            {"use_layout": False, "orientation_candidates": "axis", "table_reader": "rules",
+             "use_partner": False},
         ),
         Profile("balanced", "Default. The configuration used for every published evaluation.", {}),
         Profile(

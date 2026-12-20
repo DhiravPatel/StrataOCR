@@ -114,6 +114,8 @@ def fit_calibration(manifest_path: str | Path, split: str = "validation", *, che
         "detector": pipe.det_ref.version, "detector_sha256": pipe.det_ref.checkpoint_sha256,
         "recognizer": pipe.rec_ref.version, "recognizer_sha256": pipe.rec_ref.checkpoint_sha256,
         "profile": pipe.cfg.profile, "config_fingerprint": config_fingerprint(pipe.cfg),
+        **({"partner": pipe.partner_ref.version, "partner_sha256": pipe.partner_ref.checkpoint_sha256}
+           if pipe.partner_ref else {}),
     }
     report_id = hashlib.sha256(json.dumps({"fitted_on": fitted_on, "a": a, "b": b}, sort_keys=True)
                                .encode()).hexdigest()[:16]

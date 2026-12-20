@@ -1,15 +1,17 @@
 # NEXT_SESSION
 
 ## Last completed (session 40, 2026-12-19/20)
-- **Word language model** (T-105, ADR-0040): official real validation page CER 0.1765 → **0.1554**, word recall 0.549 →
-  0.627, all ten languages better. Built and tested, **still off** (`lm_weight`).
-- **`rec-v15-vocab`** (T-104, ADR-0039): rejected as a replacement for RC8 (Gujarati, Hindi and one English page worse).
-- **Next: T-106**, both recognizers together with the language model. Experiment on saved readings: 0.1756 → **0.1395**,
-  all ten languages better. Then switch both on, refit the calibration, measure speed, and read the test split once.
+- **Owner's target: 1 % errors, 100 % of words.** Error breakdown in ADR-0041.
+- **Word language model** (T-105, ADR-0040): on by default. Real validation page CER 0.1765 → **0.1554**.
+- **Partner recognizer** (T-106, ADR-0041): with `rec-v15-vocab` as partner **0.1405**, word recall 0.666. Not served yet.
+- **`rec-v16-partner`** (T-107), trained with old print, is the better partner: **0.1381**, word recall 0.670.
+- **Next:** owner commits; build RC9 (`configs/release/rc9.yaml`; it needs `strata-synth-lines-multiscript-smoke`, which is
+  generated); refit the calibration; measure speed and profiles; read the test split once; refresh the deployment.
+  Then: extra and missing text on pages (about 25 % of the remaining errors).
 - The page-direction check turned one 1689 page upside down with the new recognizer; keep RC8 for page direction.
-- Generated datasets and downloads were deleted. Word lists can be rebuilt from the sources in
+- All generated crop datasets and the downloads were deleted. Word lists can be rebuilt from the sources in
   `strataocr/synthetic/lexicon/words/README.md`.
-- `pytest tests/unit` → 525 passed, 2 skipped.
+- `pytest tests/unit` → 529 passed, 2 skipped.
 
 ## Session 39 (2026-12-19)
 - **T-103 finished: the old-print recognizer is rejected** (ADR-0038). Real validation page CER +0.0007

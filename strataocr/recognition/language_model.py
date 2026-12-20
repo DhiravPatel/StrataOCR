@@ -132,19 +132,42 @@ class WordLanguageModel:
             raise ValueError("the language model weight must be in (0, 5]")
         self.weight = weight
 
-    def choose(self, text: str, row: torch.Tensor, tokens: Sequence[str], scripts: list[str], blank: int) -> str:
-        """``text``: the recognizer's reading; ``row``: its (time, tokens) log-probabilities on the CPU;
-        ``scripts``: script of every token ("blank" for the blank). Returns the best reading, never empty."""
+    def choose(self, text: str, rows: Sequence[torch.Tensor], tokens: Sequence[str], scripts: list[str],
+               blank: int) -> str:
+        """``text``: the first recognizer's reading; ``rows``: (time, tokens) log-probabilities on the CPU, one per
+        recognizer (ADR-0041: every recognizer proposes readings and scores all of them, with equal say);
+        ``scripts``: script of every token ("blank" for the blank). Returns the best reading, never empty.
+        Numbers and marks get no language score, so with one recognizer they stay as read."""
         present = {char_script(c) for c in text} - {"Common", "Inherited"}
-        if len(present) != 1 or any(c.isdigit() for c in text):
+        if len(present) > 1:
             return text
-        script = next(iter(present))
-        model = _model(script)
-        if model is None:
+        plain = not present or any(c.isdigit() for c in text)
+        model = None if plain else _model(next(iter(present)))
+        if model is None and len(rows) == 1:
             return text
-        allowed = [s in ("blank", "Common", "Inherited", script) for s in scripts]
-        readings = [("".join(tokens[k] for k in ids), p) for ids, p in n_best(row, allowed, blank)]
-        return max(readings, key=lambda r: r[1] + model.bonus(r[0], self.weight))[0].strip() or text
+        allowed = [s in ("blank", "Common", "Inherited") or s in present for s in scripts]
+        found = [n_best(row, allowed, blank) for row in rows]
+        if len(rows) == 1:
+            scored = found[0]
+        else:
+            ids = sorted({q for best in found for q, _ in best if q})
+            if not ids:
+                return text
+            scored = list(zip(ids, reading_log_probs(rows, ids, blank), strict=True))
+        readings = [("".join(tokens[k] for k in q), p) for q, p in scored]
+        return max(readings, key=lambda r: r[1] + (model.bonus(r[0], self.weight) if model else 0.0))[0].strip() or text
+
+
+def reading_log_probs(rows: Sequence[torch.Tensor], readings: list[tuple[int, ...]], blank: int) -> list[float]:
+    """Mean over the recognizers of log P(reading | picture), summed over all CTC alignments."""
+    targets = torch.tensor([k for q in readings for k in q], dtype=torch.long)
+    lengths = torch.tensor([len(q) for q in readings])
+    total = torch.zeros(len(readings))
+    for row in rows:
+        steps = torch.full((len(readings),), row.shape[0])
+        total -= torch.nn.functional.ctc_loss(row.unsqueeze(1).expand(-1, len(readings), -1), targets, steps, lengths,
+                                              blank=blank, reduction="none")
+    return (total / len(rows)).tolist()
 
 
 def aligned_scores(old: str, new: str, scores: list[float]) -> list[float]:

@@ -53,7 +53,7 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
                    out_dir: str | Path = "benchmarks/reports/real", recognizer_ref: str | None = None,
                    detector_ref: str | None = None, label: str | None = None, layout_ref: str | None = None,
                    pipeline_options: dict[str, Any] | None = None, rotate_deg: float | None = None,
-                   profile: str = "balanced") -> dict:
+                   profile: str = "balanced", partner_ref: str | None = None) -> dict:
     """Evaluate the served pipeline (active models, or ``recognizer_ref``/``detector_ref``: a registered version or an
     artifact directory) on a page-text split. With a ``label`` the report name gets ``-<label>``; reports for models
     that are not registered are written only to ``out_dir`` (never into an artifact's evaluations).
@@ -91,7 +91,8 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     except ValueError as e:
         raise ValidationFailed(str(e)) from e
     pipe = OCRPipeline.from_registry(artifacts, device=device, recognizer_ref=recognizer_ref,
-                                     detector_ref=detector_ref, layout_ref=layout_ref, config=config)
+                                     detector_ref=detector_ref, layout_ref=layout_ref, config=config,
+                                     partner_ref=partner_ref)
     if rotate_deg is not None and not -45 <= rotate_deg <= 45:
         raise ValidationFailed("rotate_deg must be within [-45, 45]")
     rows: list[dict[str, Any]] = []
@@ -138,12 +139,14 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         by_lang[lang] |= {"cer_ci95": u["cer_ci95"], "ger_ci95": u["ger_ci95"], "aer_ci95": u["aer_ci95"],
                           "comparable": u["comparable"]}
     models = {f: {"version": m.version, "checkpoint_sha256": m.checkpoint_sha256, "status": m.status}
-              for f, m in (("detector", pipe.det_ref), ("recognizer", pipe.rec_ref), ("layout", pipe.layout_ref))
+              for f, m in (("detector", pipe.det_ref), ("recognizer", pipe.rec_ref),
+                           ("recognizer_partner", pipe.partner_ref), ("layout", pipe.layout_ref))
               if m is not None}
     report = {
         "report_version": REPORT_VERSION, "task": "e2e_page", "created_at": datetime.now(UTC).isoformat(),
         "models": models,
-        "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref, "layout": layout_ref},  # None = active
+        "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref, "layout": layout_ref,
+                       "recognizer_partner": partner_ref},  # None = active
         "profile": profile,  # spec v2 §14.2; release decisions use the default (balanced)
         "pipeline_options": dict(sorted((pipeline_options or {}).items())),  # {} = the served default configuration
         "perturbation": ({"rotate_deg": rotate_deg, "direction": "counter-clockwise", "canvas": "expanded",
@@ -187,7 +190,8 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
         from strataocr.registry.registry import ModelRegistry
 
         reg = ModelRegistry(artifacts)
-        served = not pipeline_options and not rotate_deg and profile == DEFAULT_PROFILE and layout_ref is None
+        served = not pipeline_options and not rotate_deg and profile == DEFAULT_PROFILE and layout_ref is None \
+            and partner_ref is None
         for fam_ref in (pipe.det_ref, pipe.rec_ref) if served else ():
             if fam_ref is None or fam_ref.status == "unregistered":
                 continue

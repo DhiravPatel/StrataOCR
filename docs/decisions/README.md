@@ -43,7 +43,8 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0037](ADR-0037-varied-training-words.md) | Varied training words; word clean-up from context | Accepted; RC8 served |
 | [0038](ADR-0038-old-print.md) | Old print in recognizer training data | Model rejected; option opt-in |
 | [0039](ADR-0039-large-vocabulary.md) | Large real vocabulary and a recognizer that keeps vertical position | Model rejected as replacement; planned as second reader |
-| [0040](ADR-0040-word-language-model.md) | Language model that re-ranks uncertain words | Validation gate passed; to be switched on |
+| [0040](ADR-0040-word-language-model.md) | Language model that re-ranks uncertain words | Accepted; on by default |
+| [0041](ADR-0041-partner-recognizer.md) | A second recognizer reads every word | Validation gate passed; partner model not built yet |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

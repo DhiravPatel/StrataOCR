@@ -41,9 +41,11 @@ PRIMARY_METRIC = {  # task -> (path into the evaluation report, higher_is_better
     "table": (("hybrid", "metrics", "cell_structure_f1"), True),  # the pipeline runs the hybrid reader
 }
 DET_FAMILY_NAME, REC_FAMILY_NAME = "strataocr-detection-seg", "strataocr-recognition-ctc"
+PARTNER_FAMILY_NAME = "strataocr-recognition-partner"
 FAMILY_TASK = {
     "strataocr-detection-seg": "detection",
     "strataocr-recognition-ctc": "recognition",
+    "strataocr-recognition-partner": "recognition",
     "strataocr-layout-seg": "layout",
     "strataocr-doc-classifier": "classification",
     "strataocr-table-split": "table",
@@ -641,16 +643,18 @@ class RCBuild:
 
     def real_check(self, name: str, rc: dict, cur: dict | None) -> dict | None:
         """Real-data non-regression check (ADR-0026): the served pipeline with the RC model swapped in vs the active
-        pipeline on the plan's ``real_evaluation`` split (never a test split), paired over books. Detector and
-        recognizer only; None when not configured or not applicable."""
+        pipeline on the plan's ``real_evaluation`` split (never a test split), paired over books. Detector, recognizer
+        and partner recognizer only; None when not configured or not applicable. A first partner (none active yet) is
+        compared with the pipeline without one."""
         spec = self.plan.get("real_evaluation")
-        if not spec or cur is None or rc["family"] not in (DET_FAMILY_NAME, REC_FAMILY_NAME):
+        flags = {DET_FAMILY_NAME: "--detector", REC_FAMILY_NAME: "--recognizer", PARTNER_FAMILY_NAME: "--partner"}
+        if not spec or rc["family"] not in flags or (cur is None and rc["family"] != PARTNER_FAMILY_NAME):
             return None
         if spec.get("split", "validation") == "test":
             raise ValidationFailed("real_evaluation must not use a test split (it drives a decision)")
         manifest = str((self.repo / spec["manifest"]).resolve())
         out = self.rc_dir / "reports" / "real"
-        flag = "--recognizer" if rc["family"] == REC_FAMILY_NAME else "--detector"
+        flag = flags[rc["family"]]
         split = spec.get("split", "validation")
         reports = {}
         for arm, extra in (("active", []), ("rc", [flag, rc["artifact"]])):
@@ -689,7 +693,8 @@ from strataocr.evaluation.benchmark import run_benchmark
 art = {str(self.artifacts)!r}
 out = Path({str(out_dir)!r}); out.mkdir(parents=True, exist_ok=True)
 p = OCRPipeline.from_registry(art, recognizer_ref={refs.get("recognizer")!r}, detector_ref={refs.get("detector")!r},
-                              layout_ref={refs.get("layout")!r}, table_ref={refs.get("table")!r})
+                              layout_ref={refs.get("layout")!r}, partner_ref={refs.get("partner")!r},
+                              table_ref={refs.get("table")!r})
 lay = {str(self.dataset_dir(pe["layout_dataset"]) / "manifest.yaml")!r}
 pages = {str(self.dataset_dir(pe["pages_dataset"]) / "manifest.yaml")!r}
 tables = {str(self.dataset_dir(pe["tables_dataset"]) / "manifest.yaml")!r}

@@ -67,14 +67,21 @@ class Recognizer:
     def recognize(self, images: list[np.ndarray], batch_size: int = 32, beam_width: int = 0,
                   script_consistent: bool = True,
                   allowed_scripts: frozenset[str] | None = None,
-                  language_model: WordLanguageModel | None = None) -> list[RecognitionOutput]:
+                  language_model: WordLanguageModel | None = None,
+                  partner: Recognizer | None = None) -> list[RecognitionOutput]:
         """images: grayscale uint8 line crops (H, W). Returns outputs in input order.
 
         Greedy decoding is script-consistent by default (``decode.script_consistent_decode``): on validation it
         changed only outputs containing a mixed-script word, 62 better vs 8 worse, sign test
         p = 1.8e-11 (2026-12-01). Pass ``script_consistent=False`` for the plain best path.
         ``allowed_scripts`` restricts the output to those scripts (plus Common/Inherited); greedy decoding only.
-        ``language_model`` re-ranks uncertain words (images must be single words); scores stay the recognizer's."""
+        ``language_model`` re-ranks uncertain words (images must be single words); scores stay the recognizer's.
+        ``partner`` (ADR-0041, with ``language_model``) is a second recognizer that reads the same crops: uncertain
+        words, and words the two read differently, go to the reading both and the language model like best."""
+        if partner is not None:
+            if language_model is None:
+                raise ValueError("partner needs language_model")
+            self.check_partner(partner)
         if language_model is not None and beam_width > 1:
             raise ValueError("language_model needs greedy decoding")
         if allowed_scripts is not None and (beam_width > 1 or not script_consistent):
@@ -89,7 +96,8 @@ class Recognizer:
             for k, i in enumerate(idx):
                 batch[k, 0, :, : prepared[i].shape[1]] = prepared[i]
             widths = torch.tensor([prepared[i].shape[1] for i in idx])
-            log_probs = self.model(torch.from_numpy(batch).to(self.device), widths)
+            pixels = torch.from_numpy(batch).to(self.device)
+            log_probs = self.model(pixels, widths)
             lens = torch.clamp(StrataRecNet.output_lengths(widths), max=log_probs.shape[0])
             decoded: list[Decoded]
             if beam_width > 1:
@@ -99,21 +107,30 @@ class Recognizer:
             else:
                 decoded = greedy_decode(log_probs, lens, self.tok)
             if language_model is not None:
-                decoded = self._rerank(decoded, log_probs, lens, language_model)
+                second = partner.model(pixels, widths) if partner is not None else None
+                decoded = self._rerank(decoded, log_probs, lens, language_model, second, allowed_scripts)
             for i, d in zip(idx, decoded, strict=True):
                 results[i] = RecognitionOutput(d.text, d.score, d.min_score, d.char_scores)
         return [r for r in results if r is not None]
 
+    def check_partner(self, partner: Recognizer) -> None:
+        """Both recognizers must see the same pixels and share letters and time steps."""
+        if (partner.tok.tokens != self.tok.tokens or partner.height != self.height
+                or partner.device != self.device):
+            raise ValueError("the partner recognizer needs the same vocabulary, input height and device")
+
     def _rerank(self, decoded: list[Decoded], log_probs: torch.Tensor, lens: torch.Tensor,
-                language_model: WordLanguageModel) -> list[Decoded]:
+                language_model: WordLanguageModel, second: torch.Tensor | None = None,
+                allowed_scripts: frozenset[str] | None = None) -> list[Decoded]:
         if self._scripts is None:
             self._scripts = _token_scripts(self.tok)
-        rows = log_probs.detach().float().cpu()
+        rows = [x.detach().float().cpu() for x in (log_probs, second) if x is not None]
+        other = script_consistent_decode(rows[1], lens, self.tok, allowed_scripts) if len(rows) > 1 else decoded
         out = []
         for b, d in enumerate(decoded):
-            if d.text and d.min_score < CONFIDENT:
-                text = language_model.choose(d.text, rows[: int(lens[b]), b], self.tok.tokens, self._scripts,
-                                             self.tok.blank_index)
+            if d.text and (d.min_score < CONFIDENT or d.text != other[b].text):
+                text = language_model.choose(d.text, [r[: int(lens[b]), b] for r in rows], self.tok.tokens,
+                                             self._scripts, self.tok.blank_index)
                 if text != d.text:
                     scores = aligned_scores(d.text, text, d.char_scores)
                     d = Decoded(text, d.ids, scores, d.score, d.min_score)
