@@ -1,5 +1,17 @@
 # NEXT_SESSION
 
+## In progress (session 41, 2026-12-20)
+- **Real training pages** (T-090, ADR-0042): the owner approved public-domain Wikisource books. Download:
+  `artifacts/logs/run-import-train.sh` (log `import-train.log`, resumes from its cache). The site allows about ten API
+  requests a minute, so requests are batched.
+- **RC9 build** (partner recognizer): `artifacts/logs/rc9-build.log`, `artifacts/rc/rc9-8a5d8dfb`; rerun the command in
+  `configs/release/rc9.yaml` to resume. After activation: refit the calibration, measure speed, read test once.
+- **Then:** `strataocr dataset align-pages --manifest datasets/real/strata-train-wikisource/manifest.yaml --out
+  datasets/real/strata-train-words --id strata-train-words --max-words 100 --partner <rec-v16-partner>`, look at a contact
+  sheet, then `strataocr train --config configs/recognition/v17-real.yaml` (T-108). It uses the RC9 crops
+  `strata-synth-crops-v{1..4}-r9`: do not delete them before it ends.
+- Delete after use: `datasets/real/_cache/wikisource-train`, `strata-train-wikisource`, `strata-train-words`, the r9 sets.
+
 ## Last completed (session 40, 2026-12-19/20)
 - **Owner's target: 1 % errors, 100 % of words.** Error breakdown in ADR-0041.
 - **Word language model** (T-105, ADR-0040): on by default. Real validation page CER 0.1765 → **0.1554**.
@@ -116,7 +128,6 @@ Notes:
 ## Outstanding decisions / inputs for the user
 - Commit session 39.
 - Real annotated newspaper/journal pages (T-040), needed to measure and train for that use case.
-- **T-090:** a source of real, licensed training pages, or annotators.
 - **T-063:** quality targets for P10 (`configs/release/quality-targets.yaml`).
 - **T-077:** spec v2 deviations (upper-case error codes; `readonly` export; AER as the Indic decision metric).
 - Stable promotion (M7) only after P10 can pass.

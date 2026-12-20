@@ -5,6 +5,8 @@ means two different users proofread it. This importer builds a ``strata-pagetext
 lines, no geometry) for page-level end-to-end evaluation only. It is never used for training; the manifest leaves
 ``model_weights_redistribution`` unknown, so the license policy blocks training use.
 
+The separate training set (ADR-0042) is made by ``wikisource_training``; it never contains a book of this one.
+
 Fail-closed rules:
 - the scan's license comes from the file's Commons/local ``extmetadata`` and must be public domain
   (``License == pd`` and ``Copyrighted == False``), CC0, CC BY 4.0 or CC BY-SA 4.0; anything else is skipped;
@@ -53,6 +55,11 @@ _THUMB_RE = re.compile(r"^((?:page\d+-)?)\d+px-")
 INVISIBLE = dict.fromkeys(map(ord, "­​‎‏﻿⁠"))  # soft hyphen, ZWSP, LRM/RLM, BOM, WJ
 SKIP_CLASSES = ("prp-page-qualityheader", "mw-editsection", "reference", "noprint", "mw-cite-backlink",
                 "error", "ws-noexport", "pagenum")
+TRAINING_EVIDENCE = (
+    "Scans: each record's meta.scan_license was read from the file's extmetadata at import; only scans marked public "
+    "domain (License=pd, Copyrighted=False) were accepted. Transcriptions: Wikimedia Terms of Use (CC BY-SA 4.0; older "
+    "revisions CC BY-SA 3.0), contributors credited per record. Training use and redistribution of model weights: "
+    "approved by the repository owner on 2026-12-20 for public-domain books only (ADR-0042); not legal advice.")
 BLOCK_TAGS = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "dd", "dt", "table", "center",
               "blockquote", "pre"}
 VOID_TAGS = {"br", "img", "hr", "meta", "link", "input", "wbr", "col", "area", "source"}
@@ -240,6 +247,28 @@ def _file_license(meta: dict) -> tuple[str | None, str]:
     return None, short or lic or "missing"
 
 
+def book_key(scan_file: str) -> str:
+    """A scan file name without extension, digits and punctuation: volumes, editions and re-uploads of one title share
+    it. Used to keep the books of the evaluation set out of training data, on the safe side."""
+    stem = scan_file.rsplit(".", 1)[0] if "." in scan_file else scan_file
+    return "".join(c for c in normalize(stem).casefold() if unicodedata.category(c)[0] in "LM")
+
+
+def blocked_books(evaluation_manifest: Path) -> set[str]:
+    """``book_key`` of every book in any split of the evaluation set. Fails when there is none."""
+    from strataocr.core.io import safe_join
+    from strataocr.data.manifest import load_manifest, manifest_data_root
+
+    manifest = load_manifest(evaluation_manifest)
+    root = manifest_data_root(evaluation_manifest, manifest)
+    keys = {book_key(json.loads(line)["meta"]["scan_file"])
+            for split in manifest.splits.values()
+            for line in safe_join(root, split.annotations).read_text(encoding="utf-8").splitlines() if line.strip()}
+    if not keys:
+        raise ValidationFailed("the evaluation set names no books: training data cannot be kept apart from it")
+    return keys
+
+
 def load_review(path: Path | None) -> tuple[dict[str, dict[str, str]], str | None]:
     """Human-review exclusions ``{lang: {scan file: reason}}`` and the review file's SHA-256 (for the manifest)."""
     if path is None or not Path(path).is_file():
@@ -396,7 +425,7 @@ def import_language(lang: str, out_root: Path, cache_dir: Path, books_per_split:
 
 
 def write_dataset(out_root: Path, records: dict[str, list[dict]], reports: list[ImportReport], dataset_id: str,
-                  version: str, review_sha256: str | None = None) -> Path:
+                  version: str, review_sha256: str | None = None, training: bool = False) -> Path:
     from strataocr.data.manifest import DatasetManifest, dump_manifest
 
     langs = sorted({r["language"] for recs in records.values() for r in recs})
@@ -412,7 +441,7 @@ def write_dataset(out_root: Path, records: dict[str, list[dict]], reports: list[
         splits[split] = {"annotations": ann.name, "sha256": hashlib.sha256(ann.read_bytes()).hexdigest(),
                          "count": len(recs)}
     scan_licenses = sorted({r["meta"]["scan_license"] for recs in records.values() for r in recs})
-    manifest = DatasetManifest.model_validate({
+    doc: dict = {
         "dataset": {"id": dataset_id, "name": "Wikisource validated pages (real scans, page-level text)",
                     "version": version, "maintainer": "StrataOCR",
                     "description": "Real scanned book pages with twice-proofread (validated) Wikisource "
@@ -456,6 +485,20 @@ def write_dataset(out_root: Path, records: dict[str, list[dict]], reports: list[
             "Scans are rendered by Wikimedia thumbnails at about 1600 px width.",
             "Older typography and book scans; not representative of modern forms, receipts or invoices.",
         ],
-    })
+    }
+    if training:
+        if scan_licenses != [ACCEPTED_LICENSES["pd"]]:
+            raise ValidationFailed("training pages must be public-domain scans only")
+        doc["dataset"] |= {
+            "name": "Wikisource proofread pages for training (public-domain scans, page-level text)",
+            "description": "Public-domain book scans with proofread or validated Wikisource transcriptions, for "
+                           "recognizer training. No book of the evaluation set strata-real-wikisource."}
+        doc["license"] |= {"evidence": TRAINING_EVIDENCE, "model_weights_redistribution": "allowed"}
+        doc["privacy"]["notes"] = "Published books whose scans are public domain."
+        doc["origin"]["source_description"] = ("Wikisource Page: namespace, proofread quality 3 (proofread) or 4 "
+                                               "(validated), scans from Wikimedia Commons or the local wiki")
+        doc["split_policy"]["description"] = ("Book-disjoint (meta.cluster = scan file), and disjoint from every book "
+                                              "of the evaluation set by scan file title.")
+    manifest = DatasetManifest.model_validate(doc)
     (out_root / "manifest.yaml").write_text(dump_manifest(manifest), encoding="utf-8")
     return out_root / "manifest.yaml"

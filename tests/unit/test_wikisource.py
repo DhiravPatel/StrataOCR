@@ -6,12 +6,28 @@ import hashlib
 import io
 import json
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
 
+from strataocr.core.errors import ValidationFailed
 from strataocr.data.validate import validate_dataset
-from strataocr.data.wikisource import ImportReport, _file_license, page_lines, parse_page_number, write_dataset
+from strataocr.data.wikisource import (
+    ImportReport,
+    _file_license,
+    blocked_books,
+    book_key,
+    page_lines,
+    parse_page_number,
+    write_dataset,
+)
+from strataocr.data.wikisource_training import (
+    import_training_language,
+    page_image_url,
+    title_batches,
+    wikitext_lines,
+)
 
 HTML = (
     '<div class="mw-content-ltr mw-parser-output" lang="hi" dir="ltr">'
@@ -122,3 +138,83 @@ def test_review_file_loads_and_is_well_formed(tmp_path):
     with pytest.raises(Exception, match="exclude"):
         load_review(bad)
     assert load_review(None) == ({}, None)
+
+
+def test_training_set_is_public_domain_only_and_allowed_for_training(tmp_path):
+    rec = _record(tmp_path, "hi", "यह एक पुरानी किताब है", "hi:Kitab.pdf", "a")
+    rec["meta"]["scan_license"] = "public domain"
+    man = write_dataset(tmp_path, {"train": [rec], "validation": []}, [], "train-set", "0.1.0", training=True)
+    assert validate_dataset(man, purpose="training-commercial").passed
+    assert "approved by the repository owner" in man.read_text(encoding="utf-8")
+    rec["meta"]["scan_license"] = "CC-BY-4.0"
+    with pytest.raises(ValidationFailed, match="public-domain scans only"):
+        write_dataset(tmp_path, {"train": [rec]}, [], "train-set", "0.1.0", training=True)
+
+
+def test_evaluation_books_are_blocked_by_title(tmp_path):
+    assert book_key("Godan (1936), Vol. 2.pdf") == book_key("Godan Vol 3.djvu")
+    assert book_key("गोदान.pdf") != book_key("गबन.pdf")
+    rec = _record(tmp_path, "hi", "यह एक पुरानी किताब है", "hi:Godan 1.pdf", "a")
+    rec["meta"]["scan_file"] = "Godan 1.pdf"
+    man = write_dataset(tmp_path, {"validation": [rec]}, [], "eval-set", "0.1.0")
+    assert blocked_books(man) == {"godan"}
+    with pytest.raises(ValidationFailed, match="leave out"):
+        import_training_language("hi", tmp_path, tmp_path / "c", 1, 1, set())
+
+
+def test_wikitext_keeps_printed_words_and_marks_doubtful_ones():
+    src = ("<noinclude><pagequality level='3' user='X' />{{rh|4|Title|}}</noinclude>{{c|{{larger|'''Chapter I'''}}}}\n"
+           ":It was {{SIC|teh|the}} [[w:Dog|dog]] of&nbsp;Mr. [[Smith]].<ref>A ''note''.</ref> {{gap}}So lo{{ls}}t, "
+           "10<sup>th</sup><!-- x -->\n{|\n|-\n| align=left | one || two\n|}\n"
+           "[[Category:Dogs]] {{float right|2em|end}}")
+    assert wikitext_lines(src) == ["Chapter I", "It was * * of Mr. Smith. So * *", "one two", "* end", "A note."]
+
+
+def test_title_batches_respect_both_limits():
+    assert [len(b) for b in title_batches(["a"] * 120)] == [50, 50, 20]
+    assert [len(b) for b in title_batches(["क" * 300] * 5)] == [2, 2, 1]
+
+
+def test_page_image_address_comes_from_the_first_page():
+    first = "https://upload.wikimedia.org/x/thumb/a/ab/B.pdf/page1-960px-B.pdf.jpg?utm=1"
+    assert page_image_url(first, 12, 1280) == "https://upload.wikimedia.org/x/thumb/a/ab/B.pdf/page12-1280px-B.pdf.jpg"
+    assert page_image_url("https://upload.wikimedia.org/x/a/ab/B.png", 1, 960) is None
+
+
+def test_training_import_filters_books(tmp_path, monkeypatch):
+    """Evaluation books, freely licensed scans, unknown licences and unproofread pages never reach the training set."""
+    from strataocr.data import wikisource as w
+
+    calls = []
+
+    def api(self, **p):
+        calls.append(p)
+        if p.get("meta"):
+            return {"query": {"proofreadnamespaces": {"page": {"id": 104}},
+                              "proofreadqualitylevels": [{"id": 3, "category": "P"}, {"id": 4, "category": "V"}]}}
+        if p.get("list"):
+            books = (["Godan 2.pdf", "Free.pdf", "Cc.pdf"] if p["cmtitle"].endswith("V")
+                     else ["Once.pdf", "Odd.pdf", "Stale.pdf"])
+            return {"query": {"categorymembers": [{"title": f"पृष्ठ:{b}/७"} for b in books]}}
+        titles = p["titles"].split("|")
+        if p["prop"] == "revisions":
+            return {"query": {"pages": [{"title": t, "revisions": [{"revid": 5, "slots": {"main": {"content":
+                f'<noinclude><pagequality level="{1 if "Stale" in t else 3}" user="" /></noinclude>'
+                + "यह एक पुरानी किताब है। " * 6}}}]} for t in titles]}}
+        lic = {"File:Cc.pdf": ("cc-by-4.0", "True"), "File:Odd.pdf": ("", "True")}
+        return {"query": {"pages": [{"title": t, "imageinfo": [{
+            "width": 960, "mime": "application/pdf",
+            "thumburl": "https://upload.wikimedia.org/thumb/x.pdf/page1-960px-x.pdf.jpg",
+            "extmetadata": {"License": {"value": lic.get(t, ("pd", ""))[0]},
+                            "Copyrighted": {"value": lic.get(t, ("", "False"))[1]}}}]} for t in titles]}}
+
+    monkeypatch.setattr(w.WikiClient, "api", api)
+    jpg = cv2.imencode(".jpg", np.full((1400, 960), 255, np.uint8))[1].tobytes()
+    urls = []
+    monkeypatch.setattr(w.WikiClient, "download", lambda self, url: urls.append(url) or jpg)
+    splits, rep = import_training_language("hi", tmp_path, tmp_path / "c", 10, 5, {"godan"})
+    assert {r["meta"]["scan_file"] for r in splits["train"]} == {"Free.pdf", "Once.pdf"}
+    assert all("/page7-960px-" in u for u in urls)
+    assert rep.rejected["evaluation_book"] == 1 and rep.rejected["not_public_domain"] == 2
+    assert rep.rejected["not_proofread_now"] == 1
+    assert len(calls) == 5  # one for the wiki, one per quality level, one for all scans, one for all texts

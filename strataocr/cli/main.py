@@ -415,25 +415,53 @@ def cmd_models_deactivate(args) -> int:
 
 def cmd_dataset_import_wikisource(args) -> int:
     from strataocr.data.validate import validate_dataset
-    from strataocr.data.wikisource import import_language, load_review, write_dataset
+    from strataocr.data.wikisource import blocked_books, import_language, load_review, write_dataset
+    from strataocr.data.wikisource_training import import_training_language
 
     out = Path(args.out)
     if out.exists() and any(p for p in out.iterdir() if p.name != "_cache"):
         raise StrataError(f"{out} is not empty; choose a new directory or version")
     out.mkdir(parents=True, exist_ok=True)
-    records: dict[str, list[dict]] = {"validation": [], "test": []}
+    records: dict[str, list[dict]] = {"train": [], "validation": [], "test": []}
     reports = []
+    blocked = blocked_books(Path(args.evaluation_manifest)) if args.training else None
     review, review_sha = load_review(Path(args.review) if args.review else None)
     for lang in [x.strip() for x in args.languages.split(",") if x.strip()]:
-        splits, rep = import_language(lang, out, Path(args.cache), args.books_per_split, args.pages_per_book,
-                                      offline=args.offline, exclude=review.get(lang))
+        if blocked is not None:
+            splits, rep = import_training_language(lang, out, Path(args.cache), args.books_per_split,
+                                                   args.pages_per_book, blocked, max_members=args.max_members,
+                                                   offline=args.offline, exclude=review.get(lang))
+        else:
+            splits, rep = import_language(lang, out, Path(args.cache), args.books_per_split, args.pages_per_book,
+                                          offline=args.offline, exclude=review.get(lang),
+                                          max_members=args.max_members)
         for k, v in splits.items():
             records[k].extend(v)
         reports.append(rep)
         print(json.dumps(rep.to_dict(), ensure_ascii=False), flush=True)
-    manifest = write_dataset(out, records, reports, args.id, args.version, review_sha)
-    vr = validate_dataset(manifest, purpose="evaluation")
-    print(f"manifest: {manifest}  validation (evaluation purpose): {'PASS' if vr.passed else 'FAIL'}")
+    manifest = write_dataset(out, records, reports, args.id, args.version, review_sha, training=args.training)
+    purpose = "training-commercial" if args.training else "evaluation"
+    vr = validate_dataset(manifest, purpose="training-commercial" if args.training else "evaluation")
+    print(f"manifest: {manifest}  validation ({purpose} purpose): {'PASS' if vr.passed else 'FAIL'}")
+    for issue in vr.issues[:20]:
+        print(f"  {issue}")
+    return 0 if vr.passed else 4
+
+
+def cmd_dataset_align_pages(args) -> int:
+    from strataocr.data.page_alignment import build_crops
+    from strataocr.data.validate import validate_dataset
+    from strataocr.pipeline.ocr import OCRPipeline
+
+    shard = tuple(int(x) for x in args.shard.split("/"))
+    if len(shard) != 2 or not 0 <= shard[0] < shard[1]:
+        raise SystemExit(f"--shard needs k/n with 0 <= k < n, got {args.shard!r}")
+    pipe = OCRPipeline.from_registry(args.artifacts, device=args.device, partner_ref=args.partner)
+    manifest = build_crops(Path(args.manifest), Path(args.out), pipe, args.id, args.version,
+                           evaluation_manifest=Path(args.evaluation_manifest), max_words=args.max_words,
+                           seed=args.seed, shard=(shard[0], shard[1]))
+    vr = validate_dataset(manifest, purpose="training-commercial")
+    print(f"manifest: {manifest}  validation (training-commercial purpose): {'PASS' if vr.passed else 'FAIL'}")
     for issue in vr.issues[:20]:
         print(f"  {issue}")
     return 0 if vr.passed else 4
@@ -1171,7 +1199,27 @@ def build_parser() -> argparse.ArgumentParser:
     iw.add_argument("--offline", action="store_true", help="use only cached responses (reproduce an import)")
     iw.add_argument("--review", default="configs/datasets/wikisource-review.yaml",
                     help="human-review exclusions {lang: {scan file: reason}} (empty string: none)")
+    iw.add_argument("--training", action="store_true",
+                    help="build a training set instead (ADR-0042): public-domain scans only, also pages proofread "
+                         "once, --books-per-split books per language, never a book of the evaluation set")
+    iw.add_argument("--evaluation-manifest", default="datasets/real/strata-real-wikisource/manifest.yaml",
+                    help="with --training: the evaluation set whose books are left out")
+    iw.add_argument("--max-members", type=int, default=6000, help="page titles listed per quality level")
     iw.set_defaults(fn=cmd_dataset_import_wikisource)
+    ap = ds.add_parser("align-pages", help="cut labelled word crops from a training page-text dataset (ADR-0042)")
+    ap.add_argument("--manifest", required=True, help="dataset made with import-wikisource --training")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--id", required=True)
+    ap.add_argument("--version", default="0.1.0")
+    ap.add_argument("--evaluation-manifest", default="datasets/real/strata-real-wikisource/manifest.yaml",
+                    help="pages that share text with this set are left out")
+    ap.add_argument("--max-words", type=int, default=150, help="words kept per page (misread words first)")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--shard", default="0/1", help="k/n: only every n-th page, starting at k")
+    ap.add_argument("--partner", help="second recognizer used to read the pages")
+    ap.add_argument("--artifacts", default="artifacts")
+    ap.add_argument("--device", default="auto")
+    ap.set_defaults(fn=cmd_dataset_align_pages)
     c = ds.add_parser("card")
     c.add_argument("manifest")
     c.set_defaults(fn=cmd_dataset_card)
