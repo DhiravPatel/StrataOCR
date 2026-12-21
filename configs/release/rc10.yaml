@@ -1,0 +1,35 @@
+# Release candidate 10 (prepared 2026-12-21). Build only from a clean commit:
+#   nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc10.yaml > artifacts/logs/rc10-build.log 2>&1 &
+# Main recognizer trained with real words from public-domain books (T-108, ADR-0042): the recipe of rec-v17-real,
+# read with the served RC9 partner. Needs datasets/real/strata-train-words (strataocr dataset align-pages) and the
+# r9 crop sets (regenerated here when missing). real_evaluation compares with the served pipeline on REAL validation;
+# a significantly worse model is never activated. AFTER activation: refit the calibration, then read test once.
+name: rc10
+smoke_test: false
+activate_if_better: true
+block_on_collapse: true
+replacement_rule: prefer_traceable
+real_evaluation: {manifest: datasets/real/strata-real-wikisource/manifest.yaml, split: validation}
+datasets:
+  - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
+  - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-v1-vocab2.yaml, id: strata-synth-crops-v1-r9, version: 0.5.0}
+  - {base: configs/synthetic/crops-v2-vocab2.yaml, id: strata-synth-crops-v2-r9, version: 0.5.0}
+  - {base: configs/synthetic/crops-v3-vocab2.yaml, id: strata-synth-crops-v3-r9, version: 0.5.0}
+  - {base: configs/synthetic/crops-v4-vocab2.yaml, id: strata-synth-crops-v4-r9, version: 0.5.0}
+  - {base: configs/synthetic/tables-v3-heldout.yaml, id: strata-synth-tables-v3-heldout-rc3, version: 0.1.0,
+     overrides: {seed: 91347}}
+models:
+  - name: recognizer
+    base: configs/recognition/v17-real.yaml
+    non_inferiority_margin: 0.01
+    evaluate:
+      - {dataset: strata-synth-crops-v2-r9, split: test}
+      - {dataset: strata-synth-crops-v1-r9, split: test}
+      - {dataset: strata-synth-crops-v3-r9, split: test}
+      - {dataset: strata-synth-crops-v4-r9, split: test}
+      - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
+pipeline_evaluation:
+  layout_dataset: strata-synth-layout-r2
+  pages_dataset: strata-synth-pages-r2
+  tables_dataset: strata-synth-tables-v3-heldout-rc3

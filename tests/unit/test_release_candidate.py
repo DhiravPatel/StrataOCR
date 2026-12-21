@@ -36,11 +36,13 @@ def test_rewrite_points_regenerated_and_shared_datasets_to_absolute_paths(tmp_pa
         "train_manifest: datasets/synthetic/old-pages/manifest.yaml\n"
         "extra: datasets/synthetic/lines/manifest.yaml\n"
         "absolute: /x/datasets/synthetic/keep/manifest.yaml\n"
+        "real: datasets/real/words/manifest.yaml\n"
     )
     out = b._rewrite(text)
     assert f"train_manifest: {tmp_path / 'ds' / 'new-pages'}/manifest.yaml" in out
     assert f"extra: {(tmp_path / 'repo').resolve()}/datasets/synthetic/lines/manifest.yaml" in out
     assert "absolute: /x/datasets/synthetic/keep/manifest.yaml" in out  # already absolute: untouched
+    assert f"real: {(tmp_path / 'repo').resolve()}/datasets/real/words/manifest.yaml" in out
 
 
 @pytest.mark.parametrize("plan", sorted(__import__("pathlib").Path("configs/release").glob("*.yaml")), ids=str)

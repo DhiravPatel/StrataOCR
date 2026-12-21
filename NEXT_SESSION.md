@@ -1,16 +1,17 @@
 # NEXT_SESSION
 
-## In progress (session 41, 2026-12-20)
-- **Real training pages** (T-090, ADR-0042): the owner approved public-domain Wikisource books. Download:
-  `artifacts/logs/run-import-train.sh` (log `import-train.log`, resumes from its cache). The site allows about ten API
-  requests a minute, so requests are batched.
-- **RC9 build** (partner recognizer): `artifacts/logs/rc9-build.log`, `artifacts/rc/rc9-8a5d8dfb`; rerun the command in
-  `configs/release/rc9.yaml` to resume. After activation: refit the calibration, measure speed, read test once.
-- **Then:** `strataocr dataset align-pages --manifest datasets/real/strata-train-wikisource/manifest.yaml --out
-  datasets/real/strata-train-words --id strata-train-words --max-words 100 --partner <rec-v16-partner>`, look at a contact
-  sheet, then `strataocr train --config configs/recognition/v17-real.yaml` (T-108). It uses the RC9 crops
-  `strata-synth-crops-v{1..4}-r9`: do not delete them before it ends.
-- Delete after use: `datasets/real/_cache/wikisource-train`, `strata-train-wikisource`, `strata-train-words`, the r9 sets.
+## Session 41 (2026-12-20/21)
+- **Real training words** (T-090, T-108, ADR-0042): 4,028 public-domain Wikisource pages, 279,068 labelled word crops.
+  `rec-v17-real`: real validation page CER **0.1381 → 0.1011**, word recall 0.670 → 0.762, all ten languages better.
+  Not served yet; test split not read.
+- **RC9 partner is live** (activated by the build): with the language model 0.1554 → 0.1381. Calibration refit
+  (`ea439c7c8609c856`, validation ECE 0.256 → 0.031).
+- **Next:** owner commits; `nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc10.yaml >
+  artifacts/logs/rc10-build.log 2>&1 &` (needs `datasets/real/strata-train-words` and the r9 crop sets); after
+  activation refit the calibration, read test once, refresh the deployment.
+- **Round 2** (T-109): download running (`artifacts/logs/run-import-train2.sh`, out `strata-train-wikisource-r2`);
+  then align with the RC10 reader and train a recognizer and a partner.
+- Keep `strata-train-words`, the round-1 pages and the r9 crop sets until RC10 is built; delete afterwards.
 
 ## Last completed (session 40, 2026-12-19/20)
 - **Owner's target: 1 % errors, 100 % of words.** Error breakdown in ADR-0041.

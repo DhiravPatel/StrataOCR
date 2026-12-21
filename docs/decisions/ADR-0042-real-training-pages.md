@@ -1,8 +1,8 @@
 # ADR-0042: Real training words from public-domain books
 
 ## Status
-**Proposed (2026-12-20), session 41.** The importer and the aligner are implemented and tested. No model has been judged
-yet.
+**Accepted (2026-12-21), session 41.** The gate passed on real validation (below). The model is not served yet: it must
+come from a clean release build (`configs/release/rc10.yaml`). The test split has not been read.
 
 ## Context
 Every model so far was trained on generated pages only. On real validation the best setup has 13.8 % character errors, and
@@ -44,6 +44,29 @@ are now filtered.
 ## Gate
 Real validation page CER better than the same setup without real words (paired over books, 95 % interval excluding 0) and no
 language significantly worse. Then a release build, one read of the test split, and a new calibration.
+
+## Result (session 41, 2026-12-21)
+Data: 4,028 pages from public-domain books (3,813 train, 215 held out), 279,068 word crops, 88,343 of them words the
+reader had got wrong. Pages skipped: 510 turned, 336 with too few anchors, 4 sharing text with the evaluation set.
+
+`rec-v17-real` (`configs/recognition/v17-real.yaml`, 63,117 steps, random start) on REAL validation, 220 pages, 120 books,
+against the served pipeline (RC8 with the RC9 partner and the language model, 0.1381 / 0.670):
+
+| Pipeline | Page CER | Word recall |
+|---|---|---|
+| Served (RC8 + RC9 partner) | 0.1381 | 0.670 |
+| `rec-v17-real` + RC9 partner | **0.1011** | **0.762** |
+| RC8 + `rec-v17-real` as partner | 0.1059 | 0.750 |
+
+As main recognizer: −0.0371 [−0.0445, −0.0298], word recall +0.092, **all ten languages significantly better** (Gujarati
+−0.073, Hindi −0.065, Malayalam −0.052, Telugu −0.052; least English −0.010). Generated test words are also better
+(crops-v2 test 0.044 → 0.036, crops-v4 0.092 → 0.080). Reports: `benchmarks/reports/real/comparisons/
+v17-main-vs-served-validation.json`, `v17-partner-vs-served-validation.json`.
+
+Per language (page CER): mr 0.059, bn 0.082, kn 0.083, gu 0.085, hi 0.086, ta 0.088, en 0.101, pa 0.106, ml 0.167,
+te 0.196. Malayalam and Telugu remain far behind.
+
+Next (T-109): more pages per book, words placed by the better reader (fewer skipped pages), and a partner trained the same way.
 
 ## Risks
 - The crops come from words our detector finds: pages it cannot read are missing.

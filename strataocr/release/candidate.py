@@ -454,10 +454,10 @@ class RCBuild:
         for spec in self.plan["datasets"]:
             old = yaml.safe_load((self.src / spec["base"]).read_text(encoding="utf-8"))["output_dir"].rstrip("/")
             text = text.replace(old + "/", str(self.dataset_dir(spec["id"])) + "/")
-        # Datasets that are not regenerated (e.g. line datasets, already reproducible) live in the main checkout.
+        # Datasets that are not regenerated (line datasets, real training words) live in the main checkout.
         import re
 
-        return re.sub(r"(?<![\w/.-])datasets/synthetic/", str(self.repo / "datasets" / "synthetic") + "/", text)
+        return re.sub(r"(?<![\w/.-])datasets/(synthetic|real)/", lambda m: f"{self.repo / 'datasets' / m[1]}/", text)
 
     def _manifest(self, ev: dict) -> str:
         if "dataset" in ev:

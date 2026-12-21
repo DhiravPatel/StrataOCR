@@ -45,7 +45,7 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0039](ADR-0039-large-vocabulary.md) | Large real vocabulary and a recognizer that keeps vertical position | Model rejected as replacement; planned as second reader |
 | [0040](ADR-0040-word-language-model.md) | Language model that re-ranks uncertain words | Accepted; on by default |
 | [0041](ADR-0041-partner-recognizer.md) | A second recognizer reads every word | Validation gate passed; partner model not built yet |
-| [0042](ADR-0042-real-training-pages.md) | Real training words from public-domain books | Proposed; importer and aligner done, no model judged yet |
+| [0042](ADR-0042-real-training-pages.md) | Real training words from public-domain books | Accepted; real validation 0.138 → 0.101, RC10 pending |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.
