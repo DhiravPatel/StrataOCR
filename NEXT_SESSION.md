@@ -1,5 +1,15 @@
 # NEXT_SESSION
 
+## Session 42 (2026-12-22/23)
+- **RC10 is live**: real validation 0.1011; **real test, read once: 0.1702** (RC8 0.2369), word recall 0.692.
+  Calibration `57db82d0f1deba86` (fitted before ADR-0043; refit with the margin before RC11 trains).
+- **Round 2 of real words** (T-109): 12,108 pages, ~785,000 crops; `rec-v18-real2` 0.1011 → **0.0959** with the new
+  page-direction margin (T-110, ADR-0043), eight languages better, none worse.
+- **RC11** (`configs/release/rc11.yaml`): main recognizer and partner from the round-2 recipes. After activation:
+  calibration refit, one test read, deployment refresh.
+- The aligner now skips only quarter-turned pages (1,360 deskewed pages were dropped in round 2): rerun it for round 3.
+- Delete after RC11: round-1 pages and words (`strata-train-wikisource`, `strata-train-words`).
+
 ## Session 41 (2026-12-20/21)
 - **Real training words** (T-090, T-108, ADR-0042): 4,028 public-domain Wikisource pages, 279,068 labelled word crops.
   `rec-v17-real`: real validation page CER **0.1381 → 0.1011**, word recall 0.670 → 0.762, all ten languages better.
@@ -10,7 +20,8 @@
   artifacts/logs/rc10-build.log 2>&1 &` (needs `datasets/real/strata-train-words` and the r9 crop sets); after
   activation refit the calibration, read test once, refresh the deployment.
 - **Round 2** (T-109): download running (`artifacts/logs/run-import-train2.sh`, out `strata-train-wikisource-r2`);
-  then align with the RC10 reader and train a recognizer and a partner.
+  then `artifacts/logs/run-r2.sh` (log `r2.log`) aligns with the served reader, trains `rec-v18-real2` and
+  `rec-v18-partner` and compares each with the served pipeline on real validation. The winners still need an RC.
 - Keep `strata-train-words`, the round-1 pages and the r9 crop sets until RC10 is built; delete afterwards.
 
 ## Last completed (session 40, 2026-12-19/20)

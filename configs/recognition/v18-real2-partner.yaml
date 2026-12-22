@@ -1,0 +1,60 @@
+# T-109 / ADR-0041, ADR-0042: partner recognizer trained like rec-v18-real2 from another random start.
+# Judged as partner of the served recognizer on REAL validation against the served partner.
+task: recognition
+experiment:
+  name: rec-v18-partner
+  seed: 46
+  output_dir: artifacts/experiments
+  smoke_test: false
+model:
+  family: strataocr-recognition-partner
+  version: 0.1.0
+  track: strataocr-scratch
+  initialization: random
+  pretrained_weights: false
+  input_height: 48
+  max_width: 1024
+  channels: [32, 64, 128, 256]
+  hidden_size: 512
+  sequence_layers: 2
+  sequence_model: bilstm
+  dropout: 0.1
+  stem_downsample: true
+  height_features: concat
+tokenizer:
+  type: unicode_codepoint
+  vocabulary: configs/recognition/vocab-v1.json
+data:
+  train_manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml
+  train_split: train
+  validation_manifest: datasets/real/strata-train-words-r2/manifest.yaml  # held-out training books, not the evaluation set
+  validation_split: validation
+  max_validation_samples: 4000
+  extra_train:
+    - {manifest: datasets/real/strata-train-words-r2/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v1-r9/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v2-r9/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v3-r9/manifest.yaml, split: train}
+    - {manifest: datasets/synthetic/strata-synth-crops-v4-r9/manifest.yaml, split: train}
+  extra_validation:
+    - {manifest: datasets/synthetic/strata-synth-crops-v3-r9/manifest.yaml, split: validation, max_samples: 1000}
+    - {manifest: datasets/synthetic/strata-synth-crops-v4-r9/manifest.yaml, split: validation, max_samples: 1000}
+  license_purpose: training-commercial
+  workers: 4
+  batch_size: 32
+training:
+  epochs: 3
+  learning_rate: 0.001
+  optimizer: adamw
+  weight_decay: 0.0001
+  scheduler: cosine
+  warmup_steps: 200
+  gradient_clip_norm: 5.0
+  log_interval_steps: 50
+  eval_interval_steps: 2000
+  checkpoint_interval_steps: 500
+  device: auto
+  mixed_precision: false
+evaluation:
+  normalize_unicode: NFC
+  samples_to_log: 16

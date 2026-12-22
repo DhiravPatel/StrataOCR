@@ -113,6 +113,12 @@ def test_words_without_a_token_are_left_out(tmp_path):
     assert "lazy" not in texts and "river" in texts
 
 
+def test_deskewed_pages_are_kept(tmp_path):
+    man = build_crops(_pages(tmp_path), tmp_path / "crops", FakePipe(2.5), "crops", "0.1.0",
+                      evaluation_manifest=_heldout(tmp_path))
+    assert (man.parent / "train.jsonl").read_text("utf-8").strip()
+
+
 def test_refused_pages_and_datasets(tmp_path):
     held = _heldout(tmp_path)
     with pytest.raises(ValidationFailed, match="page_turned"):

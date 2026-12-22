@@ -151,7 +151,9 @@ def page_crops(pipe: OCRPipeline, data: bytes, lines: list[str], lang: str, *, p
     page = pipe.process_bytes(data).pages[0]
     if page.error is not None:
         return [], "page_error"
-    if page.rotation_applied:
+    # rotation_applied also holds the small deskew angle; word polygons are on the original page either way, so only
+    # pages read sideways or upside down are left out
+    if round(page.rotation_applied / 90) % 4:
         return [], "page_turned"
     words = [w for b in page.blocks for ln in b.lines if not ln.rotation for w in ln.words]
     ref = normalize(" ".join(lines)).split()

@@ -116,6 +116,10 @@ class PipelineConfig:
     # Early accept: if the upright reading scores >= this, only 180 is still checked (90/270 skipped). Chosen on
     # validation (max 0-degree score of a rotated page 0.737). Skipping 180 as well failed 1/84 held-out trials.
     orientation_accept: float = 0.80
+    # A page is turned only when the turned reading scores at least this much above the upright one: near-ties are
+    # noise (a 1689 page read 0.4814 upright and 0.4816 upside down with rec-v18-real2). On real validation the upright
+    # page beat the upside-down one by >= 0.05 (ADR-0043).
+    orientation_margin: float = 0.02
     rec_batch_size: int = 64
     # Recognition test-time augmentation (spec v2 §14.2 "accurate"): every word is read again with each of these
     # vertical crop paddings, and the reading with the highest recognizer score is kept. () = off.
@@ -754,7 +758,9 @@ class OCRPipeline:
                 with self._lock:
                     bx = self._detect(img)
             score = self._sample_score(img, bx)
-            if best is None or score > best[0]:
+            # a turn must beat the upright reading clearly; between turns the higher score wins
+            need = self.cfg.orientation_margin if best is not None and best[1] == 0 else 0.0
+            if best is None or score > best[0] + need:
                 best = (score, k, img, bx)
         timings["orientation"] = (time.perf_counter() - t) * 1000
         assert best is not None

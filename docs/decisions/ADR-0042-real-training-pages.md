@@ -68,6 +68,13 @@ te 0.196. Malayalam and Telugu remain far behind.
 
 Next (T-109): more pages per book, words placed by the better reader (fewer skipped pages), and a partner trained the same way.
 
+## Round 2 (T-109, session 42, 2026-12-22/23)
+12,108 pages (12 per book, up to 160 books per language), placed by the RC10 reader: 10,128 training pages, about 785,000
+word crops. `rec-v18-real2` (109,398 steps) against RC10 on real validation, both with the page-direction margin
+(ADR-0043): 0.1011 → **0.0959**, −0.0051 [−0.0071, −0.0032], word recall 0.762 → 0.775, eight languages better, none worse.
+1,360 pages were skipped as "turned" only because of the small deskew angle; from now on only quarter turns are skipped.
+RC11 (`configs/release/rc11.yaml`) builds it together with a partner trained the same way.
+
 ## Risks
 - The crops come from words our detector finds: pages it cannot read are missing.
 - Transcribers may modernise spelling or use straight quotation marks, so a few labels differ from the print.
