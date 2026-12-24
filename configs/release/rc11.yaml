@@ -8,7 +8,7 @@ name: rc11
 smoke_test: false
 activate_if_better: true
 block_on_collapse: true
-replacement_rule: prefer_traceable
+replacement_rule: real_first
 real_evaluation: {manifest: datasets/real/strata-real-wikisource/manifest.yaml, split: validation}
 datasets:
   - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}

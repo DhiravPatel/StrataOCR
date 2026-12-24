@@ -47,6 +47,7 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0041](ADR-0041-partner-recognizer.md) | A second recognizer reads every word | Validation gate passed; partner model not built yet |
 | [0042](ADR-0042-real-training-pages.md) | Real training words from public-domain books | Accepted; real validation 0.138 → 0.101, RC10 live (0.101) |
 | [0043](ADR-0043-orientation-margin.md) | A page is turned only when the turn clearly reads better | Accepted |
+| [0044](ADR-0044-real-validation-decides.md) | Real validation decides release activations | Accepted |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

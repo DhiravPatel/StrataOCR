@@ -5,8 +5,10 @@
   Calibration `57db82d0f1deba86` (fitted before ADR-0043; refit with the margin before RC11 trains).
 - **Round 2 of real words** (T-109): 12,108 pages, ~785,000 crops; `rec-v18-real2` 0.1011 → **0.0959** with the new
   page-direction margin (T-110, ADR-0043), eight languages better, none worse.
-- **RC11** (`configs/release/rc11.yaml`): main recognizer and partner from the round-2 recipes. After activation:
-  calibration refit, one test read, deployment refresh.
+- **RC11 recognizer live** via `release decide --rule real_first` (ADR-0044): real validation **0.0959**. The RC11
+  partner (−0.0096 more on real) is kept back by the 0.01 synthetic margin: owner decision.
+  Real test (read once) 0.1702 → **0.1658**, word recall 0.703; calibration `642a902766620823` (test ECE 0.032).
+  Test en 0.42 and ta 0.31 come from a few pages (wide CIs); look for the cause on validation, never tune on test.
 - The aligner now skips only quarter-turned pages (1,360 deskewed pages were dropped in round 2): rerun it for round 3.
 - Delete after RC11: round-1 pages and words (`strata-train-wikisource`, `strata-train-words`).
 

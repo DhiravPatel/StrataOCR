@@ -149,6 +149,31 @@ def test_prefer_traceable_rule_replaces_only_untraceable_models_within_margin():
             validate_replacement_settings(bad)
 
 
+def test_real_first_rule_lets_real_validation_decide_within_the_synthetic_margin():
+    """ADR-0044: a recognizer trained on real words reads real pages better and generated words slightly worse."""
+    from strataocr.release.candidate import replacement_decision
+
+    plan = {"replacement_rule": "real_first"}
+    rec = {"name": "recognizer", "non_inferiority_margin": 0.01}
+
+    def dec(verdict, better=False, point=0.0031, model=rec, active_tr=True, evidence=None):
+        return replacement_decision(better, evidence, plan, model, higher=False, active_traceable=active_tr,
+                                    rc_traceable=True, real_verdict=verdict, point_change=point)
+
+    assert dec("better")["activate"] is True  # RC11: synthetic CER +0.0031, real significantly better
+    assert dec("better", point=0.02)["activate"] is False  # too much worse on generated words
+    assert dec("better", model={"name": "recognizer"})["activate"] is False  # no margin -> closed
+    paired = {"test": "paired_bootstrap", "ci95": [0.001, 0.012], "warnings": []}
+    assert dec("better", evidence=paired)["activate"] is False  # paired worst case +0.012 beats the point change
+    assert dec("worse", better=True)["activate"] is False  # real regression always blocks
+    assert dec("within_noise")["activate"] is False  # falls back to prefer_traceable: traceable active stays
+    assert dec("within_noise", better=True)["activate"] is True
+    assert dec(None, active_tr=False, evidence=paired | {"ci95": [-0.001, 0.004]})["activate"] is True
+    col = {"test": "paired_bootstrap", "ci95": [-0.01, 0.0],
+           "warnings": ["per_language x: 0.1 -> 0.6 (significantly worse); the aggregate metric can hide this"]}
+    assert dec("better", better=True, evidence=col)["activate"] is False  # a collapse still blocks
+
+
 def test_interrupted_training_stage_is_resumed_not_restarted(tmp_path):
     """RC builds take hours: an interrupted stage continues from its checkpoint (tracker status decides)."""
     import os

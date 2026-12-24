@@ -1,0 +1,145 @@
+{
+  "accepted": true,
+  "created_at": "2026-12-22T22:19:15.630623+00:00",
+  "fit": {
+    "calibrated": {
+      "brier": 0.1469,
+      "ece": 0.0246
+    },
+    "raw": {
+      "brier": 0.2148,
+      "ece": 0.2188
+    },
+    "reliability": [
+      {
+        "accuracy": 0.0704,
+        "bin": "0.0-0.1",
+        "mean_confidence": 0.0682,
+        "words": 568
+      },
+      {
+        "accuracy": 0.078,
+        "bin": "0.1-0.2",
+        "mean_confidence": 0.1478,
+        "words": 821
+      },
+      {
+        "accuracy": 0.176,
+        "bin": "0.2-0.3",
+        "mean_confidence": 0.2554,
+        "words": 824
+      },
+      {
+        "accuracy": 0.2997,
+        "bin": "0.3-0.4",
+        "mean_confidence": 0.3565,
+        "words": 1792
+      },
+      {
+        "accuracy": 0.4462,
+        "bin": "0.4-0.5",
+        "mean_confidence": 0.4532,
+        "words": 2972
+      },
+      {
+        "accuracy": 0.5657,
+        "bin": "0.5-0.6",
+        "mean_confidence": 0.5496,
+        "words": 3385
+      },
+      {
+        "accuracy": 0.69,
+        "bin": "0.6-0.7",
+        "mean_confidence": 0.6521,
+        "words": 3681
+      },
+      {
+        "accuracy": 0.7757,
+        "bin": "0.7-0.8",
+        "mean_confidence": 0.7536,
+        "words": 5172
+      },
+      {
+        "accuracy": 0.8735,
+        "bin": "0.8-0.9",
+        "mean_confidence": 0.8552,
+        "words": 9005
+      },
+      {
+        "accuracy": 0.9158,
+        "bin": "0.9-1.0",
+        "mean_confidence": 0.9378,
+        "words": 10184
+      }
+    ],
+    "word_accuracy": 0.7231,
+    "words": 38404
+  },
+  "fit_by_language": {
+    "bn": {
+      "brier": 0.13,
+      "ece": 0.0733
+    },
+    "en": {
+      "brier": 0.0978,
+      "ece": 0.0298
+    },
+    "gu": {
+      "brier": 0.1482,
+      "ece": 0.0462
+    },
+    "hi": {
+      "brier": 0.117,
+      "ece": 0.0555
+    },
+    "kn": {
+      "brier": 0.1865,
+      "ece": 0.0471
+    },
+    "ml": {
+      "brier": 0.2283,
+      "ece": 0.1885
+    },
+    "mr": {
+      "brier": 0.103,
+      "ece": 0.094
+    },
+    "pa": {
+      "brier": 0.1353,
+      "ece": 0.059
+    },
+    "ta": {
+      "brier": 0.1715,
+      "ece": 0.0553
+    },
+    "te": {
+      "brier": 0.2165,
+      "ece": 0.1317
+    }
+  },
+  "fitted_on": {
+    "config_fingerprint": "f4a47ec5b258da8def448c5af5e3914014f5a6606e7d90e8435fb8dbb86a8f02",
+    "dataset": {
+      "id": "strata-real-wikisource",
+      "split": "validation",
+      "split_annotations_sha256": "4981c6de2eb584e002966f640c3e3ea728a92a826d3c9ed69129017ac9ac36c3",
+      "version": "0.2.0"
+    },
+    "detector": "0.1.0+rc5-detector-20261203-031052",
+    "detector_sha256": "7c5e4dc45b0cc790dd2ae8300ffc760b1ff851774200e7608ab2ca783ec2a506",
+    "partner": "0.1.0+rc9-partner-20261220-073421",
+    "partner_sha256": "8ef168ec3f030951f60af1873c5f77b17aeaa44823baaf4c9089a1b23eab2333",
+    "profile": "balanced",
+    "recognizer": "0.1.0+rc10-recognizer-20261221-132813",
+    "recognizer_sha256": "c3b350ed3df025ea8e799fc40fd3c76df684c1d2362b0cc7661497e657e46a69"
+  },
+  "method": "Platt scaling on the logit of the raw word score: p = sigmoid(a * logit(score) + b)",
+  "params": {
+    "a": 0.52271,
+    "b": -1.397166
+  },
+  "rejection_reasons": [],
+  "report_id": "6ce671cc7ac194f4",
+  "target": "word matches a reference word (multiset, NFC, whitespace tokens), as page word recall",
+  "version": "word-platt-v1"
+}

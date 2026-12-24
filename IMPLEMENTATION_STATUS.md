@@ -1,10 +1,11 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-21 (session 41). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-24 (session 42). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models were trained only on
 synthetic data until session 41; since then a recognizer is also trained on **real words from public-domain books**
-(ADR-0042): real validation page CER 0.138 → **0.101**, word recall 0.670 → 0.762 (not served until RC10). Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
+(ADR-0042): served since RC10/RC11: real validation page CER 0.138 → **0.096**, real test (read once) 0.237 (RC8) → **0.166**,
+word recall 0.502 → 0.703. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
 languages, 120 books per split).
 - **Real-page quality is much better but still not good enough to claim support.** The served pipeline has real test
   page CER **0.236** (word recall 0.502; `accurate` profile 0.231). It is the RC5 detector, **RC8 recognizer**

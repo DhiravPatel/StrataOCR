@@ -113,7 +113,7 @@ def resumable_run(exp_dir: Path, tracking_db: Path) -> Path | None:
     return next((d for d in runs if d.name not in completed), None)
 
 
-REPLACEMENT_RULES = ("strict", "prefer_traceable")
+REPLACEMENT_RULES = ("strict", "prefer_traceable", "real_first")
 MAX_NON_INFERIORITY_MARGIN = 0.05  # metric units; a plan may not tolerate a larger possible loss
 
 
@@ -169,7 +169,8 @@ def validate_replacement_settings(plan: dict) -> None:
 
 
 def replacement_decision(better: bool, evidence: dict | None, plan: dict, model: dict, *, higher: bool,
-                         active_traceable: bool, rc_traceable: bool) -> dict:
+                         active_traceable: bool, rc_traceable: bool, real_verdict: str | None = None,
+                         point_change: float | None = None) -> dict:
     """Decide whether an RC model replaces the active one (ADR-0019, amended 2026-11-30).
 
     - ``strict`` (default): the RC must be at least as good on the aggregate primary metric.
@@ -177,16 +178,34 @@ def replacement_decision(better: bool, evidence: dict | None, plan: dict, model:
       active model that is *not* traceable when it is non-inferior: the worst-case bound of the paired 95% CI of
       (RC - active) loses at most the model's ``non_inferiority_margin``. Without paired evidence or a margin this
       path is closed. It cannot replace a traceable model, so it cannot be used to drift accuracy down step by step.
-    A significant collapse of a breakdown group blocks either path (unless ``block_on_collapse: false``)."""
+    - ``real_first`` (ADR-0044): when the plan's real evaluation finds the RC significantly better, that decides,
+      provided the synthetic primary metric loses at most ``non_inferiority_margin`` (paired worst case, else the
+      point change). Significantly worse on real never activates. Otherwise ``prefer_traceable`` applies.
+    A significant collapse of a breakdown group blocks every path (unless ``block_on_collapse: false``)."""
     rule = plan.get("replacement_rule", "strict")
     if rule not in REPLACEMENT_RULES:
         raise ValidationFailed(f"replacement_rule must be one of {', '.join(REPLACEMENT_RULES)}")
     collapses = [w for w in (evidence or {}).get("warnings", []) if "hide" in w]
     margin = model.get("non_inferiority_margin")
     bound = worst_case_bound(evidence, higher)
-    if better:
+    guard = bound if bound is not None else point_change
+    if rule == "real_first" and real_verdict == "worse":
+        eligible, reason = False, "significantly worse on real validation"
+    elif rule == "real_first" and real_verdict == "better":
+        if better:
+            eligible, reason = True, "significantly better on real validation and at least as good on synthetic"
+        elif margin is None or guard is None:
+            eligible, reason = False, "better on real validation, but no synthetic non-inferiority margin or evidence"
+        elif (guard >= -margin) if higher else (guard <= margin):
+            eligible = True
+            reason = (f"significantly better on real validation; synthetic change {guard:+.6f} within margin "
+                      f"{margin}")
+        else:
+            eligible = False
+            reason = f"better on real validation, but synthetic change {guard:+.6f} exceeds margin {margin}"
+    elif better:
         eligible, reason = True, "at least as good on the aggregate primary metric"
-    elif rule != "prefer_traceable":
+    elif rule == "strict":
         eligible, reason = False, "worse on the aggregate primary metric (strict rule)"
     elif active_traceable:
         eligible, reason = False, "worse on aggregate and the active model is already traceable"
@@ -211,12 +230,13 @@ def replacement_decision(better: bool, evidence: dict | None, plan: dict, model:
 
 
 def redecide(rc_dir: Path, artifacts: Path, *, rule: str | None = None, margins: dict[str, float] | None = None,
-             apply: bool = False) -> list[dict]:
+             apply: bool = False, repo: Path | None = None) -> list[dict]:
     """Re-apply a replacement rule to an RC's recorded comparison evidence without retraining. A model whose active
     version changed since the RC compared it is skipped (its evidence is stale). With ``apply`` the eligible RC
     models are activated (audited as ``release-decide``). The result is written next to the RC state."""
     from strataocr.registry.registry import ModelRegistry
 
+    rc_dir, artifacts = rc_dir.resolve(), artifacts.resolve()  # real checks run with the worktree as cwd
     state = json.loads((rc_dir / "state.json").read_text(encoding="utf-8"))
     plan = yaml.safe_load((rc_dir / "plan.yaml").read_text(encoding="utf-8"))
     if rule is not None:
@@ -241,11 +261,21 @@ def redecide(rc_dir: Path, artifacts: Path, *, rule: str | None = None, margins:
         higher = bool(d["higher_is_better"])
         rc_val, cur_val = d["rc_value"], d["active_value"]
         better = cur_val is None or (rc_val >= cur_val if higher else rc_val <= cur_val)
-        rc_tr, rc_why = traceability(reg.get(d["family"], d["rc_version"])["artifact_dir"])
+        rc_art = reg.get(d["family"], d["rc_version"])["artifact_dir"]
+        rc_tr, rc_why = traceability(rc_art)
         cur_tr, cur_why = traceability(cur["artifact_dir"]) if cur else (False, "none active")
+        real = None
+        if plan.get("replacement_rule") == "real_first":
+            b = RCBuild(repo or Path.cwd(), rc_dir / "plan.yaml", artifacts)
+            b.rc_dir, b.state = rc_dir, state
+            b.plan = plan
+            real = b.real_check(d["model"], {"family": d["family"], "artifact": str(rc_art),
+                                             "version": d["rc_version"]}, cur)
         dec = replacement_decision(better, d.get("evidence"), plan, models.get(d["model"], {}), higher=higher,
-                                   active_traceable=cur_tr, rc_traceable=rc_tr)
-        row |= dec | {"metric": d["metric"], "rc_value": rc_val, "active_value": cur_val,
+                                   active_traceable=cur_tr, rc_traceable=rc_tr,
+                                   real_verdict=(real or {}).get("verdict"),
+                                   point_change=None if cur_val is None else rc_val - cur_val)
+        row |= dec | {"real_evaluation": real} | {"metric": d["metric"], "rc_value": rc_val, "active_value": cur_val,
                       "rc_provenance": rc_why, "active_provenance": cur_why, "applied": False}
         if apply and dec["activate"]:
             reg.activate(d["family"], d["rc_version"], actor="release-decide")
@@ -605,10 +635,15 @@ class RCBuild:
                     self.log(f"comparison evidence unavailable for {m['name']}: {type(exc).__name__}")
             rc_tr, rc_why = traceability(rc["artifact"])
             cur_tr, cur_why = traceability(cur["artifact_dir"]) if cur is not None else (False, "none active")
+            real_first = self.plan.get("replacement_rule") == "real_first"
+            real = self.real_check(m["name"], rc, cur) if real_first else None
+            point = None if cur_val is None else (rc_val - cur_val)
             dec = replacement_decision(better, evidence, self.plan, m, higher=higher, active_traceable=cur_tr,
-                                       rc_traceable=rc_tr)
+                                       rc_traceable=rc_tr, real_verdict=(real or {}).get("verdict"),
+                                       point_change=point)
             activate, blocked, collapses = dec["activate"], dec["blocked_by_collapse"], dec["collapses"]
-            real = self.real_check(m["name"], rc, cur) if activate else None
+            if not real_first and activate:
+                real = self.real_check(m["name"], rc, cur)
             if real is not None and real.get("verdict") == "worse":
                 activate = False
                 dec = {**dec, "reason": dec["reason"] + "; blocked: significantly worse on real "

@@ -901,7 +901,8 @@ def cmd_release_decide(args) -> int:
             margins[name.strip()] = float(val)
         except ValueError as exc:
             raise StrataError(f"--margin expects name=value, got {item!r}") from exc
-    rows = redecide(Path(args.rc_dir), Path(args.artifacts), rule=args.rule, margins=margins, apply=args.apply)
+    rows = redecide(Path(args.rc_dir), Path(args.artifacts), rule=args.rule, margins=margins, apply=args.apply,
+                    repo=Path.cwd())
     if args.json:
         _print(rows, True)
     else:
@@ -1389,7 +1390,7 @@ def build_parser() -> argparse.ArgumentParser:
     rb.set_defaults(fn=cmd_release_build_rc)
     rd = rel.add_parser("decide", help="re-apply a replacement rule to a finished RC's recorded paired evidence")
     rd.add_argument("--rc-dir", required=True, help="artifacts/rc/<name>-<commit>")
-    rd.add_argument("--rule", choices=["strict", "prefer_traceable"])
+    rd.add_argument("--rule", choices=["strict", "prefer_traceable", "real_first"])
     rd.add_argument("--margin", action="append", help="per-model non-inferiority margin, e.g. detector=0.01")
     rd.add_argument("--apply", action="store_true", help="activate eligible RC models (audited)")
     rd.set_defaults(fn=cmd_release_decide)
