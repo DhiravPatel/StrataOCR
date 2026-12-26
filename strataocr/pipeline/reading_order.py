@@ -12,6 +12,7 @@ need the planned learned layout model.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -73,6 +74,39 @@ def group_lines(boxes: list[Box], gap_factor: float = 2.5) -> list[LineGroup]:
     for ln in lines:
         ln.word_indices.sort(key=lambda k: boxes[k].x0)
     return lines
+
+
+def drop_noise_lines(groups: list[LineGroup], scores: list[float], min_score: float) -> tuple[list[LineGroup], int]:
+    """Lines whose mean word score is at least ``min_score``, and how many were dropped (ADR-0045). A page that would
+    lose more than three quarters of its words keeps everything: there the page is hard to read, not noisy."""
+    keep = [g for g in groups if float(np.mean([scores[k] for k in g.word_indices])) >= min_score]
+    if 4 * sum(len(g.word_indices) for g in keep) < sum(len(g.word_indices) for g in groups):
+        return groups, 0
+    return keep, len(groups) - len(keep)
+
+
+def trim_edge_marks(groups: list[LineGroup], boxes: list[Box], texts: list[str], scores: list[float],
+                    min_score: float) -> tuple[list[LineGroup], int]:
+    """Lines without the words at either end that hold no letter or digit and score below ``min_score``: specks and
+    rules read as punctuation (ADR-0045). A line made only of such words goes. Also returns the words removed."""
+    def speck(k: int) -> bool:
+        return scores[k] < min_score and not any(c.isalnum() for c in texts[k])
+
+    out: list[LineGroup] = []
+    removed = 0
+    for g in groups:
+        ids = g.word_indices
+        lo, hi = 0, len(ids)
+        while lo < hi and speck(ids[lo]):
+            lo += 1
+        while hi > lo and speck(ids[hi - 1]):
+            hi -= 1
+        removed += len(ids) - (hi - lo)
+        if hi - lo == len(ids):
+            out.append(g)
+        elif hi > lo:
+            out.append(_line(ids[lo:hi], boxes))
+    return out, removed
 
 
 def split_at_gutters(
@@ -160,6 +194,69 @@ def split_at_gutters(
     return out
 
 
+def split_at_known_gutters(groups: list[LineGroup], boxes: list[Box], *, min_witnesses: int = 3, reach: float = 25.0,
+                           min_gap: float = 0.3, min_side: float = 6.0, short_side: float | None = None,
+                           short_witnesses: int = 6, eligible: list[bool] | None = None) -> list[LineGroup]:
+    """Split lines that still run across a gutter their neighbours stop at (ADR-0030 amendment 1).
+
+    ``split_at_gutters`` asks that a gutter be clearly wider than the line's other spaces, which justified lines with
+    wide word spaces fail. One such line reads as a full-width heading and breaks the column order around it. Here
+    the evidence comes from the rows near it: a gap (>= ``min_gap`` x the median word height, ``min_side`` x of text
+    on both sides) is a gutter when at least ``min_witnesses`` rows within ``reach`` x the median height already have
+    two lines side by side with their gap at the same place. Split lines are witnesses for the next round.
+
+    The last line of a paragraph can be shorter than that. ``short_side``: one of the two sides may be as short as this
+    x the median height when at least ``short_witnesses`` rows show the gutter and the gap covers most (60 %) of
+    theirs. An ordinary space in a heading above the columns, before the last word of a ragged line or after the number
+    of a list item does not. None = off."""
+    if not groups or not boxes:
+        return groups
+    med_h = float(np.median([b.h for b in boxes])) or 1.0
+    flags = list(eligible) if eligible is not None else [True] * len(groups)
+    out = list(groups)
+    changed = True
+    while changed:
+        changed = False
+        seen: list[tuple[float, float, float]] = []  # (gap start, gap end, height on the page)
+        for g in out:
+            right = [o.box for o in out if g.box is not None and o.box is not None and o.box.x0 >= g.box.x1
+                     and min(o.box.y1, g.box.y1) - max(o.box.y0, g.box.y0) >= 0.5 * min(o.box.h, g.box.h)]
+            if right and g.box is not None:
+                near = min(right, key=lambda b: b.x0)
+                if near.x0 - g.box.x1 <= 3 * med_h and min(near.x1 - near.x0, g.box.x1 - g.box.x0) >= min_side * med_h:
+                    seen.append((g.box.x1, near.x0, (g.box.cy + near.cy) / 2))
+        if len(seen) < min_witnesses:
+            break
+        nxt: list[LineGroup] = []
+        nxt_flags: list[bool] = []
+        for g, ok in zip(out, flags, strict=True):
+            cut = None
+            if ok and g.box is not None:
+                ids = g.word_indices
+                for n in range(1, len(ids)):
+                    a, b = max(boxes[k].x1 for k in ids[:n]), boxes[ids[n]].x0
+                    less, more = sorted((a - g.box.x0, g.box.x1 - b))
+                    short = less < min_side * med_h
+                    if b - a < min_gap * med_h or more < min_side * med_h or (
+                            short and (short_side is None or less < short_side * med_h)):
+                        continue
+                    need, share, size = (short_witnesses, 0.6, max) if short else (min_witnesses, 0.5, min)
+                    hits = sum(abs(y - g.box.cy) <= reach * med_h
+                               and min(b, x1) - max(a, x0) >= share * size(b - a, x1 - x0) for x0, x1, y in seen)
+                    if hits >= need:
+                        cut = n
+                        break
+            if cut is None:
+                nxt.append(g)
+                nxt_flags.append(ok)
+            else:
+                nxt += [_line(g.word_indices[:cut], boxes), _line(g.word_indices[cut:], boxes)]
+                nxt_flags += [ok, ok]
+                changed = True
+        out, flags = nxt, nxt_flags
+    return out
+
+
 def _line(ids: list[int], boxes: list[Box]) -> LineGroup:
     box = boxes[ids[0]]
     for k in ids[1:]:
@@ -203,16 +300,29 @@ def topological_order(boxes: list[Box], min_overlap: float = 0.2) -> list[int]:
     ``a`` comes before ``b`` when (1) they overlap horizontally (by at least ``min_overlap`` of the narrower
     width) and ``a`` is higher, or (2) ``a`` lies left of ``b`` and no third box between them vertically
     overlaps both horizontally (a full-width heading between two column sections separates them). Ties
-    (and any cycle) resolve top-to-bottom, left-to-right."""
+    (and any cycle) resolve top-to-bottom, left-to-right.
+
+    Two cases count as horizontal overlap although the boxes hardly share any width (ADR-0030 amendment 2): a short
+    heading over the gutter of the columns below or above it (``_headings_as_wide_as_columns``), and a box that lies
+    wholly above another, touches its width at all and does not continue a column at its left."""
     n = len(boxes)
     if n <= 1:
         return list(range(n))
-    x0 = np.array([b.x0 for b in boxes])
-    x1 = np.array([b.x1 for b in boxes])
-    cy = np.array([b.cy for b in boxes])
+    x0, x1 = _headings_as_wide_as_columns(boxes)
+    y0 = np.array([b.y0 for b in boxes])
+    y1 = np.array([b.y1 for b in boxes])
+    cy = (y0 + y1) / 2
+    height = np.maximum(y1 - y0, 1e-6)
     width = np.maximum(x1 - x0, 1e-6)
     ov = np.minimum(x1[:, None], x1[None, :]) - np.maximum(x0[:, None], x0[None, :])
     xov = ov >= min_overlap * np.minimum(width[:, None], width[None, :])
+    lower = np.minimum(height[:, None], height[None, :])
+    beside = np.minimum(y1[:, None], y1[None, :]) - np.maximum(y0[:, None], y0[None, :]) >= -0.5 * lower
+    at_left = x1[:, None] <= x0[None, :] + 0.3 * height[None, :]
+    at_left &= width[:, None] >= 0.3 * width[None, :]  # a column, not a page number beside a heading
+    in_column = (beside & at_left).any(axis=0)
+    above = (y1[:, None] <= y0[None, :] + 0.3 * lower) & (ov > 0) & ~in_column[:, None]
+    xov |= above | above.T
     before = xov & (cy[:, None] < cy[None, :])
     cx = (x0 + x1) / 2
     left = ~xov & (cx[:, None] < cx[None, :])
@@ -250,6 +360,58 @@ def topological_order(boxes: list[Box], min_overlap: float = 0.2) -> list[int]:
                 if indeg[j] == 0:
                     heapq.heappush(heap, key[j])
     return out
+
+
+def _headings_as_wide_as_columns(boxes: list[Box], min_rows: int = 2, reach: float = 20.0,
+                                 ) -> tuple[np.ndarray, np.ndarray]:
+    """Left and right edges of the boxes, where a heading over a column gutter gets the width of the columns.
+
+    A short centred heading can lie in the gutter and hardly touch either column, so ``topological_order`` would see
+    no relation between them. It counts as a heading when all of this holds:
+
+    - it stands alone in its row (specks aside), and starts and ends inside the width of the columns;
+    - on one side of it, within ``reach`` x the median height, it covers the middle of the gap between two neighbours
+      in at least ``min_rows`` rows and in most of the rows there. One row is not enough: any two words in a row have a
+      gap. A full line of the left column covers the gap only where the lines beside it are short;
+    - nothing that has text or pictures on both sides stands in its place: that is a middle column, and this may be a
+      line of it."""
+    x0 = np.array([b.x0 for b in boxes])
+    x1 = np.array([b.x1 for b in boxes])
+    y0 = np.array([b.y0 for b in boxes])
+    y1 = np.array([b.y1 for b in boxes])
+    height = np.maximum(y1 - y0, 1e-6)
+    med_h = float(np.median(height))
+    shared = np.minimum(y1[:, None], y1[None, :]) - np.maximum(y0[:, None], y0[None, :])
+    lower = np.minimum(height[:, None], height[None, :])
+    text = x1 - x0 >= 1.5 * height  # not a speck or a lone digit
+    beside = (shared >= 0.5 * lower) & (x0[None, :] >= x1[:, None]) & text[None, :] & text[:, None]
+    lefts = np.flatnonzero(beside.any(axis=1))
+    if lefts.size < min_rows:
+        return x0, x1
+    rights = np.array([int(np.argmin(np.where(beside[a], x0, np.inf))) for a in lefts])
+    middle = (x1[lefts] + x0[rights]) / 2
+    width = x1 - x0
+    next_to = (shared > 0) & (width[:, None] >= 0.3 * width[None, :])  # by a column or a picture, not by a speck
+    centre = ((next_to & (x1[:, None] <= x0[None, :])).any(axis=0)
+              & (next_to & (x0[:, None] >= x1[None, :])).any(axis=0))
+    top, bottom = np.minimum(y0[lefts], y0[rights]), np.maximum(y1[lefts], y1[rights])
+    crowded = (shared >= 0.25 * lower) & (width[None, :] >= 0.3 * width[:, None])
+    np.fill_diagonal(crowded, False)
+    out0, out1 = x0.copy(), x1.copy()
+    for i in np.flatnonzero(text & ~crowded.any(axis=1)):
+        over = (middle > x0[i]) & (middle < x1[i])
+        below = (top >= y1[i] - 0.3 * med_h) & (top <= y1[i] + reach * med_h)
+        above = (bottom <= y0[i] + 0.3 * med_h) & (bottom >= y0[i] - reach * med_h)
+        shares = np.minimum(x1[i], x1) - np.maximum(x0[i], x0) >= 0.5 * np.minimum(x1[i] - x0[i], x1 - x0)
+        for side in (below, above):
+            rows = side & over
+            if int(rows.sum()) < max(min_rows, 0.5 * int(side.sum())):
+                continue
+            left, right = float(x0[lefts[rows]].min()), float(x1[rights[rows]].max())
+            near = (y1 >= top[side].min()) & (y0 <= bottom[side].max())
+            if x0[i] > left + med_h and x1[i] < right - med_h and not (centre & shares & near).any():
+                out0[i], out1[i] = min(out0[i], left), max(out1[i], right)
+    return out0, out1
 
 
 def _xy(idx: list[int], boxes: list[Box], med_h: float, col_gap: float, row_gap: float, depth: int,
@@ -298,6 +460,8 @@ ROW_ORDER_TYPES = frozenset({"table", "form_field"})
 # (ADR-0030). Lists keep row order: a table of contents or a book list ("title - author - price") has aligned gaps
 # that look like gutters but is read row by row.
 COLUMN_SPLIT_TYPES = frozenset({"paragraph"})
+# The lines of a dark column beside the page's other text (ADR-0050): one block of its own, joined with nothing.
+SIDE_COLUMN = "side_column"
 
 # Region types that may be merged when their boxes overlap (ADR-0031). "body": running text the model is unsure how to
 # label (paragraph vs list vs form field over the same lines). "text": also headings, titles, captions and footnotes.
@@ -408,9 +572,21 @@ def merge_regions_sharing_lines(lboxes: list[Box], regions: list[tuple[str, floa
     return out
 
 
-def assemble_blocks(lboxes: list[Box], med_h: float, regions: list[tuple[str, float, Box]] | None,
+def with_columns(regions: Sequence[tuple[str, float | None, Box]] | None, groups: list[LineGroup],
+                 column: Sequence[int | None]) -> Sequence[tuple[str, float | None, Box]] | None:
+    """``regions`` and one more for the lines of each dark side column (ADR-0050), so that they are read as one block
+    and not between the lines beside them. ``column``: for each word the column it stands in, or None."""
+    boxes: dict[int, list[Box]] = {}
+    for g in groups:
+        n = column[g.word_indices[0]] if g.word_indices else None
+        if n is not None and g.box is not None:
+            boxes.setdefault(n, []).append(g.box)
+    return [*(regions or ()), *((SIDE_COLUMN, None, _union(b)) for b in boxes.values())] if boxes else regions
+
+
+def assemble_blocks(lboxes: list[Box], med_h: float, regions: Sequence[tuple[str, float | None, Box]] | None,
                     min_overlap: float = 0.5, column_order: bool = True, col_gap: float = 1.5,
-                    topo: bool = True) -> list[Unit]:
+                    topo: bool = True, row_merge_width: float | None = None) -> list[Unit]:
     """Group line boxes into blocks and order them.
 
     With layout regions: each line joins the region covering >= ``min_overlap`` of its area (largest overlap
@@ -422,6 +598,7 @@ def assemble_blocks(lboxes: list[Box], med_h: float, regions: list[tuple[str, fl
     (and always for other region types) they go top-to-bottom, left-to-right. ``topo`` (with ``column_order``)
     orders sets that no whitespace cut splits by ``topological_order`` instead of top-to-bottom.
     ``col_gap`` (x median word height) is the narrowest whitespace every XY-cut here treats as a column gutter.
+    ``row_merge_width`` (ADR-0045): join the columns of one table, list or index (``merge_row_units``); None = off.
     """
     if not regions:
         return [Unit("text", None, _union([lboxes[i] for i in ids]), ids)
@@ -454,10 +631,11 @@ def assemble_blocks(lboxes: list[Box], med_h: float, regions: list[tuple[str, fl
                 units.append(Unit("text", None, _union([lboxes[i] for i in real]), real))
     order_boxes = [u.order_box or u.box for u in units]
     ordered = [i for leaf in xy_cut(order_boxes, med_h, col_gap=col_gap, topo=column_order and topo) for i in leaf]
-    return [units[i] for i in ordered]
+    units = [units[i] for i in ordered]
+    return units if row_merge_width is None else merge_row_units(units, lboxes, med_h, row_merge_width)
 
 
-def line_regions(lboxes: list[Box], regions: list[tuple[str, float, Box]] | None,
+def line_regions(lboxes: list[Box], regions: Sequence[tuple[str, float | None, Box]] | None,
                  min_overlap: float = 0.5) -> list[int | None]:
     """Index of the region each line joins: the one covering >= ``min_overlap`` of its area (largest overlap wins;
     later regions win ties), or None."""
@@ -472,6 +650,102 @@ def line_regions(lboxes: list[Box], regions: list[tuple[str, float, Box]] | None
             if ov >= best_ov:
                 best, best_ov = ri, ov
         out.append(best)
+    return out
+
+
+def row_order(ids: list[int], boxes: list[Box]) -> list[int]:
+    """``ids`` row by row (ADR-0045): a line joins a row when it overlaps the nearest piece of that row vertically
+    by at least half the smaller height and sits beside every piece of it. Sorting by vertical centre alone swaps
+    cells of one row whose boxes differ by a pixel."""
+    rows: list[list[int]] = []
+    for i in sorted(ids, key=lambda k: (boxes[k].cy, boxes[k].x0)):
+        b = boxes[i]
+        best: list[int] | None = None
+        for r in rows[-3:]:
+            if any(min(b.x1, boxes[k].x1) - max(b.x0, boxes[k].x0) > 0.3 * b.h for k in r):
+                continue
+            near = boxes[min(r, key=lambda k: min(abs(boxes[k].x1 - b.x0), abs(boxes[k].x0 - b.x1)))]
+            if min(b.y1, near.y1) - max(b.y0, near.y0) >= 0.5 * min(b.h, near.h):
+                best = r
+        if best is None:
+            rows.append([i])
+        else:
+            best.append(i)
+    rows.sort(key=lambda r: float(np.mean([boxes[k].cy for k in r])))
+    return [i for r in rows for i in sorted(r, key=lambda k: boxes[k].x0)]
+
+
+def merge_row_units(units: list[Unit], lboxes: list[Box], med_h: float, max_width: float,
+                    min_aligned: float = 0.6) -> list[Unit]:
+    """Join side-by-side units that are columns of one table, list or index, and read them row by row (ADR-0045).
+
+    The layout model often labels each column of a book list ("title - author - price") as its own region, which
+    then reads column by column. Two units are joined when all of this holds:
+
+    - they share at least half of the shorter one's height and hardly overlap sideways (or both are tables, forms or
+      lists and no line of one lies on a line of the other: a long heading row makes the boxes overlap);
+    - at least one is a table, form or list, and none is a caption or a dark side column;
+    - the narrower one's median line is under ``max_width`` x the median word height (columns of running text are
+      wider). Unless both are tables, forms or lists (long titles beside a price column), the wider one's is too, or it
+      has fewer lines than the narrower one, which is not a list: running text beside a word or a side list (the skills
+      of a CV) stays apart;
+    - at least ``min_aligned`` of the lines of the unit with fewer lines sit level with a line of the other.
+
+    The joined unit keeps the place of its first member and the type and score of the member with the most lines."""
+    row_types = ROW_ORDER_TYPES | {"list"}
+    parent = list(range(len(units)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    bx = [_union([lboxes[i] for i in u.lines]) if u.lines else None for u in units]
+    width = [float(np.median([lboxes[i].x1 - lboxes[i].x0 for i in u.lines])) if u.lines else 0.0 for u in units]
+
+    def level(i: int, j: int) -> bool:
+        p, q = lboxes[i], lboxes[j]
+        return min(p.y1, q.y1) - max(p.y0, q.y0) >= 0.5 * min(p.h, q.h)
+
+    def apart(a: int, b: int) -> bool:
+        """No line of one unit lies on a line of the other."""
+        return not any(level(i, j) and min(lboxes[i].x1, lboxes[j].x1) - max(lboxes[i].x0, lboxes[j].x0) > 0.3 * med_h
+                       for i in units[a].lines for j in units[b].lines)
+
+    for a in range(len(units)):
+        for b in range(a + 1, len(units)):
+            p, q = bx[a], bx[b]
+            types = {units[a].type, units[b].type}
+            if p is None or q is None or not types & row_types or types & {"caption", SIDE_COLUMN}:
+                continue
+            both = types <= row_types
+            slim, wide = sorted((a, b), key=lambda i: width[i])
+            # one word labelled "form_field" in the next column must not pull running text into its row
+            text_beside = not both and width[wide] >= max_width * med_h and (
+                units[slim].type == "list" or len(units[wide].lines) >= len(units[slim].lines))
+            if width[slim] >= max_width * med_h or text_beside:
+                continue
+            if min(p.y1, q.y1) - max(p.y0, q.y0) < 0.5 * min(p.h, q.h):
+                continue
+            if (min(p.x1, q.x1) - max(p.x0, q.x0) > 0.3 * min(p.x1 - p.x0, q.x1 - q.x0)
+                    and not (both and apart(a, b))):
+                continue
+            few, many = sorted((units[a].lines, units[b].lines), key=len)
+            if sum(any(level(i, j) for j in many) for i in few) >= min_aligned * len(few):
+                ra, rb = find(a), find(b)
+                parent[max(ra, rb)] = min(ra, rb)
+    out: list[Unit] = []
+    for i, u in enumerate(units):
+        members = [units[k] for k in range(len(units)) if find(k) == i]
+        if not members:
+            continue  # joined into an earlier unit
+        if len(members) > 1:
+            lead = max(members, key=lambda m: len(m.lines))
+            ids = row_order([k for m in members for k in m.lines], lboxes)
+            u = Unit(lead.type, lead.score, _union([m.box for m in members]), ids, _union([lboxes[k] for k in ids]))
+        elif u.type in row_types:
+            u.lines = row_order(u.lines, lboxes)
+        out.append(u)
     return out
 
 

@@ -15,7 +15,8 @@ import hashlib
 import html
 import re
 import urllib.parse
-from collections.abc import Iterator, Sequence
+from collections import defaultdict
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,9 @@ from strataocr.data.wikisource import (
 UNSURE = "\ue000"  # private-use mark: the word it touches is dropped
 MAX_TITLES = 50
 MAX_QUERY_CHARS = 6000  # percent-encoded titles per request; longer addresses are refused by servers
+HELD_OUT_SHARE = 20  # one title in 20 is held out to watch the training; results are judged on the evaluation set
+MIN_BOOKS = 11  # a language with fewer books may have no validation book
+MIN_TITLE = 5  # shorter title keys ("a", from file names made of digits) do not identify a title
 _QUALITY = re.compile(r'<pagequality\s+level="(\d)"')
 _SPACE_TEMPLATES = {"gap", "nop", "rule", "dhr", "clear", "brk", "em", "custom rule", "reflist", "smallrefs", "-"}
 _JOIN_TEMPLATES = {"rh", "runningheader"}
@@ -189,11 +193,69 @@ def _page_texts(client: WikiClient, titles: Sequence[str]) -> dict[str, tuple[in
     return out
 
 
+def kept_splits(manifests: Sequence[Path]) -> dict[str, str]:
+    """{book (``meta.cluster``): split} of earlier training sets. Where they disagree the book stays in training: a
+    model has already learned from it."""
+    from strataocr.data.manifest import annotation_rows, load_manifest
+
+    out: dict[str, str] = {}
+    for path in manifests:
+        splits = load_manifest(path).splits
+        if "test" in splits:
+            raise ValidationFailed(f"{path} has a test split: only training sets can say where a book belongs")
+        for split in splits:
+            for row in annotation_rows(path, split):
+                book = (row.get("meta") or {}).get("cluster")
+                if not book:
+                    raise ValidationFailed(f"{path} does not name the book of every record (meta.cluster)")
+                if split == "train" or book not in out:
+                    out[book] = split
+    return out
+
+
+def assign_splits(lang: str, files: Sequence[str], earlier: Mapping[str, str]) -> tuple[dict[str, str], str | None]:
+    """({scan file: "train" or "validation"}, why there is no validation book or None).
+
+    A book in ``earlier`` (``kept_splits``) keeps its side. A few new volumes of a title follow the known ones.
+    Other titles are held out by a hash of their name, never by their position: that changes with every new book."""
+    def title(name: str) -> str:
+        key = book_key(name)
+        return key if len(key) >= MIN_TITLE else name
+
+    def rank(name: str) -> int:
+        return int(_stable(lang, name), 16)
+
+    known: dict[str, str] = {}
+    for book, split in earlier.items():
+        book_lang, _, name = book.partition(":")
+        if book_lang == lang and (split == "train" or title(name) not in known):
+            known[title(name)] = split
+    sides = {f: earlier[f"{lang}:{f}"] for f in files if f"{lang}:{f}" in earlier}
+    volumes: dict[str, list[str]] = defaultdict(list)
+    for f in files:
+        if f not in sides:
+            volumes[title(f)].append(f)
+    # a title with many new volumes stays in training: held out, it would take most of a language away
+    small = [t for t, v in volumes.items() if len(v) == 1 or 10 * len(v) <= len(files)]
+    free = [t for t in small if t not in known]
+    held = {t for t in small if (known[t] == "validation" if t in known else rank(t) % HELD_OUT_SHARE == 10)}
+    for t, v in volumes.items():
+        sides |= dict.fromkeys(v, "validation" if t in held else "train")
+    if "validation" in sides.values():
+        return sides, None
+    if len(files) < MIN_BOOKS:
+        return sides, f"no validation book: only {len(files)} books, {MIN_BOOKS} are needed"
+    if not free:
+        return sides, "no validation book: every title is already in training or has too many volumes"
+    return sides | dict.fromkeys(volumes[min(free, key=rank)], "validation"), None
+
+
 def import_training_language(lang: str, out_root: Path, cache_dir: Path, books: int, pages_per_book: int,
                              blocked: set[str], *, min_chars: int = 80, max_members: int = 20000,
-                             offline: bool = False, exclude: dict[str, str] | None = None
-                             ) -> tuple[dict[str, list[dict]], ImportReport]:
-    """Pages of up to ``books`` public-domain books. ``blocked``: ``blocked_books`` of the evaluation set."""
+                             offline: bool = False, exclude: dict[str, str] | None = None,
+                             earlier: Mapping[str, str] | None = None) -> tuple[dict[str, list[dict]], ImportReport]:
+    """Pages of up to ``books`` public-domain books. ``blocked``: ``blocked_books`` of the evaluation set.
+    ``earlier``: ``kept_splits`` of the training sets made before."""
     from strataocr.preprocessing.input import InputLimits, decode_image
 
     if not blocked:
@@ -221,8 +283,7 @@ def import_training_language(lang: str, out_root: Path, cache_dir: Path, books: 
 
     allowed = {LANGUAGE_SCRIPTS[lang], "Latin"}
     limits = InputLimits(max_bytes=30_000_000, max_pixels=40_000_000, max_side=12_000)
-    splits: dict[str, list[dict]] = {"train": [], "validation": []}
-    used = 0
+    accepted: dict[str, list[dict]] = {}
     for fname, pages in chosen.items():
         scan = scans[fname]
         width = max([w for w in THUMB_WIDTHS if w <= scan["native"]] or [THUMB_WIDTHS[0]])
@@ -276,8 +337,10 @@ def import_training_language(lang: str, out_root: Path, cache_dir: Path, books: 
         if not book:
             rep.rejected["book_without_usable_pages"] += 1
             continue
-        # one book in 20 is held out to watch the training; results are judged on the evaluation set
-        splits["validation" if used % 20 == 10 else "train"].extend(book)
-        used += 1
+        accepted[fname] = book
+    splits: dict[str, list[dict]] = {"train": [], "validation": []}
+    sides, rep.note = assign_splits(lang, list(accepted), earlier or {})
+    for fname, book in accepted.items():
+        splits[sides[fname]].extend(book)
     rep.pages = {k: len(v) for k, v in splits.items()}
     return splits, rep

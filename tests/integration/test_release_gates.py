@@ -2,8 +2,13 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
+import torch
+
+from strataocr.registry.checkpoint import export_artifact
 from strataocr.registry.registry import ModelRegistry
-from strataocr.release.gates import check_release
+from strataocr.release.candidate import FAMILY_TASK, PARTNER_FAMILY_NAMES
+from strataocr.release.gates import OPTIONAL_FAMILIES, REQUIRED_FAMILIES, check_release
 from tests.conftest import REPO
 
 
@@ -49,3 +54,40 @@ def test_missing_required_model_blocks(tmp_path):
     rep = check_release(REPO, tmp_path / "empty")
     m0 = [g for g in rep["gates"] if g["id"] == "M0" and g["required"]]
     assert len(m0) == 2 and all(g["status"] == "fail" for g in m0)
+
+
+def test_the_gates_know_every_model_the_pipeline_can_use(tmp_path):
+    assert {*REQUIRED_FAMILIES, *OPTIONAL_FAMILIES} == set(FAMILY_TASK)
+    rep = check_release(REPO, tmp_path / "empty")
+    for family in OPTIONAL_FAMILIES:  # none active: nothing to check, nothing failed
+        [g] = [g for g in rep["gates"] if g["scope"] == f"model:{family}"]
+        assert (g["id"], g["status"], g["required"]) == ("M0", "not_run", False)
+
+
+@pytest.mark.parametrize("family", PARTNER_FAMILY_NAMES)
+def test_an_active_partner_must_be_intact_and_licensed(tmp_path, family):
+    """It has an equal say about every uncertain word. Like for other optional models, its quality gates only advise."""
+    def artifact(version, purpose="training-commercial"):
+        return export_artifact(tmp_path / version, {"w": torch.zeros(1)}, {}, {}, {
+            "model_name": "p", "model_family": family, "model_version": version, "task": "recognition",
+            "track": "strataocr-scratch", "architecture": "a", "architecture_version": "1",
+            "initialization_method": "random", "pretrained_weights_used": False,
+            "datasets": [{"id": "d", "version": "1", "manifest_sha256": "0" * 64, "splits_used": {},
+                          "license_purpose": purpose, "license_allowed": True}],
+            "training_config": {}, "training_config_sha256": "0" * 64, "git_commit": "abc", "seed": 1,
+            "framework_versions": {}, "device": {}, "parameter_count": 1, "created_at": "2026-12-26T00:00:00Z"})
+
+    def required():
+        gates = [g for g in check_release(REPO, tmp_path / "art")["gates"] if g["scope"].startswith(f"model:{family}@")]
+        return {g["id"]: g["status"] for g in gates if g["required"]}
+
+    reg = ModelRegistry(tmp_path / "art")
+    for version, purpose in (("0.1.0", "training-commercial"), ("0.2.0", "evaluation")):
+        artifact(version, purpose)
+        reg.register(tmp_path / version)
+    reg.activate(family, "0.1.0")
+    assert required() == {"M1": "pass", "M2": "pass", "M3": "pass"}
+    reg.activate(family, "0.2.0")
+    assert required()["M3"] == "fail"
+    (tmp_path / "0.2.0" / "model.safetensors").write_bytes(b"changed")
+    assert required() == {"M1": "fail"}

@@ -130,16 +130,35 @@ def word_grams(lines: Sequence[str]) -> set[tuple[str, ...]]:
 
 
 def evaluation_grams(manifest: Path) -> set[tuple[str, ...]]:
-    from strataocr.data.manifest import load_manifest, manifest_data_root
+    """Word sequences of every page of an evaluation set, all splits."""
+    from strataocr.data.manifest import annotation_rows
 
-    m = load_manifest(manifest)
-    root = manifest_data_root(manifest, m)
     out: set[tuple[str, ...]] = set()
-    for entry in m.splits.values():
-        for row in safe_join(root, entry.annotations).read_text("utf-8").splitlines():
-            if row.strip():
-                out |= word_grams(json.loads(row)["lines"])
+    for row in annotation_rows(manifest):
+        out |= word_grams(row["lines"])
     return out
+
+
+def shares_text(lines: Sequence[str], held_out: set[tuple[str, ...]]) -> bool:
+    """Whether a page has too much running text of the evaluation set (``evaluation_grams``) to be used for training,
+    whatever its book is called."""
+    grams = word_grams(lines)
+    return len(grams & held_out) > MAX_SHARED_TEXT * len(grams)
+
+
+def page_ids(manifest: Path) -> set[str]:
+    """Ids of every record of a page dataset, all splits."""
+    from strataocr.data.manifest import annotation_rows
+
+    return {str(row["id"]) for row in annotation_rows(manifest)}
+
+
+def cut_pages(words_manifest: Path) -> set[str]:
+    """Ids of the pages that gave crops in a word-crop dataset. Pages it rejected are missing: they are tried again."""
+    credits = words_manifest.parent / "attribution.jsonl"
+    if not credits.is_file():
+        raise ValidationFailed(f"{words_manifest} is not a word-crop dataset (no {credits.name})")
+    return {str(json.loads(row)["page"]) for row in credits.read_text("utf-8").split("\n") if row.strip()}
 
 
 def page_crops(pipe: OCRPipeline, data: bytes, lines: list[str], lang: str, *, pad: float, jitter: float,
@@ -185,10 +204,11 @@ def page_crops(pipe: OCRPipeline, data: bytes, lines: list[str], lang: str, *, p
 
 def build_crops(pages_manifest: Path, out: Path, pipe: OCRPipeline, dataset_id: str, version: str, *,
                 evaluation_manifest: Path, pad: float = 0.25, jitter: float = 0.08, max_words: int = 150,
-                seed: int = 42, shard: tuple[int, int] = (0, 1)) -> Path:
+                seed: int = 42, shard: tuple[int, int] = (0, 1), skip_manifests: Sequence[Path] = ()) -> Path:
     """Write a ``strata-lines-jsonl`` word-crop dataset from a training page-text dataset. Splits stay book-disjoint.
 
     Pages that share running text with ``evaluation_manifest`` are dropped, whatever their book is called.
+    Pages that gave crops in ``skip_manifests`` (earlier word-crop datasets) are left out; pages those rejected are not.
     """
     import cv2
 
@@ -204,6 +224,7 @@ def build_crops(pages_manifest: Path, out: Path, pipe: OCRPipeline, dataset_id: 
         raise ValidationFailed(f"{out} exists; choose a new directory or version")
     root = manifest_data_root(pages_manifest, src)
     held_out = evaluation_grams(evaluation_manifest)
+    done = {pid for m in skip_manifests for pid in cut_pages(m)}
     part = out.parent / f".{out.name}.partial"
     shutil.rmtree(part, ignore_errors=True)
     splits: dict[str, dict[str, Any]] = {}
@@ -214,12 +235,14 @@ def build_crops(pages_manifest: Path, out: Path, pipe: OCRPipeline, dataset_id: 
     for split_no, (split, entry) in enumerate(sorted(src.splits.items())):
         (part / "images" / split).mkdir(parents=True, exist_ok=True)
         records = []
-        rows = [json.loads(x) for x in safe_join(root, entry.annotations).read_text("utf-8").splitlines() if x.strip()]
+        rows = [json.loads(x) for x in safe_join(root, entry.annotations).read_text("utf-8").split("\n") if x.strip()]
         for n, page in enumerate(rows):
             if n % shard[1] != shard[0]:
                 continue
-            grams = word_grams(page["lines"])
-            if len(grams & held_out) > MAX_SHARED_TEXT * len(grams):
+            if page["id"] in done:
+                skipped["done_earlier"] += 1
+                continue
+            if shares_text(page["lines"], held_out):
                 skipped["evaluation_text"] += 1
                 continue
             rng = np.random.default_rng([seed, split_no, n])
@@ -268,10 +291,10 @@ def build_crops(pages_manifest: Path, out: Path, pipe: OCRPipeline, dataset_id: 
     doc["splits"] = splits
     doc["scripts"] = sorted({LANGUAGE_SCRIPTS[x] for x in languages} | {"Latin"})
     doc["languages"] = sorted(languages)
+    readers = {k: v.version for k, v in (("recognizer", pipe.rec_ref), ("detector", pipe.det_ref)) if v}
+    readers |= {k.removeprefix("recognizer_"): v.version for k, v in pipe.partner_refs.items()}
     doc["notes"] = json.dumps({"pages_skipped": dict(sorted(skipped.items())), "words": dict(sorted(stats.items())),
-                               "readers": {k: v.version for k, v in (("recognizer", pipe.rec_ref),
-                                                                     ("detector", pipe.det_ref),
-                                                                     ("partner", pipe.partner_ref)) if v}})
+                               "readers": readers})
     doc["known_limitations"] = ["Only words our own reader could place: pages and words it fails on are missing.",
                                 "Transcribers may modernise spelling, so a few labels differ from the print.",
                                 "Old books only."]

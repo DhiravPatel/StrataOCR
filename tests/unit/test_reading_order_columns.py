@@ -91,6 +91,69 @@ def test_topological_order_reads_columns_around_a_spanning_heading():
     assert order == [l1, r1, head, l2, r2]
 
 
+def _verse(top: float, rows: int = 4) -> tuple[list[Box], list[Box]]:
+    """Two narrow columns, 0..380 and 575..780, one line every 30."""
+    return ([Box(0, top + 30 * r, 380 - 40 * r, top + 30 * r + 20) for r in range(rows)],
+            [Box(575, top + 30 * r, 780, top + 30 * r + 20) for r in range(rows)])
+
+
+def test_a_short_heading_in_the_gutter_separates_the_sections():
+    (l1, r1), (l2, r2) = _verse(100), _verse(300)
+    for x0, x1 in ((379, 600), (430, 560)):  # touches the left column by a pixel, or no column at all
+        head, sub = Box(x0, 240, x1, 270), Box(x0, 272, x1, 292)
+        want = [*l1, *r1, head, sub, *l2, *r2]
+        mixed = [want[i] for i in np.random.default_rng(5).permutation(len(want))]
+        assert [mixed[i] for i in topological_order(mixed)] == want
+
+
+def test_one_row_with_a_gap_makes_no_heading():
+    left, right = Box(0, 200, 380, 220), Box(575, 200, 780, 220)
+    alone = Box(430, 100, 560, 120)
+    assert topological_order([left, right, alone]) == [0, 2, 1]  # left to right, as without the rule
+
+
+def test_a_lone_line_of_a_middle_column_is_no_heading():
+    # three columns; the caption in the middle one stands between two pictures (no text beside it)
+    def rows(y: float) -> list[list[Box]]:
+        return [[Box(x, y + 30 * r, x + 250, y + 30 * r + 20) for r in range(3)] for x in (0, 300, 600)]
+
+    top, low = rows(100), rows(300)
+    # some rows below lack their middle line, so that left and right are neighbours there
+    middle_low = low[1][:1]
+    caption = Box(310, 230, 540, 250)
+    boxes = [*top[0], *low[0], *top[1], caption, *middle_low, *top[2], *low[2]]
+    assert topological_order(boxes) == list(range(len(boxes)))
+    # whole blocks and pictures: the middle paragraph has a picture at its left, not text
+    boxes = [Box(0, 0, 220, 40), Box(0, 60, 220, 90), Box(20, 100, 200, 270), Box(0, 280, 220, 500),
+             Box(300, 100, 480, 120), Box(300, 140, 520, 260), Box(300, 280, 480, 480),
+             Box(600, 0, 820, 40), Box(600, 60, 820, 90), Box(600, 150, 820, 500)]
+    assert topological_order(boxes) == list(range(len(boxes)))
+
+
+def test_a_full_line_beside_short_ones_is_no_heading():
+    # left column with two short lines; the right column pauses beside the full lines between them
+    left = [Box(0, 100 + 30 * r, x1, 120 + 30 * r) for r, x1 in enumerate((400, 90, 400, 400, 90, 400))]
+    right = [Box(430, 100 + 30 * r, 800, 120 + 30 * r) for r in (0, 1, 4, 5)]
+    boxes = left + right
+    assert topological_order(boxes) == list(range(len(boxes)))
+
+
+def test_blocks_of_touching_columns_stay_columns():
+    # paragraphs as whole blocks; a stray word of the right column widened the last block of the left one
+    left = [Box(0, 100, 400, 390), Box(0, 400, 400, 690), Box(0, 700, 430, 990)]
+    right = [Box(404, 90, 800, 480), Box(404, 490, 800, 800), Box(404, 810, 800, 980)]
+    order = topological_order([*right, *left])
+    assert order == [3, 4, 5, 0, 1, 2]
+
+
+def test_columns_whose_boxes_touch_stay_columns():
+    # a slightly slanted page: every left line reaches 5 into the right column
+    left = [Box(0, 100 + 30 * r, 405, 120 + 30 * r) for r in range(5)]
+    right = [Box(400, 100 + 30 * r, 800, 120 + 30 * r) for r in range(5)]
+    boxes = [b for pair in zip(left, right, strict=True) for b in pair]
+    assert [boxes[i] for i in topological_order(boxes)] == left + right
+
+
 def test_xy_cut_topological_fallback_only_changes_uncuttable_sets():
     l1, r1, head, l2 = Box(0, 110, 400, 500), Box(420, 100, 820, 480), Box(250, 505, 570, 520), Box(0, 525, 400, 900)
     old = [i for leaf in xy_cut([l1, r1, head, l2], H) for i in leaf]

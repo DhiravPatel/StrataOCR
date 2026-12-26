@@ -72,7 +72,8 @@ def regions_from_probs(
             x, y, bw, bh, area = stats[k]
             if area < min_area_px:
                 continue
-            score = float(probs[ci][labels == k].mean())
+            box = (slice(y, y + bh), slice(x, x + bw))
+            score = float(probs[ci][box][labels[box] == k].mean())
             if score < min_score:
                 continue
             f = OUTPUT_STRIDE / scale
@@ -80,8 +81,8 @@ def regions_from_probs(
             # Components span pixel indices [x, x + bw - 1]; the target box edges were x0 and x1 = x0 + bw - 1.
             pad = 1.0 if min(bw, bh) >= 2 else 0.0
             x0, y0, x1, y1 = x - pad, y - pad, x + bw - 1 + pad, y + bh - 1 + pad
-            box = (max(0.0, x0 * f), max(0.0, y0 * f), min(float(w_img), x1 * f), min(float(h_img), y1 * f))
-            out.append(LayoutRegion(name, box, round(score, 4)))
+            corners = (max(0.0, x0 * f), max(0.0, y0 * f), min(float(w_img), x1 * f), min(float(h_img), y1 * f))
+            out.append(LayoutRegion(name, corners, round(score, 4)))
     return out
 
 

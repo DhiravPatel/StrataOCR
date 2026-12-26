@@ -11,8 +11,17 @@ import torch
 
 from strataocr.pipeline.calibration import config_fingerprint
 from strataocr.pipeline.ocr import PipelineConfig, _check_config, pipeline_config_with
+from strataocr.recognition import language_model
 from strataocr.recognition.decode import _token_scripts
-from strataocr.recognition.language_model import WordLanguageModel, _model, aligned_scores, n_best
+from strataocr.recognition.language_model import (
+    WordLanguageModel,
+    _log_add,
+    _model,
+    _options,
+    _ScriptModel,
+    aligned_scores,
+    n_best,
+)
 from strataocr.recognition.tokenizer import load_tokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +56,68 @@ def test_search_matches_a_hand_count():
     assert (2,) not in dict(n_best(p, [True, True, False], 0))
 
 
+class _Guide:
+    """Letter scores made up from the last letters and the token."""
+
+    start = "^^^^"
+
+    @staticmethod
+    def step(letters: str, token: str) -> tuple[float, str]:
+        return -((sum(map(ord, letters)) * 7 + ord(token)) % 11) * 0.3, (letters + token)[-4:]
+
+    @staticmethod
+    def following(letters: str) -> dict:
+        return {}
+
+    @staticmethod
+    def most(token: str) -> float:
+        return 0.0
+
+
+def _every_beginning(row: torch.Tensor, allowed: list[bool], beam: int, tokens: str, guide: _Guide | None) -> list:
+    """The search of ``n_best`` without its shortcuts: every extension is scored, then the ``beam`` best are kept."""
+    beams = {(): (0.0, -math.inf)}
+    def rank(q: tuple[int, ...], ends: list[float]) -> float:
+        score, letters = 0.0, "^^^^"
+        for k in q if guide else ():
+            more, letters = guide.step(letters, tokens[k])
+            score += more
+        return _log_add(*ends) + score
+    for options in _options(row, allowed):
+        found: dict[tuple[int, ...], list[float]] = {}
+        for q, (in_blank, in_token) in beams.items():
+            for k, p in options:
+                repeated = bool(q) and k == q[-1]
+                if k == 0 or repeated:
+                    e = found.setdefault(q, [-math.inf, -math.inf])
+                    e[repeated] = _log_add(e[repeated], (in_token if repeated else _log_add(in_blank, in_token)) + p)
+                start = in_blank if repeated else _log_add(in_blank, in_token)
+                if k and start > -math.inf:
+                    e = found.setdefault((*q, k), [-math.inf, -math.inf])
+                    e[1] = _log_add(e[1], start + p)
+        beams = dict(sorted(((q, tuple(e)) for q, e in found.items()), key=lambda x: (-rank(*x), x[0]))[:beam])
+    return sorted(((q, _log_add(*e)) for q, e in beams.items()), key=lambda x: (-x[1], x[0]))
+
+
+@pytest.mark.parametrize("guide", [None, _Guide()])
+def test_the_shortcuts_of_the_search_lose_nothing(guide):
+    tokens, draw = "_abcdefg", torch.Generator().manual_seed(0)
+    for n in range(60):
+        row = torch.randn(12, 8, generator=draw) * 3
+        row = (row.round() if n % 3 == 0 else row).log_softmax(-1)  # rounded: many equal scores
+        allowed, beam = [k != n % 9 + 1 for k in range(8)], (1, 3, 16)[n % 3]
+        assert n_best(row, allowed, 0, beam, tokens, guide) == _every_beginning(row, allowed, beam, tokens, guide)
+
+
+def test_forgetting_what_was_remembered_changes_no_chance(monkeypatch):
+    words = ["the", "house", "hovse", "qzxj", "it's"]
+    whole = [_ScriptModel(("en",)).log_p(w) for w in words]
+    monkeypatch.setattr(language_model, "CACHE", 8)
+    model = _ScriptModel(("en",))
+    assert [model.log_p(w) for w in words * 2] == whole * 2
+    assert all(len(known) <= 2 for known in model._following)
+
+
 def test_a_near_tie_goes_to_the_real_spelling_and_clear_evidence_stays():
     near = [{"t": 1}, {"b": 0.52, "h": 0.48}, {"e": 1}]
     assert choose("tbe", near) == "the"
@@ -75,7 +146,7 @@ def test_letter_chances_sum_to_at_most_one():
     model = _model("Latin")
     assert model is not None
     for history in ("^^^^", "^^th", "zzzz"):
-        total = sum(model._p(history, c) for c in model.counts[0][""])
+        total = sum(model._p(history, c) for c in model.letters)
         assert 0.5 < total <= 1.0 + 1e-9
 
 
@@ -135,6 +206,25 @@ def test_two_recognizers_share_the_decision():
     four, nine = (TOK.tokens.index(c) for c in "49")
     got = reading_log_probs([first, second], [(four,), (nine,)], TOK.blank_index)
     assert got == pytest.approx([(math.log(0.55) + math.log(0.1)) / 2, (math.log(0.45) + math.log(0.9)) / 2], abs=0.01)
+
+
+def test_a_text_the_recognizer_did_not_see_is_marked():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from strataocr.recognition.inference import Recognizer
+    from strataocr.recognition.model import RecognizerConfig, StrataRecNet
+
+    net = StrataRecNet(RecognizerConfig(vocab_size=len(TOK.tokens), channels=[8, 8, 8, 8], hidden_size=16))
+    first, partner = (Recognizer(net, TOK, SimpleNamespace(), "cpu", 512) for _ in range(2))
+    first.model = lambda x, _: rows([{" ": 0.55, "।": 0.45}])[:, None].expand(-1, len(x), -1)
+    partner.model = lambda x, _: rows([{" ": 0.1, "।": 0.9}])[:, None].expand(-1, len(x), -1)
+    image = [np.zeros((48, 60), np.uint8)]
+    alone, = first.recognize(image)
+    both, = first.recognize(image, language_model=WordLanguageModel(0.5), partner=partner)
+    assert (alone.text, alone.seen) == (" ", False) and (both.text, both.seen) == ("।", False)
+    assert both.score == alone.score and partner.recognize(image)[0].seen
 
 
 def test_partner_must_match_and_is_really_used():

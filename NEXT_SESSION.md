@@ -1,14 +1,86 @@
 # NEXT_SESSION
 
+## Session 43 (2026-12-24/25)
+- **Owner's near-term target: 97 % of characters** (page CER 0.03). Best measured on real validation: **0.0618**, word recall 0.830
+  (`rec-v19-wide`, **RC11 partner**, page rules, word counts); with the RC11 recognizer 0.0629, within noise of it. About 0.015 of the validation error is faults in the transcriptions.
+- **Page rules** (T-114, ADR-0045), RC11 models, real validation: 0.0959 served -> 0.0814 (rules 1-5) -> 0.0807 (danda
+  strokes) -> **0.0766** (rules 8 to 10: joined lines, page direction, marks outside the page), word recall 0.779; with
+  `rec-v19-wide` 0.0744. In the working tree only: not deployed, calibration must be refitted (new fingerprint).
+- **`rec-v19-wide`** (T-112): 0.0959 -> 0.0929 alone, 0.0814 -> 0.0794 with rules 1-5; no language worse. Not in an RC yet.
+- **Speed** (ADR-0046): MPS kept a program per input shape; word cutting had grown to 23 GB per process. Fixed shapes, cache
+  trimming and a length-aware LSTM: about 4 GB, training steps 1.4 to 2x faster, same accuracy.
+- **Word counts from old books** (T-117, ADR-0047): 0.0766 -> **0.0691**, word recall 0.812 (RC11 models, all ten rules); with
+  `rec-v19-wide` **0.0674** and 0.815. Not
+  activated: measure `old-books-v2` (round 3 only, with the text guard), activate that with the next RC, then refit the
+  calibration.
+- **Letter model for new words** (T-123, `lm_letters`, ADR-0047 amendment 1): the default is now `kneser-ney`. It only acts
+  with word counts, and none are active. Before `old-books-v2` is activated, run evaluate-pages on validation with
+  `word_counts=old-books-v2`, once with the default and once with `lm_letters` empty, and compare (expected: about 0.0005
+  CER better, so it may stay within noise). Look at Hindi. Fit the calibration only after that. Reports with word counts
+  made before 2026-12-26 14:10 used the old letter model.
+- **Third reader and second look** (T-122): merged, off. Official run: `--partner <RC11 partner> --partner <rec-v19-wide>
+  --set second_look_pad=0.3 --set second_look_max_score=0.9`. `rec-v19-wide` cannot be activated as a partner: it was
+  trained under the main family's name.
+- **Second reader** (T-118): with word counts on, the served RC9 partner makes words worse; the RC11 partner takes
+  0.0691 to **0.0629** (−0.0062 [−0.0077, −0.0047], nine languages better, none worse), and 0.0674 to 0.0618 with `rec-v19-wide`.
+- **Second check set** (ADR-0026 amendment): `datasets/real/strata-check-wikisource`, 199 held-out pages with checked references;
+  scores by group with `scripts/build_check_set.py scores`. For really new books an import is prepared but needs the owner's
+  approval: `caffeinate -i .venv/bin/strataocr dataset import-wikisource --out datasets/real/strata-check-wikisource-new
+  --cache datasets/real/_cache/wikisource-train --books-per-split 12 --pages-per-book 2 --max-members 20000 --review
+  configs/datasets/wikisource-fresh-exclude.yaml --id strata-check-wikisource-new --version 0.1.0` (up to 378 pages, 218 books).
+- **Review by agents (2026-12-25/26):** 20 confirmed findings. The data, training, server and pipeline fixes are merged
+  (result schema 1.6 with `word_counts`, new warning `edge_marks_dropped`; replay: accuracy unchanged). Calibrations now name
+  their layout model, so `calibrated_confidence` stays `null` until `strataocr calibrate` is run again. The queued training step (ADR-0046, about 1.2x) is merged.
+- **A balanced page set is harder:** on 200 round-3 validation pages (20 per language) the rules give 0.1522 -> 0.1418. These are
+  new pages from mostly known books (50 of 58), and rule 10 was made from them: not an unseen test. Six pages carry the wrong
+  text (a Dutch book, a Punjabi reader shifted by a page).
+- **Rules 11 and 12 are merged** (ADR-0045: short last line beside a column gutter; words cut in two, needs active word
+  counts), checked independently, replay only so far. **Baselines for v20:** `run-baselines.sh <name>` (RC11 and v19-wide, both sets);
+  set `v20-base.env` to the same name and options first.
+- **Faster page reading is merged** (ADR-0046 decisions 6 to 8): 1.58x on 60 fresh pages, output identical.
+- **After a shutdown or a session restart** (a restart sends every script a stop signal; the trainer saves itself): check with
+  `pgrep -fl 'strataocr train'`. If the trainer is gone: `nohup caffeinate -i bash artifacts/logs/run-v20.sh >> artifacts/logs/v20.log 2>&1 &`.
+  It resumes from its last checkpoint, and unchanged datasets are not checked again (ADR-0048). To be safe from session restarts, the
+  owner can run `bash artifacts/logs/train-in-terminal.sh` in a Terminal window: it takes over v20 and then trains v21.
+- **The trainer no longer deletes its compiled GPU programs** (ADR-0046 decision 10): 25 -> 58 samples/s on the busy
+  machine. Check `mps_driver_gb` in `metrics.jsonl` (new runs) if memory looks high.
+- **Loader workers share one record store** (ADR-0046 decision 9): before, v20 needed about 29 GB and swapped the whole machine.
+- **Baselines:** `twelve-words2-q` is done (0.0622). `run-baselines.sh twelve-words2-q` still has to do v19-wide and the check set.
+- **Where the remaining errors are** (2026-12-26, error map of `twelve-words2-q`, 6.22 points): faults of the references 1.24 (a table and
+  stamps nobody typed, footnotes our importer drops), other code points for the same mark 0.19, four posters 0.22, wrong letters, signs and
+  conjuncts about 1.9, spaces 0.8, punctuation 0.6, marks and noise 0.5, garbled words 0.4. Without the reference faults 4.97. Texts of the
+  replays: `artifacts/logs/replays/`.
+- **Repaired references** (T-124, ADR-0049): `datasets/real/strata-real-wikisource-0.3.0`. It makes the number fairer, not the reader better.
+  Both splits are reviewed against the scans (validation twice). Report 0.2.0 and 0.3.0 together; never compare one with the other.
+- **Wiki markup in training text:** about 190 of 2.1 million training words start with a font-size code (`fs125`, Telugu headings). The importer
+  drops them now (`FONT_SIZE_CODE`); words cut before 2026-12-26 17:20 still have them. Too few to matter for v20.
+- **Light text on a dark ground** (T-125, ADR-0050) is merged and off. `run-judge.sh` reads validation with it (`kn-q-dark` against `kn-q`). Look at the
+  4 pages that fire before switching it on, and refit the calibration.
+- **After v20, in this order, each waits for the one before:** `run-v20.sh`, `run-judge.sh` (baselines `kn-q` with today's code, v19, v20, three
+  readers; both versions of the references; `judge.log`), `run-v21.sh`. Start them again with `python3 artifacts/logs/start.py <log> caffeinate -i bash <script>` or `train-in-terminal.sh` after a restart.
+- **Round-3 words are cut** (717,580 crops, and 112,249 more from the pages round 2 had rejected, 2026-12-26 03:30).
+  v20 was stopped at step 6,000 of 182,736 and starts again with them as soon as the Mac has mains power (`v20-when-ready.sh`). **Scripts, detached:** `run-v20.sh` (trains and judges
+  v20; `v20.log`, `v20-train.log`; baselines in `v20-base.env`), `run-det-real.sh` (T-116: labels, trains and judges the
+  detector on real pages; `det-v6*.log`; paused after 414 of 3,000 pages). `run-v20.sh` is safe to rerun; training resumes from
+  its last checkpoint. The labelling of `run-det-real.sh` must start over: the page rules have changed since. The Mac sleeps on battery with the lid closed, which pauses them.
+- **RC12 is prepared** (`configs/release/rc12.yaml`, wide recognizer and partner on round 3). A release model must be trained from a clean commit,
+  and `rec-v20-wide` was started from an uncommitted tree: it can be judged but never released. RC12 trains it again (17 to 29 hours).
+  `rec-v20-wide` notes its commit at the end of training (older code): if the owner commits before it is done, trust its `environment.json`.
+- **Next:** judge v20; RC12 with the winner and the rules; refit the calibration; time the wide model on a quiet host; read
+  the test split once.
+- **Owner decisions open:** partner margin 0.02 (the RC11 partner is kept back by 0.01); T-063 quality targets.
+
 ## Session 42 (2026-12-22/23)
 - **RC10 is live**: real validation 0.1011; **real test, read once: 0.1702** (RC8 0.2369), word recall 0.692.
   Calibration `57db82d0f1deba86` (fitted before ADR-0043; refit with the margin before RC11 trains).
-- **Round 2 of real words** (T-109): 12,108 pages, ~785,000 crops; `rec-v18-real2` 0.1011 → **0.0959** with the new
+- **Round 2 of real words** (T-109): 10,685 pages, 795,420 crops; `rec-v18-real2` 0.1011 → **0.0959** with the new
   page-direction margin (T-110, ADR-0043), eight languages better, none worse.
 - **RC11 recognizer live** via `release decide --rule real_first` (ADR-0044): real validation **0.0959**. The RC11
   partner (−0.0096 more on real) is kept back by the 0.01 synthetic margin: owner decision.
   Real test (read once) 0.1702 → **0.1658**, word recall 0.703; calibration `642a902766620823` (test ECE 0.032).
   Test en 0.42 and ta 0.31 come from a few pages (wide CIs); look for the cause on validation, never tune on test.
+- **Running:** `rec-v19-wide` (T-112, log `artifacts/logs/v19.log`, judged automatically against RC11) and the round-3
+  download (T-113, 24 pages per book, `strata-train-wikisource-r3`).
 - The aligner now skips only quarter-turned pages (1,360 deskewed pages were dropped in round 2): rerun it for round 3.
 - Delete after RC11: round-1 pages and words (`strata-train-wikisource`, `strata-train-words`).
 

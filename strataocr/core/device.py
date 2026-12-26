@@ -71,3 +71,35 @@ def detect_device(requested: str = "auto") -> DeviceInfo:
         platform=platform.platform(),
         machine=platform.machine(),
     )
+
+
+KEEP_BYTES = 1_500_000_000  # unused MPS buffers a process may hold
+
+
+TRAIN_SOFT_LIMIT = 0.3  # of the GPU memory Apple recommends (19 GB on a 24 GB machine)
+TRAIN_KEEP_BYTES = 8_000_000_000  # a trainer empties the cache only beyond this
+
+
+def set_training_gpu_limit(ratio: float = TRAIN_SOFT_LIMIT) -> None:
+    """Let the MPS allocator return unused buffers by itself above ``ratio`` of the recommended GPU memory.
+
+    ``torch.mps.empty_cache`` also deletes every compiled program, and they count as unused memory. A trainer that
+    emptied the cache at every log step spent most of its time compiling the same programs again (ADR-0046). PyTorch
+    reads the variable when the process first uses the GPU. A value set by the user is kept."""
+    os.environ.setdefault("PYTORCH_MPS_LOW_WATERMARK_RATIO", str(ratio))
+
+
+def trim_device_cache(device: str, keep_bytes: int = KEEP_BYTES) -> bool:
+    """Give unused MPS buffers back when the allocator holds more than ``keep_bytes`` beyond what is in use.
+
+    The allocator keeps freed buffers for reuse, but a page of another size needs other buffers: each new page size
+    left about 1 GB behind. Emptying also deletes all compiled programs, which take seconds to build again: do not call
+    this often with a small limit. Returns True when the cache was emptied."""
+    if device != "mps":
+        return False
+    import torch
+
+    if torch.mps.driver_allocated_memory() - torch.mps.current_allocated_memory() <= keep_bytes:
+        return False
+    torch.mps.empty_cache()
+    return True

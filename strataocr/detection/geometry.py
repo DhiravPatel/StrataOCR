@@ -18,11 +18,11 @@ import numpy as np
 def order_clockwise(pts: np.ndarray) -> np.ndarray:
     """Order polygon vertices clockwise (image coordinates) starting with the top-left-most vertex."""
     pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
-    c = pts.mean(axis=0)
-    ang = np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0])  # y down => increasing angle is clockwise
-    pts = pts[np.argsort(ang)]
-    start = int(np.argmin(pts[:, 0] + pts[:, 1]))
-    return np.roll(pts, -start, axis=0)
+    x, y = pts.T
+    cx, cy = np.add.reduce(pts) / len(pts)
+    order = np.argsort(np.arctan2(y - cy, x - cx))  # y down => increasing angle is clockwise
+    start = int(np.argmin((x + y)[order]))
+    return pts[np.concatenate((order[start:], order[:start]))]  # np.roll takes longer than all of the rest
 
 
 def polygon_area(pts: np.ndarray) -> float:
@@ -41,7 +41,9 @@ def unshrink(ws: float, hs: float, ratio: float, max_frac: float, iters: int = 6
     """Given shrunk sides (ws, hs), recover the original (w, h) such that shrink(w, h) == (ws, hs)."""
     d = 0.0
     for _ in range(iters):
-        d = shrink_distance(ws + 2 * d, hs + 2 * d, ratio, max_frac)
+        last, d = d, shrink_distance(ws + 2 * d, hs + 2 * d, ratio, max_frac)
+        if d == last:  # every further step would give the same
+            break
     return ws + 2 * d, hs + 2 * d
 
 

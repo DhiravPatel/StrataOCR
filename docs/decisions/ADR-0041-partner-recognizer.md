@@ -56,3 +56,28 @@ this recipe.
 ## Risks
 - Every word is read twice. Speed on a quiet machine has not been measured.
 - Two models must be shipped, signed and calibrated together.
+
+## Amendment (2026-12-26): more readers and a second look
+
+**Status:** built and off. No third reader is active, and the second look is not used by any profile.
+
+- Any number of recognizers can read along. The optional family `strataocr-recognition-partner-2` holds the third one; without an active model of that family nothing changes. `evaluate-pages --partner` can be given several times and replaces all active partners.
+- `second_look_pad` and `second_look_max_score`: words that stay uncertain are cropped again with more vertical margin and read by all recognizers. Each reading of each crop has an equal say.
+- Results and reports name every reader (`recognizer_partner`, `recognizer_partner_2`, ...). A calibration is valid only for exactly the readers it was fitted with, in any order.
+- A release build judges a new partner beside the other active one. A partner of a family without an active model is activated
+  only when it is significantly better on real validation (ADR-0044 amendment).
+- `strataocr release check` requires M1 to M3 (intact, own architecture, licensed data) of every active partner.
+
+Evidence: replay of stored letter probabilities on 200 pages from 128 books, not an official evaluation. Main reader RC11, partner RC11, third reader `rec-v19-wide`. Change in page character error rate against two readers (7.40 %):
+
+| Setting | Change in points | Pages better/worse |
+|---|---|---|
+| second look (0.30, below 0.9), two readers | -0.07 [-0.15, -0.01]; not proven on either half | 79/37 |
+| three readers | -0.15 [-0.23, -0.10] | 109/39 |
+| three readers and second look | -0.24 [-0.35, -0.15] | 121/33 |
+
+14 other validation pages read end to end: -0.21 [-0.41, -0.03]. No language is proven worse; Bengali, English, Hindi and Tamil are not proven better.
+
+Cost, estimated on a busy machine: about +0.8 s per page for the third reader and about +1.1 s with the second look.
+
+Open: the official validation run, timing on a quiet machine, and a third reader trained or exported under its own family (`rec-v19-wide` carries the main family's name).

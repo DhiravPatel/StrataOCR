@@ -1,0 +1,1335 @@
+# Review of the reference texts of strata-real-wikisource against the scans (ADR-0049). `strataocr dataset repair-references` applies
+# it when it builds a new version of the set from version 0.2.0 and the import cache.
+#
+# The reviewer compares the scan of a page with its reference and looks at no reading and no score: a page or a region is
+# never chosen because a model did badly there.
+#
+# pages:
+#   <page id>:
+#     lines_sha256: SHA-256 of the reference lines joined by newlines (UTF-8). If the text has changed since the review,
+#                   the build stops, and the page must be reviewed again.
+#     ignore:       print or writing that the reference does not have. Words read there are not scored.
+#       - {box: [left, top, right, bottom], kind: stamp, reason: stamp of the library}    # pixels of the page image
+#     remove_lines: [1]    # reference lines that are not printed on the page; 1 is the first line
+#
+# Kinds are short lower-case names (stamp, handwriting, picture); the manifest of the new version counts them.
+# A page with only lines_sha256 was reviewed, and nothing was found.
+# Never a reason: text that is hard to read, badly printed or read wrongly.
+#
+# Done on 2026-12-26 for all 220 validation and all 215 test pages. Six AI reviewers looked at every scan and a seventh checked every
+# mark and 24 pages without marks. The validation pages were reviewed a second time, blind, with the instructions used for the
+# test pages; its marks are the union of both reviews (ADR-0049).
+reviewed: 2026-12-26
+pages:
+  ws-bn-007e44344a2cfced:
+    lines_sha256: 8c3b3f9f691b6ee946d0b7295ed2d27eb0d39b04b72a1a50e3e614f8dff8c3a8
+    ignore:
+      - {box: [544, 1533, 678, 1557], kind: footnote, reason: "Musical beat marks (circle, 1, x, 1) printed above the footnote words"}
+  ws-bn-00a7b36da408970c:
+    lines_sha256: 865a98fd44256a5fa5074b16cdd7546d6a598cb95146db5b614b6e7eb87d8cfd
+  ws-bn-00ebbffd04e75375:
+    lines_sha256: 8346913f685b51f0c2c6c44d538671c194f09437563b2f7b3308d8378a1d8b7e
+  ws-bn-00fa31584566e2cc:
+    lines_sha256: a884701ebb5c8b2bb6a570586ed9e2f4931ec9f03089daffd60f8f6782f38f8b
+  ws-bn-011c39ed42874835:
+    lines_sha256: e363305743679a7262470e2be0ba7ba02485e0bcec80db20327aa9f953080c5f
+  ws-bn-019da56ab585f46e:
+    lines_sha256: e739e2da724b9f3f2a73fcea460da2d8c139222bfefe80c5eeaeb624fe35f21a
+  ws-bn-01a10d8302b4eb0a:
+    lines_sha256: a12813ab59aab2b71520289810d5e3a208de08b3913a0709a64cbd647a7bf225
+  ws-bn-04d50c680a35b9d5:
+    lines_sha256: 88b397f66bfa463c4d3cb06bf578ffcb37b4bfb0f844802d10ef67b636097f30
+  ws-bn-062a48ba4ee329aa:
+    lines_sha256: 2771e5ca2e2dc83642cfd6eeafd031d139415a8a982d1d1350f36c8049473d82
+  ws-bn-0c1a2541d5d0b0e9:
+    lines_sha256: cfa71c30685c3e829088c0bc64334130143bf13b4a2e0782b405dc8115c41079
+  ws-bn-0dbb9dc12b18883d:
+    lines_sha256: 9a15ba6560a47d2eb1e9e1c6b81fce830e20fde1fd16a5cfa297f4393ce570ec
+  ws-bn-15eac5aa8060b2aa:
+    lines_sha256: 2916b5f559ec2d05c1ba44c8be31fd91233fbfa6c27d986c113eda1d2a0c56c1
+  ws-bn-176758e7f58d696d:
+    lines_sha256: 121e3f9ff6ac9af9e66c1f013e6a341c12854f69dc5f3b3a3a0087d6eb85c68d
+  ws-bn-449cbd029f8fef42:
+    lines_sha256: f1f8ed8de3c69376f10045bdc0c4911c01a5e180372ab6fb1c87cfc59b1d4870
+  ws-bn-934d4e6f5daa1541:
+    lines_sha256: 47c8547402afa4b544d969966bc0f660d55c90f19ef99747e0bc36fbf28b24c5
+  ws-bn-ac1c704fc06c212e:
+    lines_sha256: ad3eac0787baab2c6c720b09713091c4dc35bcae44dc408741bfbcab9e7f193c
+  ws-bn-ad6bb1b873e48f03:
+    lines_sha256: 877a3dd6e427e99f9f0d530398aabd2dcdc76da4e8fcdfbf40ec23f76c933322
+  ws-bn-d48b1e5b481042d2:
+    lines_sha256: 5af05cbea6e5ded1351af687069052549bb36a5a6480421441311c7139045d80
+  ws-bn-da019908c9f19047:
+    lines_sha256: a5532b442c8c9e2f2cb7bf1665dae38ef818f9be8bf0771f93ce634626ce8866
+  ws-bn-f1f602c7aa7dc4ae:
+    lines_sha256: b885e74a6c2326270ced03d25e697e8b6d2e7dcab085df178aedccdd18a5130a
+  ws-en-011576f9f1b9519e:
+    lines_sha256: d8fe9360de98487ea479b3ece992c32d5166434e281d009fce5faa3cfea1fcc5
+    ignore:
+      - {box: [628, 186, 1162, 512], kind: stamp, reason: "Oval library stamp: Library of the University of California"}
+      - {box: [1300, 2706, 1342, 2752], kind: other_print, reason: "Printed signature mark B at the foot of the page"}
+      - {box: [930, 2730, 1064, 2822], kind: handwriting, reason: "Pencil marks, a loop and an 8"}
+  ws-en-0136f7d7494388ba:
+    lines_sha256: 720ae97e87e7833884c029f6bc8d2b86e2193e2bfd6a58916f7d189ab373db2f
+  ws-en-02cc0b8853c61eb3:
+    lines_sha256: 1bdd197685dd307ef3309b4995dbada0dd791bf65fc56730c41400896d85abab
+  ws-en-0592434a97547226:
+    lines_sha256: 5953c19d8ca405e69128ce4b4d3d5575905234e7c3c4f48d1ca3c6c4a7c24a0e
+  ws-en-05d7f800bc89a43c:
+    lines_sha256: ea1d9e6a0b4110bbde69b4ea13d90149275837f9a9e7cc355332e3fc78062c3d
+  ws-en-0608dccf8d2c2cff:
+    lines_sha256: 0f34e54eed99a23f57ad37497b43ecb10d1f1f058432ca5dcadf9c141738e0a6
+  ws-en-0a716a0aca195713:
+    lines_sha256: 17816bbdfa124bc1318bdafaf034ac9a447de788f924eb53f5dc5526186e6645
+  ws-en-0d04c463f5ab53f6:
+    lines_sha256: df1037384f79a78d546e4f59361322765e3f134e6194e184c486d85bbbcfdbd7
+    ignore:
+      - {box: [198, 115, 222, 871], kind: line_numbers, reason: "Printed line numbers 1 to 19 in the left margin"}
+      - {box: [470, 888, 490, 907], kind: other_print, reason: "Printed end-of-bill circle mark under the last line (a symbol, not a word)"}
+  ws-en-0e6236a7ded5e52b:
+    lines_sha256: d9db38fc1ca0cefe0aa6dac52f6631e611ba4dcaeda319e0c40509c0c4734e4c
+  ws-en-147b32287723edad:
+    lines_sha256: acee755bb51344394e2e6f6d573b3482cd30528b7ffab5161fccb4eddb00571d
+    ignore:
+      - {box: [1008, 2825, 1090, 2843], kind: other_print, reason: "year and print number at the end of the tiny imprint line"}
+  ws-en-1741458645f72f6c:
+    lines_sha256: fe790e83a3cb858541d8f9f7bf915cc940456a472b76634ccd4252179d05c524
+  ws-en-19496d1bdc735390:
+    lines_sha256: fd0f9b1bcc725cb81f60bb3ce799c7d35da483d26085e3d3dcf95acc9c40ad9f
+    ignore:
+      - {box: [194, 114, 224, 1078], kind: line_numbers, reason: "Printed line numbers 1 to 24 in the left margin"}
+  ws-en-398742de091b7994:
+    lines_sha256: 0e747e9378c6f9dd1fb01f07fa8137d4d9410e13bf7c79f07aaaf0d69e89dd0c
+  ws-en-59f058fd6ed4dec4:
+    lines_sha256: adcedee0cbd97f569b5bd43a1b31bc1c1b8b45550e4149f0044f2163d3ec78e8
+    ignore:
+      - {box: [762, 1000, 782, 1020], kind: footnote, reason: "Superscript footnote reference 1 in the body text"}
+      - {box: [772, 1492, 794, 1512], kind: footnote, reason: "Superscript footnote reference 2 in the body text"}
+      - {box: [1733, 1960, 1754, 1987], kind: footnote, reason: "Superscript footnote reference 3 in the body text, directly after the full stop"}
+      - {box: [295, 2555, 312, 2584], kind: footnote, reason: "Number 1 in front of the first footnote"}
+      - {box: [295, 2620, 312, 2649], kind: footnote, reason: "Number 2 in front of the second footnote"}
+      - {box: [295, 2686, 312, 2713], kind: footnote, reason: "Number 3 in front of the third footnote"}
+  ws-en-712a0851775d6f09:
+    lines_sha256: ad4a59a4fc65c6876491ee8fc658c1cb0c2d91ac285473ba5e8958379b28da97
+    ignore:
+      - {box: [718, 30, 838, 76], kind: handwriting, reason: "Handwritten shelf mark, reads like 'ac.1717'"}
+      - {box: [884, 36, 908, 56], kind: handwriting, reason: "Handwritten 10"}
+  ws-en-9290b20e5b03cb91:
+    lines_sha256: eaccd1c007a3f4ae9300e6867d005a66d4dac0d1c890e7bd4905469f5be2451c
+    ignore:
+      - {box: [1632, 2614, 1846, 2638], kind: other_print, reason: "Tiny, blurred printer's imprint under the frame at bottom right, ends in '... CORPORATION N.Y.'; the company name is not read with certainty"}
+      - {box: [898, 2126, 956, 2194], kind: figure_text, reason: "Letters 'US' on the soldier's collar button in the drawing; blurred, low confidence"}
+      - {box: [1674, 2000, 1709, 2027], kind: other_print, reason: "small raised ordinal letters TH after the 11 in the date"}
+      - {box: [1798, 2000, 1832, 2027], kind: other_print, reason: "small raised ordinal letters TH after the 18 in the date"}
+  ws-en-b76148a08bbb093c:
+    lines_sha256: dbb31fdfe615af50f0fa9cc707cde85a4644f86b49fe3653e9882a574dae126f
+    ignore:
+      - {box: [20, 1130, 75, 1275], kind: figure_text, reason: "cut-off handwritten letter I at the left edge, start of the fifth chalk line"}
+  ws-en-f07a45371d2be6c3:
+    lines_sha256: d723f1f521e63ad4edd8467a81f00809741aea469679601fda532484b8c893ac
+    ignore:
+      - {box: [1447, 880, 1680, 897], kind: other_print, reason: "Printer's credit under the picture: THOMSEN-ELLIS CO. BALTIMORE NEW YORK"}
+      - {box: [1296, 748, 1470, 866], kind: figure_text, reason: "Lettering on the flag in the drawing: U S SHIPPING BOARD"}
+      - {box: [264, 818, 306, 860], kind: figure_text, reason: "Artist's monogram in the lower left corner of the drawing (letter D or similar)"}
+  ws-gu-000b764d18f090a1:
+    lines_sha256: ad1a95e8a0cdbe9b9d1a21eeb2e89afd13c5531d5c70afab8569e3e6655f3057
+    ignore:
+      - {box: [444, 1329, 458, 1345], kind: page_number, reason: "Typed digit 8 below the photograph (page number of the PDF, not of the book)"}
+  ws-gu-005c7a4cd545901b:
+    lines_sha256: 9c2601cd48a0c188d098d746b2823113bda9a2cd3cf1a7297c1e8612887f638e
+  ws-gu-00b0b30474114908:
+    lines_sha256: 91e4214f6794b15091d53f82524f30f788ea43347058fa349f4ac4ce494cfae0
+    ignore:
+      - {box: [442, 1328, 462, 1346], kind: page_number, reason: "15, page number added by the PDF below the photographed page"}
+  ws-gu-01237dc76fd4b559:
+    lines_sha256: 34b85b53bf1140a5087ac1baddb193827043c153c151c1461eb78415d320d101
+  ws-gu-0163497dff51ac48:
+    lines_sha256: 0a62f0e833bbbad231a46f79a3c20f7f1c0b7c6ebadfc6744574ae97e9aec189
+  ws-gu-0177b99b1acc2aea:
+    lines_sha256: 5d5d43897723282305c4a4f2b270b60215e5a2237c4b502b773e8c5183901a04
+  ws-gu-0259349c561d8b46:
+    lines_sha256: f8482f66110b3a643ff3de6cc6a82afa313c202723d755d4aec1406607968c05
+    ignore:
+      - {box: [39, 23, 101, 39], kind: site_footer, reason: "Browser print date 4/25/2021 at the top left"}
+      - {box: [244, 1177, 718, 1244], kind: site_footer, reason: "Three lines added by the site: '© 2021 Sabarmati Ashram Preservation and Memorial Trust', 'Gandhi Heritage Portal', 'Fundamental Works: અકબર'"}
+      - {box: [884, 1319, 920, 1335], kind: site_footer, reason: "Browser print page count 16/50 at the bottom right"}
+      - {box: [88, 1124, 868, 1172], kind: site_footer, reason: "watermark of the archive below the last line of text"}
+  ws-gu-03126c504f09310a:
+    lines_sha256: b271c7ae856385c6436e9b2d2498ca7fc00dd6874ba4653c9a825df0672ad879
+    remove_lines: [8]
+  ws-gu-031703fbd1081789:
+    lines_sha256: de274010e646dc3ec68768d27458e9f8b31ae9b991f73a7f8d4136ab2128e9f3
+  ws-gu-03293346c500bba6:
+    lines_sha256: 53895cf15ccb524ba824549d9eb98cb0871fb3de46fd48dec3a58a9f4adb414e
+  ws-gu-047a6ffad60d5274:
+    lines_sha256: 3ee2d1bd92559cf5537405b6891417e33fbb9cd05a48b944ecb1faeb7b845e96
+  ws-gu-04aeaa4b19178378:
+    lines_sha256: 9ebaead1258aeb959ce99966b141a4d6913b5e6f072d8b14dc7557fd91ae219d
+    ignore:
+      - {box: [35, 1801, 55, 1830], kind: page_number, reason: "Page number ૨ at the foot of the page"}
+      - {box: [690, 1790, 886, 1823], kind: running_head, reason: "Running foot આત્મકથા: ભાગ ૧"}
+  ws-gu-04eeba5f659133dc:
+    lines_sha256: 00757d0e0c6c6758837b4264054fe84b1476e3510b82ef143e159d1968863c6f
+    ignore:
+      - {box: [38, 20, 104, 40], kind: site_footer, reason: "Print date added by the browser: 4/25/2021"}
+      - {box: [86, 1115, 866, 1172], kind: site_footer, reason: "Watermark 'Gandhi Heritage Portal' over the lower edge of the page picture"}
+      - {box: [243, 1178, 720, 1248], kind: site_footer, reason: "Three footer lines: (c) 2021 Sabarmati Ashram Preservation and Memorial Trust / Gandhi Heritage Portal / Fundamental Works: (Gujarati title)"}
+      - {box: [882, 1318, 922, 1336], kind: site_footer, reason: "Printout page counter: 21/50"}
+  ws-gu-05aaf116606b3433:
+    lines_sha256: 10422453e6826b646901a95dd8d5750410166da34001f86f972eb40741d9cd2d
+    ignore:
+      - {box: [8, 1284, 938, 1311], kind: site_footer, reason: "Pale semi-transparent watermark 'Gandhi Heritage Portal' along the bottom edge, itself cut off by the edge of the image."}
+  ws-gu-0cf60d8b4d9d340d:
+    lines_sha256: 81d317cdf2ded694f935a4a6fae7d7e1b08b50e3daf70c4887f1799d4cf029c7
+    ignore:
+      - {box: [56, 1201, 912, 1283], kind: site_footer, reason: "Light grey watermark 'Gandhi Heritage Portal' under the text"}
+  ws-gu-10247b9a8708ca72:
+    lines_sha256: 744728199cfb0b0aec31a7d7a902adc146c7113eb448dad3cf9f96a36e00ebb0
+  ws-gu-1064f19ebe193670:
+    lines_sha256: 8c226c163fb646be331055685e70d837f6f74a50dac996e31b1ed4c9ec7e842f
+    ignore:
+      - {box: [577, 115, 595, 143], kind: other_print, reason: "One skipped word (the pronoun 'I') in the second line of the first paragraph"}
+  ws-gu-121a4c59fe2f107f:
+    lines_sha256: 0ef6768be2715a4ea3b3481bf1206743abbcf1ff7ffcf9edf576558af2f580ec
+    ignore:
+      - {box: [8, 1288, 950, 1311], kind: site_footer, reason: "Watermark 'Gandhi Heritage Portal' along the bottom edge (lower part of the letters)"}
+  ws-gu-13857414a2f0d6cf:
+    lines_sha256: c469aee52c220aa4ae43741dc19fd02cc9ae018aa005ec8f15473c45b113b775
+    ignore:
+      - {box: [88, 1528, 172, 1564], kind: running_head, reason: "Running foot: the chapter title in Gujarati, at bottom left"}
+      - {box: [844, 1526, 868, 1552], kind: page_number, reason: "Page number 9 (Gujarati digit)"}
+      - {box: [474, 1306, 868, 1356], kind: other_print, reason: "First part of a sentence the transcriber skipped: જો હું તેના ઉપર દાબ મૂકું તો તે"}
+      - {box: [88, 1362, 346, 1410], kind: other_print, reason: "Second part of the skipped sentence: મારા ઉપર કાં ન મૂકે?"}
+  ws-gu-19b2e0840770a588:
+    lines_sha256: ac727349dfcb6a3a6e6632b36579ec5b95459dc3ccc060be6fdd683989f7ea60
+    ignore:
+      - {box: [56, 1201, 912, 1282], kind: site_footer, reason: "Light grey watermark 'Gandhi Heritage Portal' under the text"}
+  ws-gu-2131abb2b5841c86:
+    lines_sha256: 825a872c02df9c53f3ed38092e4d2e98031e546d1f5ab337e915b44d6d932a3a
+  ws-gu-63fdc560f0652451:
+    lines_sha256: 03c16751e278b3f944946041bc25500c0fd959177ca8e4899b2fe7ba405ddfa6
+  ws-gu-75ed9a621c4062ef:
+    lines_sha256: a85191e6a7c2e7a187cb85d728aa1f63a84495678eb2cbc11b8f9595d3862329
+  ws-gu-ba2a0f8d611f26c7:
+    lines_sha256: df7e8b473b151c17d464b85855d85e6e11f907839915ba187b190a8418df0984
+  ws-hi-0485dedc59e1d374:
+    lines_sha256: f16f7c2042a2e9c57192999b65e812ce704b3d7189be97f52931c8cff15535da
+  ws-hi-057e1db50e2989d8:
+    lines_sha256: e958da02928698b5d30f5e80b8f2cddd2e3bd9a6c9f45fd6ebdcc3c5ccedeb06
+  ws-hi-07fb1a7ab950edb0:
+    lines_sha256: 561bdaa18daf67f047f733ce1435a55238d5b3af25e351d82c96c4444a788212
+  ws-hi-08da92df86b88919:
+    lines_sha256: 5160c9765937a310e123279c91de1903e886eb71c3579405550f56f06575efde
+  ws-hi-0b0657e894e9e1ef:
+    lines_sha256: 5b7065225e26c54ce411adb82f51b044a7ab9064dae7b36e38f821ee55531335
+  ws-hi-0b6f29de672198a9:
+    lines_sha256: 4c49a10e55121ddfb88231b2f6be4efb282e9c9bb40675c723fecca81079a533
+  ws-hi-0c76b6cbee67453f:
+    lines_sha256: 81c5c81a9918dddeeaf4b96778f9ead0bc084a097723203fa42f564fa4c59c37
+  ws-hi-23b4bfad7b5b29d6:
+    lines_sha256: 7c58a67fcd782cdd787501e49703703eeedb9750e83a63c7596b72f10870c743
+  ws-hi-311649f91e873bdf:
+    lines_sha256: 72ad3d8c20fd97d9444ef46beab65e167e2ce9698ef18b70924881c0b94b0aba
+  ws-hi-36432bec3f2681fc:
+    lines_sha256: f3661790007771049d7636b64b4516acc1c8f3433e02892f6b561528105772f4
+  ws-hi-3667a6afbe2a021b:
+    lines_sha256: 2d74d1d8af21756326a561ec96b3ee5fca046a88f1c5c65944121cc08d5445bc
+    ignore:
+      - {box: [596, 226, 613, 258], kind: other_print, reason: "One skipped word (the pronoun 'I') after the dash in the fourth body line"}
+  ws-hi-37b725e3634d193f:
+    lines_sha256: a6170528b7cff308d699223b17700f8792fddd5cc4162d356c84779edf2ec87f
+  ws-hi-39fb0e8c97bb2db8:
+    lines_sha256: 26ab8c757ed74343f2a8ef3e5d4508db7d980642d88e4fe34e7d35ed8e578ca7
+  ws-hi-3c77ef5a7c21e9f0:
+    lines_sha256: 290ef7c649e4bf8ee1dfdfd25782e769e3c2ab5d80eb4a1d718ff405b317a582
+  ws-hi-465ca4d54d319d31:
+    lines_sha256: b30ff7b1e226cbf32dbc5a360d2b5a8e9edfb2870f1d7da231e07a5c1fed6112
+  ws-hi-4d8ed9bf73eab0be:
+    lines_sha256: 1b3bbdee6465027e21e0aee2736f425a7b7978d0d9a1da20cf8c41d5e6bcd7da
+  ws-hi-50a406d307be8f94:
+    lines_sha256: 58b93716fd7fc4180e59bd8cb3758bf2236788d5ef7e58c0d35f150c1d40f0c6
+  ws-hi-52fbbcb3ceec5490:
+    lines_sha256: 6ed814fa4a91a201085ab1cb50e41b7fb26b4714507814a013ec54082f5bbd27
+  ws-hi-5cba132b47a83653:
+    lines_sha256: 493efb3e02b921789ab882f81ac76532a6a0b8ccdb9cbec6ce5ec461d39b4814
+    ignore:
+      - {box: [911, 13, 960, 368], kind: facing_page, reason: "Cut-off strip of another sheet (book cover) at the right edge: parts of large title letters, a danda and the letters 'एम.'"}
+  ws-hi-6befc9a980fb3c75:
+    lines_sha256: ffd6526e34aacb9036356692f29ccba5cb7a65500092fdcae0dfdda9f284fbeb
+  ws-hi-822928f4d7c155a1:
+    lines_sha256: bc5b3006d656279c3b19246206478e3690fea473ed9546636e41797b7ca25406
+  ws-hi-be7dbb04b08873b7:
+    lines_sha256: 0126dd013eb0b1ba3fae9f15be53d6bb09430be8c8ce95497c69010399b5df00
+  ws-kn-000d3fa8381599f3:
+    lines_sha256: 1f488344d7de7401ae5a814e5e8eba46373d7a313f1b02ac871ba3b07df13dab
+    ignore:
+      - {box: [108, 111, 162, 138], kind: page_number, reason: "Page number ೩೧೮"}
+      - {box: [432, 104, 545, 133], kind: running_head, reason: "Running head ವಿಮೋಚನೆ"}
+  ws-kn-000f7b3f2c945edc:
+    lines_sha256: ff413c60ea1a41824494a67aab18fed5ecc7636c977aa750eb68a6229bf1db8d
+    ignore:
+      - {box: [722, 612, 975, 630], kind: other_print, reason: "Two groups of filler dots after the end of the first paragraph"}
+      - {box: [1135, 604, 1159, 630], kind: other_print, reason: "Asterisk at the end of the first paragraph"}
+      - {box: [1133, 1440, 1159, 1466], kind: other_print, reason: "Asterisk at the end of the second paragraph"}
+      - {box: [448, 1606, 1159, 1636], kind: other_print, reason: "Filler dots and asterisk after the end of the third paragraph"}
+  ws-kn-00189c8ab071d8be:
+    lines_sha256: 38da83d5541dcd54592d961d032b8b024104dc9c621f722783fd9fb723460aa8
+  ws-kn-0021b35b55da72af:
+    lines_sha256: 646567a8cfe160bc67b5a7ab7fbbb483a740ae14d60a964b679085f6d46d39a7
+  ws-kn-002a0718bda0309d:
+    lines_sha256: 4c3f4d2290a16250614b25e4d520055b576a16160437f6babc465c6862118d56
+    ignore:
+      - {box: [113, 111, 162, 133], kind: page_number, reason: "Page number, smudged, probably ೨೬೦"}
+      - {box: [420, 105, 535, 135], kind: running_head, reason: "Running head ವಿಮೋಚನೆ"}
+  ws-kn-0032e4e1d090e1e0:
+    lines_sha256: c306bcbf17a01714c863df0066268152b04004e8d79b9acfa63253dfc179cc82
+  ws-kn-00d70243fb2d5b4d:
+    lines_sha256: 77c672b12c06fff5fbe1bad5e1ba110f1788f0894e1305a79174c0ba24b6384d
+    ignore:
+      - {box: [143, 103, 323, 135], kind: running_head, reason: "Story title in the running head, top left, above the thick rule (Kannada, 'hogiye bittidda!'). Only the page number of the head is in the reference."}
+      - {box: [103, 141, 131, 222], kind: marginal_note, reason: "Book title printed vertically in small letters left of the thick vertical rule (Kannada, 'kam-ba-ni')."}
+  ws-kn-01a42be5c3f21720:
+    lines_sha256: 4fcdf8155162fdb9e73ec8d49ff07d21af9df2691e86dcacb426a14229bc6b86
+    ignore:
+      - {box: [143, 106, 293, 136], kind: running_head, reason: "Story title in the running head, top left, above the thick rule (Kannada, 'ondu puttachitra'). Only the page number of the head is in the reference."}
+      - {box: [103, 141, 131, 226], kind: marginal_note, reason: "Book title printed vertically in small letters left of the thick vertical rule (Kannada, 'kam-ba-ni')."}
+      - {box: [703, 874, 795, 895], kind: other_print, reason: "Date line of the second letter, right side under the section number 4 (Kannada digits, looks like 7-5-24). The date of the first letter is in the reference, this one is not."}
+  ws-kn-03365574d42f0e87:
+    lines_sha256: c1f9baaf3c451c684849e38e7e9e2b246b5576e8650ba74dedbde1364be335f3
+  ws-kn-046a2f2ecb358bf0:
+    lines_sha256: 8d90ea08c8013d88c73580578826febef92112af48e301b746d9acc938f45c2d
+    ignore:
+      - {box: [208, 1915, 228, 1938], kind: other_print, reason: "Small broken printed mark at the foot, most likely the sheet signature number (page 65 begins sheet 5); not in the reference"}
+  ws-kn-050403aebb770ee4:
+    lines_sha256: 67127efd7c5b07b1364dca9f3e043818e7d73cd79d5eadd84fb731b9e2652108
+  ws-kn-0521ef2f4f3c8bae:
+    lines_sha256: 35278c55138f4c98953339a57632f1ba138f1e7974972b9bc24b3fe5c6948b15
+    remove_lines: [12]
+  ws-kn-058dd8c2de9abd12:
+    lines_sha256: bcd843e28e79c474963c9c4e543a28a5288c8f8fa002df6ab2c153bb67021092
+  ws-kn-065d37e1289a28d1:
+    lines_sha256: 8bf8ca8df4958786c857f45b488468c357a3abc587042ed91532f0d07fc49cce
+  ws-kn-07ab9a58fff1e92d:
+    lines_sha256: 3d7eb64cbb94b4c4d533bc3ff8b69c9d8d94e870594b328c0e1c3a0d3d701f35
+    ignore:
+      - {box: [434, 1630, 1290, 1674], kind: other_print, reason: "Section-break line of four printed asterisks: * * * *"}
+  ws-kn-08e4e881db9ebc1c:
+    lines_sha256: 42b10b75a7036229617648020f1087c8689de090e0055b48057fe6306bb7ec7c
+  ws-kn-0bcc7c150d9ab2af:
+    lines_sha256: 7b276a362953057d3c5a902f92c06361d1e229d6a9c3691867dc08af1cc7f4d2
+    ignore:
+      - {box: [545, 108, 820, 148], kind: running_head, reason: "Running head at the top right with the page number after a slash (Kannada title, then a roman number ending in 'xi'); its left end is mixed with show-through specks."}
+  ws-kn-16a5128878a843dd:
+    lines_sha256: e45c72424234579d3af4c7e6a6a51c18b1ebb5ecb9fb688c269f99585c006302
+  ws-kn-1760c4253e864c1a:
+    lines_sha256: a127ba5f9138872d81e32d2a7d4abe8077ae82e4971f413474b75537094a8047
+  ws-kn-22208ab8ce0d16ed:
+    lines_sha256: f042614fbb0b1ccacc285d05675c9d76b492101cbce4773dd417da1e4367d6c2
+    ignore:
+      - {box: [130, 98, 418, 142], kind: running_head, reason: "viii / running head with the book title in Kannada"}
+  ws-kn-2bd4c7873b8f369a:
+    lines_sha256: 36e24d4f65b3bd98b15be09d0060edc29d46804b76930832f9d1385ef35c4ccb
+  ws-kn-32f762cdf49343be:
+    lines_sha256: bcf7dcebf5a9d855be90dc977bdc935e4d4b3ce9439b7777acaac6c4606dec81
+  ws-kn-4b435b92f51e0d19:
+    lines_sha256: f28aa1566f37e26848375a1fdfbebec4360fb7318d4071459c32b78d68d32a1b
+    ignore:
+      - {box: [0, 396, 30, 890], kind: facing_page, reason: "Line ends of the facing page at the left edge (five fragments of one to three characters)"}
+  ws-kn-a92a56397fb9c04e:
+    lines_sha256: f6bcc1c1e9855ccfcc9e85b3711b3c7e7625dc409667a4b41b04e8dbfe5e220f
+  ws-ml-0146753f1b23182e:
+    lines_sha256: ccacc19b6a06a2e89f1242fe0e67f0e101f8f0162f68cc1391ce5b2eda816b9c
+  ws-ml-0156dda9eb6461d6:
+    lines_sha256: 559672b1ad6a9c5bd2e7ed77cfda9c76849b2a53254c1cb22e6e01cd666af5aa
+  ws-ml-017abea2285d94ef:
+    lines_sha256: b2726233bc5a5d61ea2fdb0f4fcd7abdf20f1758710c5d94a933061a81ae3757
+  ws-ml-01933518365aa639:
+    lines_sha256: 8267236d77dc8766ff29eed42195f0ed9b120d18499f54096c0b3aba729b62f6
+  ws-ml-03bb6942a81aadf7:
+    lines_sha256: aea308ce22885b7c2aae06144d2733784d9ef0306b7e83750f9e52f04e0659e8
+  ws-ml-040e17aed4503cd7:
+    lines_sha256: a4179627f7a3a13ea59e2b6aab98c76459b1294b0e2bd5c81fb98b2809b05c1e
+  ws-ml-047b9e6037247345:
+    lines_sha256: 62fb9e65d121922a9f6c781c5f09229f1d4496755d20a1f5e8e7ae608e763288
+    ignore:
+      - {box: [452, 113, 600, 145], kind: other_print, reason: "Left part of badly printed words in the first line, given only as '...' in the reference"}
+      - {box: [600, 106, 760, 136], kind: other_print, reason: "Right part of the same badly printed words in the first line, given only as '...' in the reference"}
+  ws-ml-0a98aa51a747ad39:
+    lines_sha256: fcc97a71ab45e1f3e615d2220e6fd6276694c4f773cf0b06a896a1429f312b9a
+  ws-ml-10911c94bea9a0e4:
+    lines_sha256: 9e5b0be3e0ebffc1ae8d166c0eefd04a4a425634d5584c1286d93ed34465c898
+  ws-ml-11dc46b850c57655:
+    lines_sha256: 0cad945a5a153b1db302a346fc80ab29ac0925b1a8cc02c43100ad7ad2d928c2
+  ws-ml-19a1f8df1e0abb67:
+    lines_sha256: be1f2f4b666d1c91d33d4eaf8eb6310b0a5921c7585741b52f9bf02776f866e2
+  ws-ml-1df1b8ecf7668ae0:
+    lines_sha256: 18d40c9928a6b1b8c4f048f1df483495a34638ebc40d4812fcaa0180a9ee3fbe
+    ignore:
+      - {box: [150, 184, 318, 222], kind: other_print, reason: "first word of the page, which the transcriber left out"}
+  ws-ml-1ec1490cb13e4641:
+    lines_sha256: 27f54be009928e5512bc2e60044571f3182ba185400905f5e0a4b65bb09098fe
+  ws-ml-1f6d9836cc9c1330:
+    lines_sha256: f2001f6dd97ab2e757bba91260731da4456eab85511c1a5f3a40a66f46b6f424
+  ws-ml-22fc47c197468d36:
+    lines_sha256: 7a2b528b37b638b3d32d6e3dac5f7a1af99d7a75e80f37c9fa369dbf25195ee7
+  ws-ml-241c79d2d1e2a2f6:
+    lines_sha256: 9f2df2b7f326fbca30aa890877b83a7451062bfb15f5a8c3071d71d91908bbb2
+    ignore:
+      - {box: [140, 802, 180, 830], kind: table, reason: "page-column number 54 left out of the errata table row for 1040"}
+  ws-ml-3ab8e9ed780be9d4:
+    lines_sha256: 676fe57567de7ca1604d79220e26ecea115a93356fcfed9f2610bbe17342ea32
+    ignore:
+      - {box: [590, 85, 835, 142], kind: handwriting, reason: "Handwritten shelf mark, starts 'H.S', the following characters not read with certainty"}
+      - {box: [454, 264, 831, 487], kind: stamp, reason: "Oval library stamp: GOVERNMENT HIGH & TRAINING SCHOOL / KOTTAYAM. KERALA STATE"}
+      - {box: [182, 1318, 276, 1357], kind: handwriting, reason: "Handwriting cut off by the bottom edge"}
+  ws-ml-84072989cb0a5964:
+    lines_sha256: d2abd2938f2df038cd180b03c2e67a2e794dfe8f3cd5e640db27df2e4f590236
+  ws-ml-a7bd042a6c3589d3:
+    lines_sha256: b45b07485c596c5c04802f39576d10c193490524442aed4e6962a526859781d1
+  ws-ml-b51dfc7a4d76f663:
+    lines_sha256: 094683bf7b40cefdb6562b38574e002c2fe2e8750e359f53031615d5def8c2ef
+    ignore:
+      - {box: [95, 2, 775, 140], kind: handwriting, reason: "Handwriting above the frame: a number (1986 or similar), a name written twice, faint pencil at the top edge"}
+      - {box: [812, 85, 935, 165], kind: handwriting, reason: "Faint pencil letters at the top right"}
+      - {box: [792, 215, 958, 345], kind: handwriting, reason: "Blue ink initials in the right margin"}
+      - {box: [792, 346, 884, 750], kind: handwriting, reason: "Repeated pencil initials in the right margin"}
+      - {box: [888, 372, 955, 640], kind: stamp, reason: "Vertical stamped characters at the right edge, mostly illegible"}
+      - {box: [788, 815, 905, 1027], kind: handwriting, reason: "Blue ink initials in the lower right margin"}
+      - {box: [205, 1254, 425, 1352], kind: handwriting, reason: "Two pencil initials below the frame"}
+      - {box: [228, 198, 308, 262], kind: handwriting, reason: "Pencil initials left of the first title line, partly lost in a white spot"}
+      - {box: [165, 320, 228, 410], kind: handwriting, reason: "Pencil initials inside the frame, left"}
+      - {box: [165, 462, 232, 515], kind: handwriting, reason: "Pencil initials inside the frame, left"}
+      - {box: [250, 498, 325, 543], kind: handwriting, reason: "Pencil initials above the Malayalam title (lowest strokes run into the title and are left out)"}
+      - {box: [175, 613, 243, 677], kind: handwriting, reason: "Pencil initials inside the frame, left"}
+      - {box: [170, 718, 218, 790], kind: handwriting, reason: "Pencil initials left of the school lines (right tail runs into the text and is left out)"}
+      - {box: [175, 835, 249, 905], kind: handwriting, reason: "Pencil initials with underline, left"}
+      - {box: [250, 828, 332, 955], kind: handwriting, reason: "Two pencil initials one above the other (top of the upper one touches the author line and is left out)"}
+      - {box: [145, 930, 228, 990], kind: handwriting, reason: "Pencil initials inside the frame, left"}
+      - {box: [180, 1022, 273, 1088], kind: handwriting, reason: "Pencil initials left of the year"}
+      - {box: [214, 1100, 264, 1160], kind: handwriting, reason: "Pencil initials left of the copyright line"}
+      - {box: [590, 188, 650, 280], kind: handwriting, reason: "Pencil initials right of the first title line"}
+      - {box: [678, 340, 750, 480], kind: handwriting, reason: "Pencil initials inside the frame, right"}
+      - {box: [630, 446, 676, 515], kind: handwriting, reason: "Pencil initials right of the school name"}
+      - {box: [622, 625, 745, 710], kind: handwriting, reason: "Two pencil initials under the Malayalam title, right"}
+      - {box: [585, 832, 742, 915], kind: handwriting, reason: "Two pencil initials, right"}
+      - {box: [567, 1022, 672, 1092], kind: handwriting, reason: "Two pencil initials right of the year"}
+      - {box: [248, 794, 291, 828], kind: handwriting, reason: "top part of pencil initials left of the author line"}
+  ws-ml-e84b3f854ce2e291:
+    lines_sha256: 46f7cb4726344227f9591e4202a3c1aa4488c80344ad7f4f8d046e5b342ca09c
+    ignore:
+      - {box: [712, 1056, 922, 1118], kind: other_print, reason: "one word skipped in the last line of the second paragraph, between the third and fourth word of the sentence end"}
+  ws-ml-fe971f68cbba8b80:
+    lines_sha256: b02cf1fbc0d1611d692131e2f23f84d85a5b1ce98ada2e02b3276e64ca1d6a70
+  ws-mr-0036e03a546fb07a:
+    lines_sha256: 2632b2e3007730774c57117a28606d2ad80e6686b0a825cd94123ef30f8f18b7
+  ws-mr-006315980e112f5a:
+    lines_sha256: 97ddc6931da04a801b68de9f9ba0b6f64da6d9487e9abb98994ff029ab3017c4
+  ws-mr-0072c39739d615f0:
+    lines_sha256: 93d60891175d3c9c8839cbdaf326d94992aee161716116fe3cfd811241e30ae5
+  ws-mr-00998c449970395c:
+    lines_sha256: b3b91d386b53f7a3ee01ae9664897829bb09bb174c718c7099bd6cdcc61eed32
+  ws-mr-00ad0c7a21c4ef94:
+    lines_sha256: f13d154a75e1958cae98828b2b96f187c78902730f4bea6079c9705567cd1495
+  ws-mr-0125822107f3541d:
+    lines_sha256: eca2bb2692c90e0ccd5c5bd098b7cd7081c2568b1aea783ae8a3262943d59326
+  ws-mr-012ce66f8a1da91b:
+    lines_sha256: 5511705b7ccc597b975ae8738ce309996ee5f499fba085039ba7cb806e8da37a
+  ws-mr-01433b12989bd44b:
+    lines_sha256: 8ec4f695eb729139cd7516906c6126349aa75841576bd4447a7d40da2fb04bff
+  ws-mr-0a2758af2549eb1c:
+    lines_sha256: 54312ebe2ac3e0c75d291e15e6113c9fe6d8ce693ce24eace4d93fa95e9c0f3f
+  ws-mr-0f2f1f78392cdefb:
+    lines_sha256: 49dd348f93737029add714f0a915de5a2996480ea82b10b9549a622bf6d41334
+  ws-mr-10204039aaef7cef:
+    lines_sha256: 1078eac2f07c8738a18d819b3bb1b9cbaab99c07d69afdc7609b9db10b954438
+  ws-mr-17038bed1191461a:
+    lines_sha256: 9fcb1166f1a349459241b99971efd236b04dc4da9c0527782ac62304d12942c9
+  ws-mr-25f6714921d11ae9:
+    lines_sha256: 1b7b34dae33a493fffc02bd3e788281d00feb21fd70b904e4c90f615abd0adc8
+  ws-mr-5f726c5aa80e4232:
+    lines_sha256: a641365184cb9085233746054a3109dccfdb483ec6573615c5fd2a4e5569859b
+  ws-mr-6136fe629eaf5187:
+    lines_sha256: 6b88b385156a7831301e4fc2f699dfc185f080cb76b31f712154715f85c5e7a6
+  ws-mr-79bde977077d06d5:
+    lines_sha256: fccb1cdc4a39d13195bde1106d1201fadac14c00609cd42eda1bf31098082009
+  ws-mr-7b05136e78b929a4:
+    lines_sha256: f1b2c71042045e89d040900e0f804cec93427af2a99fd0346a76889f076db3ad
+  ws-mr-93c79ed42964e1e3:
+    lines_sha256: c79e600b238d5060ac796479e9defdd380497dad3c6cc98553acff6e60278386
+  ws-mr-a8f4464d6debc98f:
+    lines_sha256: 9883c35e7853170c07272fc86cfd390f48460fa86206b68edd9e3d5726694820
+  ws-mr-c964d758fe503b78:
+    lines_sha256: 97ffe5f038e11d8e8c2a802754a28f2bb330e2c761028eb19801672b349d5981
+    ignore:
+      - {box: [202, 132, 246, 164], kind: handwriting, reason: "Faint, broken two-character pencil mark above the chapter title, probably the number 10 in Devanagari"}
+  ws-mr-e81634440c0d0c9c:
+    lines_sha256: 31339728134e243b1bdcd7d9ce8de98667674606ce1c49d5479d52cb21a0ba1f
+  ws-pa-005016ac766b81cc:
+    lines_sha256: efba381cfcf62309b67bc6f3fa359e11952c505ee3048686813b520684bd016d
+  ws-pa-00773cf72ca4f9da:
+    lines_sha256: 24047667cbc4a1b06bee5febfbeeeb8bf76a281f0d280deccb6065d2c2e141d8
+  ws-pa-00d53d2d946e205e:
+    lines_sha256: 967ba32a720754cc5b4d87452b6bff380a9be5c1009ae61c0c0eff450324eb43
+    ignore:
+      - {box: [100, 1466, 876, 1507], kind: site_footer, reason: "Digitized by Panjab Digital Library | www.panjabdigilib.org"}
+  ws-pa-010ec47720eabe56:
+    lines_sha256: 104020980637dec78df6bb0e8f96da3b848acc2805290d53ae66d24169fe80d1
+  ws-pa-012b6abc0cf156ae:
+    lines_sha256: 1e82aabacd8444ebd37fc0d3eb001db78c0d2718baa83a080f1e7ee4bdc3fab1
+  ws-pa-0179e83d90766ba6:
+    lines_sha256: ade9c009721e6e8643e187b8c56e159dcaa6a1482d56593cc6bd051263dba113
+  ws-pa-021e3c0d2fbf17d2:
+    lines_sha256: 526f596fae057083a5d7dab4857e0bc0796eb2e00aaa83f1bad25ba8e490a798
+  ws-pa-0231bc6cbf92241c:
+    lines_sha256: 86fee372b032e1fec4dedd7af199a50d18c221b20424d496db32cbe9318da1ae
+  ws-pa-02c358c5fa1e8761:
+    lines_sha256: 8a07598175b5b646bdd7bf2bca07d3e86834ded51998c499a64c156baf1fdb6f
+  ws-pa-02cc5f139918d8ff:
+    lines_sha256: 2babbca0cd90375e2ca3cd8657d60c458ceff0edc154f0be6bb07adab84163c0
+  ws-pa-0360c55d3ac1a88f:
+    lines_sha256: ea5f3e5a944171b2a4fb2627bbf85a73d0434a0e412265a00025a913c49b6990
+  ws-pa-04eca25f0ecc8cf5:
+    lines_sha256: 724df0e98fbcbc973ccbc30e23c40dd7fd7815fb88bd8cff06808ba1496151e6
+  ws-pa-05a12bb784dcf1e9:
+    lines_sha256: c48d7ab1b3acf5b9e3406d40c852a66fdfd18d9d0480e12726e25a03d8620c7e
+  ws-pa-076abc4a51e6ac21:
+    lines_sha256: 6c391a428cef325db6a75dbbd65a2e5e13197b4e1a2682c19ffbac9eb7edf3d2
+  ws-pa-0b7ca7ac9265b524:
+    lines_sha256: a15c480c29c6f6c48f6d7139a2e192e3f25134a4e2351cf73f639b031488f219
+    ignore:
+      - {box: [116, 1095, 188, 1133], kind: other_print, reason: "One skipped word (third word of the line) in the fifth paragraph"}
+  ws-pa-1c0e0846067b9c75:
+    lines_sha256: a15bfed3d20a2286984b7282bd8c8f1e3842aede0ead2ab62ea7a941302979af
+  ws-pa-2a58cd2811806cb6:
+    lines_sha256: 2047609b7a8bf66179e9e4e8ba5937463b8a55a1364d068ee1cbd7bfab1122c3
+  ws-pa-5b97fbddc7ccc8d0:
+    lines_sha256: b5eacbae5980661881fc7daf9feb5f4f64d3184ed9c810ef6b29c5c0ba64d7e5
+  ws-pa-7142527131002d39:
+    lines_sha256: 542eb8899a4366b5a0f1a7eaef87e9a561a013fc7520a11a82cc64af6b1228a0
+    ignore:
+      - {box: [292, 1786, 1000, 1824], kind: site_footer, reason: "'Digitized by Panjab Digital Library | www.panjabdigilib.org' on the grey band at the bottom."}
+      - {box: [543, 1656, 728, 1766], kind: handwriting, reason: "Faint pencil shelf mark near the bottom, looks like 'B-4854'."}
+  ws-pa-7e590a8342a133cb:
+    lines_sha256: 2754f9415afea4e4348c8e42b7224ae1c85078f9989d6bd7f55b32c5b09f20b9
+  ws-pa-9ce999fb23cae311:
+    lines_sha256: 47621ff32297adec0e06637e5369d96b57da714764631c74f7607073cd164d0d
+  ws-pa-aa246d9060e49644:
+    lines_sha256: 739433745d59b0930e1cde7b0ac6d9fd92baf0c4c169346b0cb303370008bb74
+    ignore:
+      - {box: [368, 130, 732, 192], kind: other_print, reason: "Title line in Urdu/Persian script above the ornamental frame"}
+      - {box: [842, 476, 905, 550], kind: handwriting, reason: "Pencilled circled number 58"}
+      - {box: [262, 1916, 1032, 1962], kind: site_footer, reason: "Digitized by Panjab Digital Library | www.panjabdigilib.org"}
+  ws-pa-e641e39472660fc9:
+    lines_sha256: fa9e85072edeb4aaa7282b0dc5d3002dcded43521fb194f6acb5cd60da6758c6
+  ws-ta-001464d75c3ebc31:
+    lines_sha256: 37f3d864639b957fb53e19905f874d4f792912b8232a5a9bf7fb2e3558227ec2
+    ignore:
+      - {box: [96, 135, 138, 169], kind: page_number, reason: "page number: 68"}
+  ws-ta-01567f956d7c8804:
+    lines_sha256: 7369f2ca1e1c995120c4bd748c095db93dc1ebbeace87980fbec0e0cfd3bc8c8
+  ws-ta-01a834e3226bfa0c:
+    lines_sha256: 2430817971f7a2a6c29792786b3bffbff4b79a3d863817bbd2789fd437013555
+  ws-ta-02b68dda09d9111c:
+    lines_sha256: eaadaa6d25d0a8a576157b0e6a49950a26169759f097c23f44750f82aaf96eb6
+  ws-ta-0355e968607c0fc2:
+    lines_sha256: ea31f430a044e55deb2c11fba2df77f4180edb2ae89faedb7e864dff6f3ae384
+  ws-ta-0365c238e9e00574:
+    lines_sha256: 39354313a5008f525b76dba6c2441df73f73ee8359cfd6ac8b4eb76a849eb9c5
+  ws-ta-0628b4092381a706:
+    lines_sha256: a2c4635d69566e9a44423baba74cfe61dbe9c8a7f984a3402558291343aeecd3
+  ws-ta-063c53541a1f4038:
+    lines_sha256: 58edd62a35291127b60271472d0cd5bd8e2753aa46c63e99de8de3bc4a902ab2
+  ws-ta-08d57e0ca7c11c1e:
+    lines_sha256: 01f82f05cb31310996f386ff22d820307d9bae77cae93ce0d8cb5e510e6b0c13
+    ignore:
+      - {box: [238, 361, 700, 425], kind: figure_text, reason: "Title in white on black in the drawing: Krishna-Leela in Tamil"}
+      - {box: [330, 349, 372, 364], kind: figure_text, reason: "Artist's initials M G"}
+  ws-ta-0981f154778cd890:
+    lines_sha256: 019b688729d533c25f30e0ab13f91c515771c7a3a0ee4ec02bb400ecf1a2b750
+  ws-ta-0a30d386f6d47a3a:
+    lines_sha256: 56f9508f8c60a39fe42e85f0e6797ae4c299ba080b6a6b5aeed04c7b314e1a4b
+  ws-ta-0a46e408ee71193f:
+    lines_sha256: b93b98476edbb9b28280d156fc864cf05a8dc16f43b4aedcb6886218dca07aa7
+  ws-ta-0b029d6daaefa2fc:
+    lines_sha256: 73a29491d8a2f4296fc95cfc9407698431ada48d1f9893465d8c1ea33f7cb32b
+  ws-ta-0b9ca565a0978469:
+    lines_sha256: f6f7b805cf5d14138f6dbe1e3e04669692942f7f5913a7cfcab5926cde18aaa9
+  ws-ta-0d7eb67d4bf3cf42:
+    lines_sha256: 83db150ed674acd1960e44df845e02e847cad22e4909aa8419a6edf83110fbe6
+  ws-ta-0dc3418200df1aaf:
+    lines_sha256: 3ce0ba51ea19adf5d4c47f2c774103de659965410681108b2353888070eb5657
+    ignore:
+      - {box: [377, 552, 515, 638], kind: handwriting, reason: "Handwritten slanted number '12183' in the middle of the page (accession number)."}
+  ws-ta-0fb478d781864870:
+    lines_sha256: 7e8327de335969a945d3b626a24689e673afdf512018b4dc49ffb940086bb4da
+  ws-ta-10e06d7ec54b9863:
+    lines_sha256: 9b64327031b16649ad545b25b77739708378be6619f8ba4d8c4d97b5ddf55074
+  ws-ta-12747b250a11a21f:
+    lines_sha256: cab2f394cbb8f594180aeb460e29282e2a328022401c6bc65d825043e4327969
+  ws-ta-1c1f9e57baaaa37d:
+    lines_sha256: d13c59ee7a8867055c5b529763d0bffce2b0c83ca3f43100c842e3aa79a418ea
+  ws-ta-2b04129fb82c05a3:
+    lines_sha256: bb3827ae2e5bd04fa81055cad70e0188746bdacd43c20312c58c9cfc3bd7a92b
+  ws-ta-392cde8284cf0dd6:
+    lines_sha256: 94fe77ef70e81e49461aa0ee0a99a2889c534aebeb84636663af5026a600cc10
+  ws-ta-79be84a22bba3f32:
+    lines_sha256: 67e52705e66eac8851111858feea93a884aac914bb21d1bed4126f935ae7443d
+  ws-ta-87339c2f6131cf55:
+    lines_sha256: 1fe0aa69f5f24e22841440d9cf7d5b26b2253468da6d6dc0748a230456791619
+  ws-te-00667f07d71d0c5e:
+    lines_sha256: 5d54163f6871818a7925b213c56065a0b9327ce8716ea6c8d56d0b8811708519
+  ws-te-0140aede36ee88ae:
+    lines_sha256: 2cec528aa0ab1a21208c93e20783e9b74f10812b3600e3a11153d759a8afda86
+    remove_lines: [8, 26]
+  ws-te-01b0f8be80805ee0:
+    lines_sha256: 8630f4a5d074de0376348f34ae40f171862d1f3916ae9a1541a858898f7c3fe0
+  ws-te-01d4ec64cb13c8eb:
+    lines_sha256: fe7833d569074e0c5b39b8bab906e0bcae6dc8deca7c6cb69055b8ecb64ef419
+  ws-te-01df053f4b367214:
+    lines_sha256: d9b79c3a8f0201a9be06222a75f410e4bb6ceb85b29a89ab014a52ad1212d8fd
+  ws-te-01f51185db0bb317:
+    lines_sha256: 8d70cf995d7d0c7043cbbd8a23e8cc3b6eb18a3180437c33b23933516fd47435
+  ws-te-041879854d9009f4:
+    lines_sha256: da8a6502687b2a3298d60b21700b50c22f713bf59634125c8fbe70dd82590d2d
+  ws-te-09858f03c834fbd4:
+    lines_sha256: f98927c70c4d7af94c4d8e1defba5d26d4c39d6610f99171c744bc36fe1f77e3
+  ws-te-1ae53d6c8a3def95:
+    lines_sha256: f56d4180006a1afb74905a6f75313cd46053fe0e207c7e19fd62a527ad8d13a1
+    remove_lines: [4]
+  ws-te-24d45d7a53cd5bb0:
+    lines_sha256: 56332930b99f74c6ad56e5f2d4c07787e76a4f177894897c9dcfacc3342c9455
+  ws-te-2cf0f73ba7862524:
+    lines_sha256: 69cd7d064f7cbb5b75f0133925f98b4d9be6f1876e4141984be6fb8452b5d858
+  ws-te-3cf8372dd94f1c10:
+    lines_sha256: c2b471d6001278e92205d78a6c56df26fee7e7f70bb638d075f92ff7bc5700d6
+    ignore:
+      - {box: [380, 676, 588, 868], kind: figure_text, reason: "Publisher's ornament with the Latin monogram letters V and R; not in the reference"}
+  ws-te-53fd4e43572120d8:
+    lines_sha256: 1fec44ca8f732398dde5e9395739596ee265c5850d7fce293000f8c66a25aaae
+    ignore:
+      - {box: [946, 120, 1157, 374], kind: stamp, reason: "Round library stamp at top right, letters mostly illegible"}
+  ws-te-5b2a57ea8eda9c9f:
+    lines_sha256: db8b7c541188f31a5887feb8d295985bf35efefabb6a9b5e83352c21ab9f7b39
+  ws-te-6be0fb5c09ec9608:
+    lines_sha256: ac988b2071b5e6830afee179892f753a802149d7655c2379b270139d7d35030a
+  ws-te-70b6a6b77ec3f656:
+    lines_sha256: d2c6829b96bfd141fc951a1ca41765a8d29f5247de2b161720093e83541f886a
+  ws-te-73e965b8385016cc:
+    lines_sha256: 15e1371c9fc06355f378d473c05417d49c0e496b372901ed2e068b9eaae0287b
+  ws-te-7de64d6296dc45f3:
+    lines_sha256: a366442632331529f693aea4598dc9d86f50349fe7265761db115bc4015dde81
+    ignore:
+      - {box: [105, 142, 827, 738], kind: table, reason: "Whole receipts/payments table 1.2 with the unit line '(Rs in crore)' above it at the right and the source and note line directly under it. None of it is in the reference; the table caption above and t"}
+      - {box: [115, 1209, 124, 1223], kind: footnote, reason: "Footnote number '1' in front of the footnote"}
+  ws-te-9ce263f56837edcb:
+    lines_sha256: 0a56f88a00458e3d1e725896de2f68b3a3852af1106ce3d749fc833e4112d4e6
+    ignore:
+      - {box: [115, 140, 312, 300], kind: handwriting, reason: "Handwritten shelf note at top left, partly illegible"}
+      - {box: [800, 492, 896, 588], kind: stamp, reason: "Round library stamp, upper left part with broken letters"}
+      - {box: [748, 655, 896, 835], kind: stamp, reason: "Round library stamp, lower left part with traces of letters"}
+      - {box: [897, 447, 1165, 835], kind: stamp, reason: "Round library stamp, right part with broken letters"}
+      - {box: [210, 1080, 478, 1322], kind: handwriting, reason: "Handwritten number, about '3204 / Rop'"}
+      - {box: [478, 1128, 860, 1526], kind: figure_text, reason: "University emblem with Telugu lettering and TELUGU UNIVERSITY around it"}
+      - {box: [200, 1572, 472, 1722], kind: handwriting, reason: "Shelf label with handwritten 894.813108 NAN"}
+      - {box: [150, 1510, 535, 1764], kind: stamp, reason: "library shelf label with call number and author letters"}
+  ws-te-a634c6db6272ca61:
+    lines_sha256: c8f2e32ea660e61ef6d031ad6884fc5fea34ac3feefc2ff26ee102ec7e89321f
+    ignore:
+      - {box: [424, 1444, 900, 1954], kind: figure_text, reason: "University emblem with curved Telugu text and 'TELUGU UNIVERSITY'"}
+  ws-te-ada9972a9644de52:
+    lines_sha256: 2f84e20cbc28896f450fb282c801a6b532e4e35b02a651644710ed345e403862
+  ws-te-e8031e352e294380:
+    lines_sha256: 64f61a130a228191d16ea4f62c1dde1d02150828e2fece0b30a5aa23396f1809
+  # test pages
+  ws-bn-0067812863dd7346:
+    lines_sha256: e3f6e72dd5c7a8afaac90f91a69e89453106294ebdfef093c7381bd62c68feeb
+  ws-bn-00fa27ed21f805ca:
+    lines_sha256: d8d5993c761581a7ae739eb2f6b20c7db3c0ffb79fa04c85c62b520c35d03e60
+  ws-bn-01457ff1f15356b6:
+    lines_sha256: ad718bdf07866fc11069db00795c8b04476814e13e29113d3eb159ade6f0644f
+  ws-bn-019f0f2aa1a533d2:
+    lines_sha256: 3706b32a0f6cd004e585f849292230aff34e1193765fae0479ca1dd269b7b986
+  ws-bn-065848ce6b68c93f:
+    lines_sha256: f7fa93342562e15c6c4b68739b029fc4bc39c42ab0e36e85c96a3df5088c64ef
+  ws-bn-07c6aa4333efea01:
+    lines_sha256: c193f00e3fc31ebaf718cd8fb36b02e5f745fd6e3a1bc7aeb7dd4faafe30fa6b
+  ws-bn-0c65a8e09599a5de:
+    lines_sha256: d56f0d617a859b98569ffef2d38ce8c5d248e683042b96aad08070a1d2d5cd93
+  ws-bn-12e82691d2c23dc5:
+    lines_sha256: d8dcf186981d4bee29d2052cade25ab87e20dd55398727a71d3bbd9696628f8a
+  ws-bn-1373eb21ca2dfb25:
+    lines_sha256: 182e2b14351f9133c1be6062e52a286308f2a51d5204aebe8380b65a979f4bf1
+  ws-bn-167dabad8706ab52:
+    lines_sha256: 6c43e1f79fc48ce02632797f03e88fcaa4ff0158a17989dd77646c1ca9052187
+  ws-bn-167f9fa0e1404691:
+    lines_sha256: 7bfcf707cd86822fc17e67edd90802ecfe88c50dc37bfaf88eefb43f0ff5d81e
+  ws-bn-2d436ea4c063cf38:
+    lines_sha256: c278b7850cfb731e8a30d5ea98be5596b27ca215397b1cbe5031e2926d6558dc
+  ws-bn-6f524e39c2063a48:
+    lines_sha256: 7d1aaa44b5b2d92b7b9594c39882fd5da472151ce0be2fbc6c8e95df9a1405f2
+    ignore:
+      - {box: [300, 795, 1340, 1760], kind: stamp, reason: "library stamp form with remains of handwriting, between the two double rules"}
+      - {box: [330, 1794, 556, 1868], kind: stamp, reason: "stamp row '.. Card' left of the press name"}
+  ws-bn-7df109b7735bdf18:
+    lines_sha256: 2b7b55c6f26f46c8576e3d4fe0de2279830e3c033ae0d70b7f8bcf58b1d3cf81
+  ws-bn-81b7b51201372fac:
+    lines_sha256: ff0339afc631f54ecee4d3d7777266d2c50819eadd8e56bb494630f658f460da
+  ws-bn-94c38262111968a0:
+    lines_sha256: 852d92a49b4798ca167afb4d7d6b8c98891057ce61ccbc177b6fadd89ca4072f
+  ws-bn-9614ed7f6da336b1:
+    lines_sha256: ceeaceaec57a163438dfa5ea490aea4c894e8f61162fd3049310617b0dce9b7d
+  ws-bn-a3834b1a5e2e9feb:
+    lines_sha256: 4c346cf4ac639314668e19929242ebd99e95bf5fd2baa30a5cb2d833ff17c250
+  ws-bn-ff5ec113369cb188:
+    lines_sha256: ec46bf76906fd9e1f5ba506db1e098f6bd86bd2194ce1fa125a22368b6700f44
+  ws-en-00fc36e985b09070:
+    lines_sha256: 22107f9d540f5745824d2a77624d81da8f06e5e619d35171438f71dcee5be665
+    ignore:
+      - {box: [533, 855, 1388, 975], kind: figure_text, reason: "lettering 'U.S. Marines' inside the painting, partly behind the flag and a hat"}
+  ws-en-016f4b7e861cbf59:
+    lines_sha256: 9e6152eb492318302e1acc3142706d11049579e2807a301557c0c44c400ae797
+  ws-en-0189d224b53e7440:
+    lines_sha256: 77c2c1e1c9fd06e95f241b792fe687db9d269ecf3066ba6d96ac0a34ee8a4725
+    remove_lines: [1]
+  ws-en-019c7aad10f8c99b:
+    lines_sha256: 082f376f60531299d1dfc3a02e3c8e86111370890bd1b993ab9796d588b1d1ab
+    ignore:
+      - {box: [350, 1926, 930, 1984], kind: site_footer, reason: "'Digitized by Microsoft' watermark below the last line"}
+  ws-en-05ce5f76737ded2a:
+    lines_sha256: 7f059bfb8c30b4a15bfd598a918c2d989c2db5dae95f212fcef146f8b414e6ea
+    ignore:
+      - {box: [350, 1928, 930, 1984], kind: site_footer, reason: "'Digitized by Microsoft' watermark below the last line"}
+  ws-en-078475ec2f7a0135:
+    lines_sha256: 462e742ab9334d4fdba6e8b5d0174771e22949dd559d8b4f783426373dd84260
+    remove_lines: [1]
+  ws-en-094bcccd286c57f9:
+    lines_sha256: 04005eaef3d8af235ddaf67c703fa1f8336b7801cc48e3c5d2d37318badcd5ed
+  ws-en-358bff1f182f322f:
+    lines_sha256: eed86776908520bbe7b4f6654528705e3847c1dd86f438139774028fc9874ae5
+  ws-en-4968740cabd91184:
+    lines_sha256: 19fb0fc6e2646c42bd15cc7918179abb3b8954d8d6c800ee6db40b0a35366423
+    ignore:
+      - {box: [545, 835, 1458, 1185], kind: figure_text, reason: "map labels: spaced curved letters EUROPE and the small word GERMANY"}
+      - {box: [714, 2750, 1239, 2782], kind: other_print, reason: "imprint line below the frame, 'By Authority of the State Council...'"}
+  ws-en-7f81d5d5d2362cbf:
+    lines_sha256: 1760eb57b6a8be2a0eb0268e1f57ceece1f75a1bda8c2d92fe9467230e007777
+    ignore:
+      - {box: [210, 2568, 574, 2600], kind: other_print, reason: "tiny imprint 'Government Printing Office' and a job number at the bottom left"}
+      - {box: [858, 584, 920, 632], kind: figure_text, reason: "tiny motto on the left ribbon of the eagle emblem"}
+      - {box: [978, 594, 1022, 632], kind: figure_text, reason: "tiny motto on the right ribbon of the eagle emblem"}
+  ws-en-ad7f613deeb6407b:
+    lines_sha256: d3ef081b72f4081ad487da68d5f5c37f25cbe79a2d22400381d920fc32ccdf11
+    ignore:
+      - {box: [340, 1942, 938, 2002], kind: site_footer, reason: "grey Digitized by Microsoft watermark below the page number"}
+  ws-en-bbff7e7e1e377b58:
+    lines_sha256: 43f64ae7ecda687c4916cfcc7b8ecb4f13704e8d59f3f5eac0ee3bf82f197507
+    ignore:
+      - {box: [4, 6, 92, 30], kind: stamp, reason: "Archive record number in a frame, top left"}
+  ws-en-bebdf9fca920b401:
+    lines_sha256: 1938622e9c1c2a06eafc4e801fee76700ede556cf75b708fb31919d893db5378
+  ws-en-e5636f03762723b6:
+    lines_sha256: a79bf668c6afef7de4a5e540bc9744ea33b7892bd1c1f38a595383b5020991b6
+    ignore:
+      - {box: [1496, 1694, 1628, 1753], kind: figure_text, reason: "Artist's signature at the edge of the drawing"}
+      - {box: [1475, 1766, 1608, 1800], kind: figure_text, reason: "Tiny two-line copyright notice below the signature"}
+  ws-en-ed2894bc46deeef1:
+    lines_sha256: f88540c0c5cf4d26eb54930a1f2e105a7ae5d4fc4f96cba7709a9ec9274525df
+    ignore:
+      - {box: [590, 1360, 825, 1700], kind: figure_text, reason: "slanted censor label on the envelope (EXAMINER and number), plus a tiny faint mark beside the hand"}
+      - {box: [1020, 1505, 1125, 1620], kind: figure_text, reason: "round postmark on the envelope"}
+      - {box: [1140, 1530, 1325, 1690], kind: figure_text, reason: "slogan postmark and postage stamp on the envelope"}
+      - {box: [45, 2752, 310, 2776], kind: other_print, reason: "tiny copyright line at bottom left"}
+      - {box: [1828, 2778, 1872, 2800], kind: other_print, reason: "tiny number at bottom right"}
+  ws-gu-00150e433c92526d:
+    lines_sha256: 689534d984eac7f8a6c8f2b3f665cc534a56177cf3eb82a3c51eba928f7060a8
+  ws-gu-00303d1146bb75c3:
+    lines_sha256: d02ee13aef9a97b7f7c40092dc61db08deff2ad0275dcb94747858c5c1956ac2
+  ws-gu-005ce6f6cea5168e:
+    lines_sha256: 95b832bd1c71f63aabbc67644bcde099323f2ef4346aaf60670b6d95fc5dd5ff
+  ws-gu-008ba989fc652be9:
+    lines_sha256: e931b228721ec00033344ae916182acd072accb177135b6b9c0c49346e328ce6
+  ws-gu-0095258828576ca8:
+    lines_sha256: aa6eeb088262f3419bd8eae4a3fa7cbaffe39a9cd65684d1ea1e07e0b4518d95
+  ws-gu-00c06496f2d83d84:
+    lines_sha256: e0785dbc7c781e2f2466e3eba180cec66df9b57454e08ca2e98e2776cbefd9df
+  ws-gu-00ef88f8f5145f58:
+    lines_sha256: 9ca14ec947362233ce6824e269ce057472e86ce926dddbd2b023354c11949a9d
+  ws-gu-0122ce9c9b135660:
+    lines_sha256: e234efb7e6117f7aeced5a7102f63d1fd512e022cce1925b807c8172aaf4acf4
+    ignore:
+      - {box: [38, 22, 104, 40], kind: site_footer, reason: "print date at the top left"}
+      - {box: [86, 1096, 866, 1172], kind: site_footer, reason: "large pale watermark 'Gandhi Heritage Portal'"}
+      - {box: [240, 1177, 720, 1247], kind: site_footer, reason: "three-line copyright and portal footer"}
+      - {box: [882, 1317, 920, 1335], kind: site_footer, reason: "print page counter 23/50"}
+  ws-gu-017303ae6e067cab:
+    lines_sha256: a58697b4473ed8a1749daf722a7f944e44decc9f162ee7955c528211814122be
+    ignore:
+      - {box: [40, 22, 102, 40], kind: site_footer, reason: "print date at the top left"}
+      - {box: [88, 1098, 862, 1166], kind: site_footer, reason: "light 'Gandhi Heritage Portal' watermark on the page photo"}
+      - {box: [244, 1177, 720, 1200], kind: site_footer, reason: "copyright line of the portal"}
+      - {box: [400, 1202, 562, 1222], kind: site_footer, reason: "portal name line"}
+      - {box: [328, 1224, 634, 1248], kind: site_footer, reason: "'Fundamental Works' title line"}
+      - {box: [882, 1317, 920, 1335], kind: site_footer, reason: "print page counter 21/50"}
+  ws-gu-019fcf37bfe52a60:
+    lines_sha256: 26ad1c99ce232d8ddf66573386f73bd5edae20a9dec6a1fb972c31e69fb4f2bf
+  ws-gu-0202ee0a51c3fe5f:
+    lines_sha256: 600e901b82f72dc2d3e3310eaffcdc0293c654708474ded9a252c7e5946947df
+    ignore:
+      - {box: [748, 935, 773, 955], kind: other_print, reason: "superscript note marker 23 after a word"}
+  ws-gu-02211213d971de4b:
+    lines_sha256: 8e5282b7e37526a1e9deda853a3883cf578d9fe65bdf555ccff384211923c1cc
+    ignore:
+      - {box: [561, 534, 655, 561], kind: other_print, reason: "skipped word 'revolver' in the second long paragraph"}
+  ws-gu-023884b499ab8eed:
+    lines_sha256: 91a6e83ff05f40d08ba843ac8b53d30ccaf1ae033394d5497abada0ff11ce09b
+    ignore:
+      - {box: [173, 77, 788, 105], kind: site_footer, reason: "'Digitized by Arya Samaj Foundation...' line at the top"}
+      - {box: [169, 1366, 792, 1395], kind: site_footer, reason: "'CC-0. In Public Domain...' line at the bottom"}
+  ws-gu-027d931ba3c25bca:
+    lines_sha256: 88124fbf8ec6f1f7d8e868c123f41e798886d91b2c66638602fcb415216111b1
+    ignore:
+      - {box: [95, 717, 116, 738], kind: other_print, reason: "superscript note marker 79 at the start of a line"}
+      - {box: [512, 1207, 542, 1225], kind: other_print, reason: "superscript note marker in Gujarati digits (44)"}
+  ws-gu-028f3f4436e2a8fd:
+    lines_sha256: bb45ab956f91b53e769d4c96581b0c6d0f7c1b45402752ca9aaca89926bee36d
+    ignore:
+      - {box: [184, 74, 834, 103], kind: site_footer, reason: "Digitized by Arya Samaj Foundation line at the top, over the printed rule"}
+      - {box: [180, 1334, 780, 1364], kind: site_footer, reason: "CC-0 Gurukul Kangri Collection line at the bottom"}
+  ws-gu-02b431cf26ae62ba:
+    lines_sha256: fd41b42daae2a0d047fd16c7622a6b4f96eaeeb8951e672bd32233c09d0819b5
+    ignore:
+      - {box: [70, 98, 1034, 134], kind: other_print, reason: "red 'Website: http://...' watermark of an image tool above the running head"}
+  ws-gu-02c2021a966894f0:
+    lines_sha256: 3a14cbebbc39190ee6d8887e1c83e04bed007382547b09cd35f6b619e1ae0239
+    ignore:
+      - {box: [122, 420, 164, 456], kind: other_print, reason: "skipped last word of the second paragraph, alone on its line (with question mark and closing quote)"}
+      - {box: [126, 1360, 192, 1373], kind: other_print, reason: "printer's sheet signature, cut off by the bottom edge of the scan"}
+  ws-gu-0338a97262e66f5d:
+    lines_sha256: fdfa0cb0969213cd2099422579e8da5ab56fb77aa3a48e25fa5bc934e215b985
+  ws-gu-03426ae05408dc06:
+    lines_sha256: 89d76914d5740ecf6987e9125b9e97f516e089862351edb5a8ad17580f53c844
+  ws-gu-04b5d5d7ec52994c:
+    lines_sha256: 1849aa9801441c25588b0c0ff0fba8d90336b44d7b887951876e975d283f5708
+    ignore:
+      - {box: [70, 100, 1046, 162], kind: site_footer, reason: "red 'Website: http://www...' tool watermark over the head rule"}
+  ws-gu-05a0c21862b266d1:
+    lines_sha256: ec3502b3d998f72b85c99cedabdbfce1f4cc09a557b6b1b5802915c4b8b16533
+  ws-gu-06046f7abe084b69:
+    lines_sha256: 7b1dbc132a176542a089b3fe684cec4cbba4eadb3028cb79a838176dbc9ef8d3
+  ws-gu-f0b70e7408efb191:
+    lines_sha256: b6c13c933c740c8651847503fc842d42b2f7202000602183a611646c29531696
+    ignore:
+      - {box: [38, 22, 104, 40], kind: site_footer, reason: "print date at top left"}
+      - {box: [86, 1096, 866, 1170], kind: site_footer, reason: "large pale Gandhi Heritage Portal watermark"}
+      - {box: [243, 1177, 719, 1201], kind: site_footer, reason: "copyright line of the Sabarmati Ashram trust"}
+      - {box: [894, 1318, 922, 1338], kind: site_footer, reason: "web print page counter at bottom right"}
+  ws-hi-001d59fbeed75d42:
+    lines_sha256: ad88fa363d3de3535b5ece749adc6451dc8845c9a381f745c56ea9ab651303f7
+  ws-hi-002cc993b5d3084d:
+    lines_sha256: 804c8edf68c02f8178835547e03f9325a3f31462304c8815819c72d3676995e9
+  ws-hi-005cb593f881cbd0:
+    lines_sha256: b32958b10974575660d48236953f2b41f6af763a3b0f0cd96f179078190568db
+    ignore:
+      - {box: [297, 1185, 326, 1218], kind: other_print, reason: "skipped short word (the second 'ke' in the line, before 'sadrish')"}
+  ws-hi-00819f5ce00438de:
+    lines_sha256: 1148c57bb2964e622701498c6bd328e9f4f6beca8b65affc09640a0d1d9b1a24
+  ws-hi-00a2340ea0f3eb27:
+    lines_sha256: d7b305beac910dd29c94ed0ac23255b35be8202f8d8bacca74281f79628c0098
+  ws-hi-0129e6923ba940b6:
+    lines_sha256: 5fa5639accf9b5a3ab555a0a0749183823872db43c916134fa980f8d1ff80aa6
+  ws-hi-015c0b1e2604e423:
+    lines_sha256: 366b6e115964a93c908bdd8dae34893ddbd66a83167491efc9f046971de224a2
+  ws-hi-01a4c830db1947ce:
+    lines_sha256: 62a3679a5885c8182734d04aa6d720ff7011679cfce02c835a59a635a82afa57
+  ws-hi-01c8657fe09c9f1f:
+    lines_sha256: cbcc18216a429e78752b69f6d6a78478b23a8be935c590f8d999aa291b1331a7
+  ws-hi-01c8b6c372b25c0f:
+    lines_sha256: 09f58f85d3f40d4f54f08229335b6fb1860943fa6a0e1fb06c0b9f8123f87563
+  ws-hi-024a50273052d45e:
+    lines_sha256: a34e7862f0997b9ce06c82a8e3e0d1202a6bc23547c7f05c30bdf0b2a46948ae
+  ws-hi-03e2291885406f3a:
+    lines_sha256: 0acaecdbed60e9d730adbf6a5f7b468dd1360b2ecc3cd560451360ec429cd097
+  ws-hi-04670ebbc941eab6:
+    lines_sha256: 06bb66dd2dcecbc9ba982606ff44493ba7c7cc6f742a3245cd426efd87dbc2f2
+  ws-hi-0568fe351031d78f:
+    lines_sha256: 7e097402c267444ce0086cab31c8827ae6e52e781d3da431169b23cd927cf932
+  ws-hi-0782e9604381f3b1:
+    lines_sha256: e2f0fbb11b87f4072b3ea57c0d9f2467cc60012ca44574ced6a98cda5d221c37
+    ignore:
+      - {box: [402, 146, 551, 172], kind: running_head, reason: "Running head, three words, centred"}
+      - {box: [768, 145, 807, 174], kind: page_number, reason: "Page number 27 in Devanagari digits"}
+  ws-hi-07e637a533f31e35:
+    lines_sha256: f957dcc52919140d6fa33647ee91459a28bfd6589fac857d3b465aa8c23d222e
+  ws-hi-086482ce6bfccbe1:
+    lines_sha256: 11d58d88436c1b21b2805a869199d6593fcb89691127af930a8cdbaf85fd6e37
+  ws-hi-0ae5893bd630296f:
+    lines_sha256: 56627dbdf11f3aff7ec8e27ffcbea801ec676036cec519421241431ce4104d38
+  ws-hi-0be7a773193ddb63:
+    lines_sha256: 62d3c90fdfdb0f2300fe0975f9b810b46afe074252e9812f6e90d27177b23b94
+    ignore:
+      - {box: [212, 1169, 229, 1184], kind: other_print, reason: "broken printer's signature digit below the text"}
+  ws-hi-178f229b006abaf2:
+    lines_sha256: 49b9f943581a47d9a5871510485ee3b6233b1b01062cbebe6ef94da5e930db37
+  ws-hi-8f281e667655356e:
+    lines_sha256: 5f87103307ae95c28ea4e971c7e3c04d9bb19a05beb40c73be943ebb5de4f496
+  ws-hi-d43a4f2e5340c2ac:
+    lines_sha256: d6b3f637b6bc562947001950fe7604a6c3a6fdd94b26b69a55fcfc8500cd9071
+  ws-hi-fddc6ae084e1a6f4:
+    lines_sha256: 905e50554a905859fa6f6ac007f5c0c2318561e7ca6e5c3492cf52686327d5fc
+  ws-kn-0008ae13100af2bc:
+    lines_sha256: afdafb1aa4121dadafc0cde3d9033a3c7fa9860b677e0daa522a8f2dc16f552c
+  ws-kn-0009ac37e1b9658c:
+    lines_sha256: 735a13b011c9859b592742dbd5483a7d313612cd79d858026a0114bf8625d3e5
+    ignore:
+      - {box: [82, 80, 126, 114], kind: page_number, reason: "page number at top left"}
+      - {box: [388, 78, 564, 120], kind: running_head, reason: "running title at top centre"}
+  ws-kn-0083aad7afc2a309:
+    lines_sha256: 3b560500d094f9127a9c92e2e1f5f4d3482a71b1920e93ebe6467b42368492b4
+    ignore:
+      - {box: [171, 122, 204, 147], kind: page_number, reason: "Page number 32 in Kannada digits, top left"}
+  ws-kn-0097e3bb03f11d63:
+    lines_sha256: f73df8eaa5c0f68cb4f4f11eaf2ea8c0a5fcbb0aef1753ab8678f356f2f1eba8
+    ignore:
+      - {box: [312, 599, 650, 661], kind: other_print, reason: "skipped short dialogue line (fourth of the slogans)"}
+  ws-kn-00cb12e0080ed238:
+    lines_sha256: 96d5309b1e105c231683c4044adec7e8282bf1a7c87fa50188390afecedbc6e8
+  ws-kn-0136134806d9494a:
+    lines_sha256: e0993888384854d4f9b1536eaddec6395c8493993640a6c6a62d683e84dabfd9
+  ws-kn-0167cab0b29d7a8c:
+    lines_sha256: 5f5ec7df35ec8d109b7ad36e8f9861345a32538a55ae851d374668e2bc3a70fd
+  ws-kn-0183f7e38c6d23e4:
+    lines_sha256: 2db843bba19d28484b610181030c93971adcaf2f6fedfd63b4dc757b08225174
+  ws-kn-01cce9aaca38b508:
+    lines_sha256: 7b0487c0573827c8754b46a5107c4fb98ac134aca155565e1ce75171c896f9d8
+  ws-kn-01d0e99ada1eb1dc:
+    lines_sha256: 5fcb4e39a664e1f810b79af9c84f7a7ffbf421cffaba520388a070842a4ca9c3
+    ignore:
+      - {box: [393, 78, 562, 120], kind: running_head, reason: "running title at the top centre"}
+      - {box: [832, 82, 880, 111], kind: page_number, reason: "Kannada page number at the top right"}
+  ws-kn-01e22b4c46081048:
+    lines_sha256: ec148cd0380fd64314ee9cdcaa68c0c9224c9b920ce7f5f0977c192f7ca4758b
+    ignore:
+      - {box: [826, 708, 850, 731], kind: other_print, reason: "skipped one-letter word at a line end in the second paragraph"}
+  ws-kn-02390c95d6fdd6ef:
+    lines_sha256: a36465116d8cc43df5bb32b5256e83612fc72c7af2be34480df0938f18b22a81
+  ws-kn-024b0890370d7b39:
+    lines_sha256: a414a0f21539bdc831a027c60b181b3336f3a201ae676ed8e62c17e8b8ea1796
+    ignore:
+      - {box: [669, 294, 686, 335], kind: handwriting, reason: "closing parenthesis added in blue pen after the first paragraph"}
+  ws-kn-02b8fe15d6a89104:
+    lines_sha256: 271d15d550359c353e6d8f3705df49f08526d52a114308bdb353b7cb0e00a4d2
+    ignore:
+      - {box: [438, 95, 518, 124], kind: running_head, reason: "running title at the top centre"}
+      - {box: [810, 95, 862, 123], kind: page_number, reason: "Kannada page number at the top right"}
+      - {box: [443, 625, 526, 663], kind: other_print, reason: "one skipped word in the last line of the first paragraph"}
+  ws-kn-038b43f4d1a79f18:
+    lines_sha256: c628daa99c06e77b825ac45e3b44982c792c3324589c7129f28c3408b06ca98e
+  ws-kn-043c4b1cb65708c1:
+    lines_sha256: c6d8762f1b4652e78792b62894d42ba00a48e47e9b5f92ff6848929af1559078
+    ignore:
+      - {box: [333, 322, 418, 355], kind: other_print, reason: "skipped word in the first verse line, between its second and third transcribed words"}
+  ws-kn-04cced1d480ee0ff:
+    lines_sha256: da3e7521c7ca021b827856c0826afc24b55bf99de6637230da5a8741b9e6993a
+    ignore:
+      - {box: [916, 2368, 980, 2410], kind: page_number, reason: "page number 50 in Kannada digits below the short rule"}
+  ws-kn-07aa29adee96aa2f:
+    lines_sha256: 15eaf4d97ac1fd6b47a2158755ada26dc5f8dbe2a0c3381dce6b8dd6675277fc
+  ws-kn-0c664df7ef9392f6:
+    lines_sha256: c304f43239df7fcb4bb24c9dcaf971d77a29421926e0833b374ccfed4fe1250d
+    ignore:
+      - {box: [1062, 143, 1092, 175], kind: page_number, reason: "Kannada page number at the top right"}
+  ws-kn-0fd61e82d1b0399f:
+    lines_sha256: 8d819dc75878a0e2638142c21678ec60cb5095a694cb7b50340e60df50fa3cf9
+    ignore:
+      - {box: [567, 219, 581, 234], kind: footnote, reason: "raised footnote number 4 in the text"}
+      - {box: [441, 804, 454, 820], kind: footnote, reason: "raised footnote number 5 in the text"}
+  ws-kn-10a15e9b6334a771:
+    lines_sha256: fcbe0eb7bea26eabd1d9830bd72e8fc617ba34839508a5756114e9de6c1da7e3
+    remove_lines: [3]
+  ws-kn-161db27c66242671:
+    lines_sha256: 0eecdecaa622bd1499d8f3119467d93d50495f6e35a4b6742cff7797fa441d11
+    ignore:
+      - {box: [754, 142, 805, 187], kind: page_number, reason: "crossed-out page number at the top right"}
+  ws-kn-2272d9e8fb9de14e:
+    lines_sha256: 9ba03b39a186350fce2bdff9ba0eaba48ab1015699af6aa64d10f75ed537f0ad
+    ignore:
+      - {box: [497, 1146, 519, 1166], kind: page_number, reason: "page number 12"}
+  ws-kn-4698d0c9c7b60556:
+    lines_sha256: cbc2d59dbad6c2ee7c05ad01447887ded2ca4a903ccf0686bdc977fde6954179
+  ws-ml-00f7b9499d78f835:
+    lines_sha256: 69b374ceb953af2089955a7d6047644093e2689330239da7589683739c79a274
+  ws-ml-0172904add80b880:
+    lines_sha256: 368b7f9e6e2a8a0ef0b4dcb0452700d2320337f7cb5cbfd75c251ed1fdbf3108
+    ignore:
+      - {box: [938, 2334, 1112, 2394], kind: other_print, reason: "skipped word ('again') in the last paragraph, second line from the bottom"}
+      - {box: [700, 1214, 1185, 1269], kind: stamp, reason: "arched upper words of the grey academy seal, in the gap between two text lines"}
+  ws-ml-02ddecfc6bc2e1ea:
+    lines_sha256: e45e32cef7df67c680c56da2fa8e0dc82ad95373c50daa7c572a0ca708ff66a7
+    ignore:
+      - {box: [806, 94, 1146, 148], kind: page_number, reason: "page number in Malayalam digits between dashes"}
+  ws-ml-104e10f72662974f:
+    lines_sha256: 867f91174d95a664cbd3dbd93ae4710404c185e93fc52a4dc4710a64b8e918f3
+    ignore:
+      - {box: [812, 70, 1165, 135], kind: page_number, reason: "Malayalam page number between two dashes at the top centre"}
+  ws-ml-1cfcc44a344d7c57:
+    lines_sha256: a6c0f913f110cb7523f175dbd1ff8d42b5ca439f4247243f500d142ce151e2f8
+  ws-ml-1e2a219034775e55:
+    lines_sha256: 46a49f22f0b8d246ce349b39e4e966bed57dfa975aa8dcff65fc5ef223683c2f
+    ignore:
+      - {box: [385, 3, 512, 58], kind: handwriting, reason: "red handwritten number at the top edge"}
+  ws-ml-219d2f8f48fd0876:
+    lines_sha256: 136e6593bf5eebbbe1ee6548ee9fccf469f994a193bf5860e0442e677ee316c1
+    ignore:
+      - {box: [855, 40, 965, 88], kind: page_number, reason: "Malayalam page number at top centre"}
+      - {box: [30, 170, 1875, 2650], kind: figure_text, reason: "map with place names, legend, title and scale"}
+  ws-ml-2834b426e6506360:
+    lines_sha256: 7118ff6e19106aaf64644dbc7876b6ed7ffb09b140f1e5679ffb6755537af10c
+    ignore:
+      - {box: [902, 22, 1036, 68], kind: page_number, reason: "Malayalam page number at the top centre"}
+  ws-ml-4401a482ab599d01:
+    lines_sha256: 6751047cedde12ddf84033deb7ffac6ca27db2848ac6d8444dd906ea5e931e86
+    remove_lines: [32]
+  ws-ml-4c4098624bd6bc62:
+    lines_sha256: 5f6ca4eefa7c3a2506e642ae91749bcea796a5b61488d3848fce3b34468d2803
+    remove_lines: [32]
+  ws-ml-50e81a98a0222d87:
+    lines_sha256: 5d6a2bdece1da25aed609dc8d464196d84e7dacd69d11ac2e196f8fe64a6ead5
+  ws-ml-51264b8ad829b099:
+    lines_sha256: 512772b2a718e1e298a1e96657dd3a7c300e63f76d712f5154de53fe6203e2cd
+  ws-ml-559bc0f52716fad9:
+    lines_sha256: 9d39e92179f86360aac8de46a8c639d09fe392b58df430f1f639d02f19a9b3fc
+    ignore:
+      - {box: [296, 468, 824, 508], kind: other_print, reason: "skipped sentence in the second paragraph, first part (rest of the 4th line)"}
+      - {box: [136, 509, 360, 546], kind: other_print, reason: "same skipped sentence, last two words (start of the 5th line)"}
+  ws-ml-6f8941aaf32c7eda:
+    lines_sha256: d9d14458937a274378f140b21ff6ae3a20d854b1a6f38f848a555897bbbdaba9
+  ws-ml-76efc8785ba3e218:
+    lines_sha256: 6eeb3ffa49394517e294ce678b7ce36c2104a55168f2dad13fab7704500a093e
+    ignore:
+      - {box: [140, 46, 400, 186], kind: handwriting, reason: "blue handwritten shelf number at top left"}
+      - {box: [746, 46, 908, 148], kind: handwriting, reason: "large red-brown digit at the top, cut off by the scan edge"}
+      - {box: [1100, 98, 1160, 142], kind: page_number, reason: "Malayalam page number at top right"}
+      - {box: [664, 2024, 712, 2074], kind: other_print, reason: "signature letter A below the frame"}
+      - {box: [1080, 2026, 1162, 2070], kind: other_print, reason: "catchword below the frame at right"}
+      - {box: [412, 2074, 1052, 2164], kind: handwriting, reason: "handwritten name below the frame"}
+    remove_lines: [2]
+  ws-ml-78cbac429c82dd98:
+    lines_sha256: c3a169f70a37ce17d21f82492052850ead896359d7cb3b25552da64d5fd02bbd
+    ignore:
+      - {box: [598, 112, 1606, 210], kind: running_head, reason: "Running head, one long word (title of the work)"}
+  ws-ml-816e279ba755ed8f:
+    lines_sha256: 8b3f33981b97523a0f9a0c9fe5804b66595e611460956d7e92495a8320a72435
+    ignore:
+      - {box: [1090, 101, 1146, 135], kind: page_number, reason: "page number at the top right"}
+      - {box: [638, 2023, 748, 2072], kind: other_print, reason: "sheet signature 'A 2'"}
+      - {box: [982, 2009, 1148, 2090], kind: other_print, reason: "catchword at the bottom right"}
+  ws-ml-b5a838c9a785d068:
+    lines_sha256: 37769ff9b87f0030527757fd4f79ef1b0f707e7bc4a2697a6120b238b3316f2c
+    ignore:
+      - {box: [1543, 2158, 1646, 2214], kind: other_print, reason: "One skipped word at the end of the 4th line of the notice paragraph (between the commission figure and the word for commission)"}
+    remove_lines: [5]
+  ws-ml-e0c115d588bb7806:
+    lines_sha256: cfd7f2634b99a1285d9a9eff9cfc54167801fc34d37d72d3b1a992f2dffb060a
+    ignore:
+      - {box: [452, 73, 502, 100], kind: running_head, reason: "blotted, unreadable centred mark at running-head height (probably a damaged head)"}
+      - {box: [415, 1239, 463, 1264], kind: other_print, reason: "two-digit Malayalam numeral before the word for 'mile', skipped in the last paragraph"}
+  ws-ml-e30cc4d4a411c3d1:
+    lines_sha256: e27f3fed1860a9954c8e41a3b94940dc715eff6be3cf525a283e8ca9ed8d58b7
+  ws-ml-eb26af30519b991a:
+    lines_sha256: affbcd62f514827a6df80cf81c7306a4080ed0f469415c8ea08a110c5ef7ca53
+    ignore:
+      - {box: [386, 96, 647, 156], kind: handwriting, reason: "pencil transliteration of the title above the printed title"}
+      - {box: [240, 256, 575, 284], kind: handwriting, reason: "very faint erased pencil line, left and middle part"}
+      - {box: [575, 234, 672, 275], kind: handwriting, reason: "very faint erased pencil line, right part"}
+      - {box: [370, 334, 541, 366], kind: handwriting, reason: "faint erased pencil word, left"}
+      - {box: [541, 339, 640, 371], kind: handwriting, reason: "faint erased pencil word, right"}
+  ws-mr-0011b4cf5753907e:
+    lines_sha256: be77e011789c3ae0bb35d0198ea1cf3aafbc598fe39777dd05b1140d13a43895
+  ws-mr-001af75cf03f5f12:
+    lines_sha256: 701c8ed38c522d9548942ae7fcff3f77b1f7fd42f32e5ea751c18687b01f1b89
+  ws-mr-003d381839bb39d5:
+    lines_sha256: 2266d4b7ae837f71e93a72e0144bafe4e266c938208d130802a903ee4888afd9
+  ws-mr-0053cda0aa166dbc:
+    lines_sha256: 4dd925d2e321ad0214f68d9c1b4695b7ecd60a00db0c78cf8e20ed27f34a8bb7
+  ws-mr-00b8782ff39afb7f:
+    lines_sha256: 12ced0386f42b75fab041d6392d9e2c504a6d01b85b7c05783c739108d267e1c
+  ws-mr-00dc01232594f94e:
+    lines_sha256: c3d397328dca04a5253faacfe4ee983e6ea1bddf6d2d1647a0d31098005dd710
+    ignore:
+      - {box: [384, 290, 402, 322], kind: other_print, reason: "one skipped short word at the start of the third sentence of the first answer (body line 4)"}
+  ws-mr-01066094fcab2e05:
+    lines_sha256: 8d677ed513edc00244c0745f36b9c24eeb75a92fd1560739ac8dcd3211ec266b
+    ignore:
+      - {box: [873, 145, 928, 200], kind: handwriting, reason: "Pencilled digit 3 in the right margin"}
+      - {box: [878, 287, 928, 326], kind: handwriting, reason: "Pencilled digit 4 in the right margin"}
+      - {box: [874, 440, 918, 490], kind: handwriting, reason: "Pencilled digit 5 in the right margin"}
+      - {box: [876, 540, 922, 576], kind: handwriting, reason: "Pencilled digit 6 in the right margin"}
+      - {box: [872, 664, 922, 700], kind: handwriting, reason: "Pencilled digit 7 in the right margin"}
+  ws-mr-01a066d0ba002699:
+    lines_sha256: a6a593152c4926410182c1b6a428dd6db85fc3920c1f071ca3b7978ff7d92cfc
+  ws-mr-022e8cd1da87b1a6:
+    lines_sha256: bdb1d4a09527d66948df677571312a2ab3edc8bfc06889a6840ba7136ad31039
+  ws-mr-025563cfc1077ffa:
+    lines_sha256: 92ff0883fe3c5179990c11e8a62ad327f487a5993b214330d753d2bc15113607
+  ws-mr-029c6c92bcef7277:
+    lines_sha256: 6e1d9f7728b8c46b1afe1440d59044520b64c606b71b21daf06a5273f1987bdd
+    ignore:
+      - {box: [268, 458, 328, 486], kind: figure_text, reason: "label 'Male' inside the photo"}
+      - {box: [696, 342, 788, 369], kind: figure_text, reason: "label 'Female' inside the photo"}
+  ws-mr-02a34797e3501fab:
+    lines_sha256: e34de97351e46ee38e9d7b4121b37d2825addad42e330457795164fca0e30164
+  ws-mr-0306589b1bdaae76:
+    lines_sha256: 8632ae4886b04ee0043d03f09a74fbfadb8e7c6b3a2548039dda418e79f88677
+    ignore:
+      - {box: [78, 423, 169, 518], kind: other_print, reason: "ornamental drop cap, first letter of the first paragraph"}
+      - {box: [278, 1272, 352, 1335], kind: figure_text, reason: "slanted word on the cross in the cartoon"}
+      - {box: [490, 1206, 552, 1231], kind: figure_text, reason: "word at the left in the thought bubble"}
+      - {box: [684, 1153, 780, 1190], kind: figure_text, reason: "two words at the right in the thought bubble"}
+      - {box: [510, 1478, 604, 1512], kind: handwriting, reason: "artist's signature below the cartoon"}
+  ws-mr-03186859517fb334:
+    lines_sha256: ceff2470b3bb595e30f687fdcced47474cd7a5a332f99c2c529d4f90e2e0b65e
+  ws-mr-0498c883e57c368b:
+    lines_sha256: af9fe5987ae269a58ad1b4ff4f028a32e0bb0a3083964847eb66e63b1d3b98ef
+    ignore:
+      - {box: [849, 490, 960, 551], kind: handwriting, reason: "Blue handwritten note in the right margin, upper line, cut off by the page edge"}
+      - {box: [849, 558, 960, 614], kind: handwriting, reason: "Blue handwritten note in the right margin, lower line"}
+  ws-mr-06d2cfeddcf04274:
+    lines_sha256: e1850ee17c0d20175709d1ead296bc0f8a427d79e30a7611f31fc1682fe32a52
+    ignore:
+      - {box: [906, 1072, 960, 1148], kind: handwriting, reason: "red handwritten mark in the right margin, partly cut off"}
+  ws-mr-076b064e3793f528:
+    lines_sha256: d734f61eba41cc276bf3be7661461e8d14e2863b628f5188f345179efeadfc37
+  ws-mr-12773a239feba431:
+    lines_sha256: 7d15b51c2be73a2bb9694c5b6de1b7f48538b8e569c329da2ff7b2be6b8e720a
+  ws-mr-19eed55d028a20fe:
+    lines_sha256: c09dde45271d41fad8d100ba419d6ef82dad0f3378b2001ebdb21d11efb129ef
+    ignore:
+      - {box: [154, 1413, 174, 1442], kind: other_print, reason: "number 1 in front of the footnote"}
+  ws-mr-305d8dc4ba1d4088:
+    lines_sha256: 8f46b44d18f690fa1dace6ee9626b2be79c8b3cb13741556bd80f1dc39696825
+  ws-mr-5ed8cfb77337ee2c:
+    lines_sha256: 5203eb857d6f0f767f4587d475e667ba526c2ea9b8bad8f908f3d06b37317d9e
+    remove_lines: [1]
+  ws-mr-66b335400055b178:
+    lines_sha256: 145fb4f11facc9918ec5d135f17c37c9aec78bc882ee3754faf4e128893fbcd0
+    ignore:
+      - {box: [186, 1271, 207, 1302], kind: footnote, reason: "footnote number 1"}
+      - {box: [610, 1268, 630, 1299], kind: footnote, reason: "footnote number 2"}
+      - {box: [653, 1358, 673, 1391], kind: footnote, reason: "footnote number 3"}
+      - {box: [231, 1404, 250, 1435], kind: footnote, reason: "footnote number 4"}
+      - {box: [526, 1404, 545, 1435], kind: footnote, reason: "footnote number 5"}
+  ws-pa-00dc892cec058d2d:
+    lines_sha256: 598f0552c1a2f07ee58912d891b2a1843d86fc0d95983500d1608c41f6ba4856
+  ws-pa-01a6fa89ffd198fb:
+    lines_sha256: ff7253b4820ee5bcaa28586bec9cd2f8632923e17bf3c94c976e8b58585efcc6
+  ws-pa-0206621f65c537af:
+    lines_sha256: 731110682e3e898189f06f5c9a9baf9999949a16fbeccfb23633eedcae069323
+  ws-pa-022c0da3319e0674:
+    lines_sha256: 0a80fdecf3d41714d6fc0286dc046e2fdf1398e6d071d626849d34c5ff881af3
+  ws-pa-024c08e7c5345572:
+    lines_sha256: afad5e72dfb39b1b06b1b5e7afaa30ebe91a9add79fc4c3cea2dbb44f34fc0de
+    ignore:
+      - {box: [806, 2625, 1120, 2645], kind: site_footer, reason: "Digitized by Panjab Digital Library footer"}
+  ws-pa-031fcc16f8eff19a:
+    lines_sha256: f592d8c3893e5a9d92140c3ec52e48fd0d7660c126c92f5e83fef62110dfa2c4
+  ws-pa-036730ceed0d29f0:
+    lines_sha256: 01ff5c83a313758ff0abdb157d09c7f56b043544c82b766ccfa98a0496b9f9f9
+    ignore:
+      - {box: [212, 1483, 757, 1513], kind: site_footer, reason: "'Digitized by Panjab Digital Library' footer with web address"}
+  ws-pa-070239373c8ac97f:
+    lines_sha256: 697c5d2afb2a08e025ca6bc5a7a2c2d0bf5223438d5ae413f11111ca5ca0e24d
+    ignore:
+      - {box: [618, 1301, 960, 1334], kind: site_footer, reason: "cut-off scanner app footer 'Scanned with Ca...' at the bottom right"}
+  ws-pa-07aa79dd1777ddb5:
+    lines_sha256: 3ff56d0c005abe92f0ba2a0fc842703b9404d02bad12dc789ca6052717994d72
+  ws-pa-0838f8dd405212f2:
+    lines_sha256: 00c03482a0a7b68000ac862ae935b2d9169fcabb29a27f2942de7838d042b7b3
+    ignore:
+      - {box: [252, 2086, 930, 2228], kind: footnote, reason: "four-line footnote carried over from the previous page, left column (starts with Parmanand, p. 61)"}
+      - {box: [800, 2627, 1126, 2648], kind: site_footer, reason: "Digitized by Panjab Digital Library footer"}
+  ws-pa-0a2d2b0cb891b6d9:
+    lines_sha256: 4b975e05c5ddd20ef45944952dfab85fe2dfb822bb4a6387b80a5b20bb134cca
+  ws-pa-0a3ea7e69b955613:
+    lines_sha256: 2a2c2f71bc72d046ef9c7a885a6663c60f9e17f5d3cbec8c321bea83cca083ab
+  ws-pa-0d20278fdb0977e2:
+    lines_sha256: ad019c245f123d2b8c6ad71b4d9cccde92042be9d8998f87f264d248e512a53d
+  ws-pa-0d6151500ccdc50a:
+    lines_sha256: d65fd163fc5da97d1acf4d2b8c20bbab41eb8f95478d27875eea773eb23a38ce
+  ws-pa-0dbf6f6d113ee54d:
+    lines_sha256: 721c1a1ed93d05c0ea579a44adb3edc61258f27a02e7def2cf1eebb8e20cdbc1
+    ignore:
+      - {box: [816, 389, 852, 422], kind: other_print, reason: "skipped word 'name' at a line end near the page edge"}
+  ws-pa-0f26be8fd194f6fd:
+    lines_sha256: 01f11c1f376d8a905fa06e7ee830cd17f4119377f5f18e25e5cf35d9b033ad0c
+    ignore:
+      - {box: [214, 1475, 756, 1505], kind: site_footer, reason: "'Digitized by Panjab Digital Library' line with web address"}
+  ws-pa-2543d76857a693f7:
+    lines_sha256: c744d9262b4307110767cd563774fe2edec2ab4c90b3218b6d7420383e3853cc
+    ignore:
+      - {box: [604, 641, 620, 660], kind: footnote, reason: "superscript footnote mark 81 in the body text"}
+      - {box: [164, 948, 181, 966], kind: footnote, reason: "footnote number 81 before the first footnote"}
+      - {box: [164, 1054, 186, 1074], kind: footnote, reason: "footnote number 82 before the second footnote"}
+  ws-pa-26a34e9ebfd8f0b9:
+    lines_sha256: fb64d88368876f47111281e339f69744e0b87915557290c3926c7bdd3602022b
+    ignore:
+      - {box: [621, 1297, 960, 1333], kind: site_footer, reason: "Scanner-app footer 'Scanned with Ca...', cut off at the right edge and slightly at the top"}
+  ws-pa-28666f25d53fbfa8:
+    lines_sha256: 460e5f4095db498ee6b20312e9e2b6b942dadb011fedb120481da1bdb55a7e3d
+    ignore:
+      - {box: [562, 196, 586, 213], kind: footnote, reason: "footnote number 52 in the text"}
+      - {box: [242, 328, 264, 344], kind: footnote, reason: "footnote number 53 in the text"}
+      - {box: [508, 512, 528, 528], kind: footnote, reason: "footnote number 54 in the text"}
+      - {box: [676, 672, 696, 688], kind: footnote, reason: "footnote number 55 in the text"}
+      - {box: [164, 888, 186, 904], kind: footnote, reason: "label 52 of the footnote"}
+      - {box: [164, 1026, 186, 1042], kind: footnote, reason: "label 53 of the footnote"}
+      - {box: [164, 1057, 186, 1073], kind: footnote, reason: "label 54 of the footnote"}
+      - {box: [164, 1168, 186, 1184], kind: footnote, reason: "label 55 of the footnote"}
+  ws-pa-a5932737c4f1d54a:
+    lines_sha256: 2a8039b6f724d9d2115429a2b92582819f4ecc477980f618375b6766bdae6fef
+  ws-pa-acd4bab7a4609bf7:
+    lines_sha256: adbddd178623b2dc5cc0116d1e29277237c3106184e2a5df9233f133dd7c1fc1
+  ws-pa-f8cd0fb4706fb1f8:
+    lines_sha256: 87aab8b476e461e8d225bdd801f354947def7472c528628e71362f4d1540802f
+    ignore:
+      - {box: [521, 554, 660, 578], kind: table, reason: "author name of entry 1 in the contents list"}
+  ws-ta-00495c8550ea5121:
+    lines_sha256: acbff93b427c1e2a2fe0e3ad7d0d2122c3a80a05f5182235809647234f13d5d9
+  ws-ta-009de84f271d143d:
+    lines_sha256: 26618a542668d11743cb3049f39883d9263cac78d30d6e7b872a91e14137eb99
+  ws-ta-016991844d74ec5d:
+    lines_sha256: b6bff93901a37733f728c4e3b3151771aaf2e170a9f96bb17b4be5f5da0fbbdc
+  ws-ta-020f3a52ae321dea:
+    lines_sha256: 1d907c7bdc3f5edaad2d289247a24f4f5801f383804057e8d091c779f41be57b
+  ws-ta-0298bc792fa3c30b:
+    lines_sha256: c3964b971cd9c38e1cbfa8bdd163fcca0891af7e238a1b1b20f8896bb3af44c4
+  ws-ta-02f22226c1f263a1:
+    lines_sha256: 847e9604d6bd14015755115a84607e426daf1115f5bc20ec8a4b3b9e0664e73d
+  ws-ta-039179504146e70d:
+    lines_sha256: 91e7e66071b6e4078f91b9265a655d538de1bbf635d5cc55a373d6479799775e
+  ws-ta-039e05a3125be39a:
+    lines_sha256: b7d5a209da29da475fd10d3f07d4431393a2c87dd17d6d2aae4330b83a010389
+  ws-ta-04bb2f3674bcf605:
+    lines_sha256: 9f9f1d7ba31b56754b2dcf01d67d79af706ee9ff8c368c47df775c5efb63b29c
+  ws-ta-077a43336fc47c6f:
+    lines_sha256: 431eb6e432ef12fe5117148d56ee7d2451d6e33cf1ad700cbc506da18436543c
+  ws-ta-08abeee32e4b46f9:
+    lines_sha256: f31f3ef8a2f85d2a2fbe91bb05180c56f7e65ee068fa8a3710c1a453de15cc6e
+  ws-ta-0b2676b5e21dac3d:
+    lines_sha256: 75380717332043d2afec5316232d78522e42af0ae2b646f64239fe2529fcb690
+  ws-ta-0be0f35386ae9706:
+    lines_sha256: ca2742d588f9ff8a4d4aa66c516174ff221741ad974a0d572347cb6d840385a5
+  ws-ta-0d65cc46d5f0d369:
+    lines_sha256: fbc8a4e3c114360c56b8b4629a2cb48ddc3b1891a633319607dda040776bc452
+  ws-ta-195192521a9a325d:
+    lines_sha256: 5b671588ec9576c76f12b550f19d3f8cb0cdb462f2d7677ec74b96f0489dcb42
+  ws-ta-1f1d8f76f64c8288:
+    lines_sha256: 13c843ef9f96f07daadc15afca02477031485b92d3dcfafdb478bbb7cda987ea
+    ignore:
+      - {box: [133, 581, 214, 612], kind: other_print, reason: "skipped word, first word of the sixth line of the third paragraph"}
+  ws-ta-362173b0421093af:
+    lines_sha256: 7c0ff43bda4f98fde3e14b7deca775e1510722735824ae6755be2cb5949e3416
+  ws-ta-3df379a5bcf622f3:
+    lines_sha256: 49f88cadd1acb620dd59cd0513a246a9e46bce0e5826c94bee54ed74e015271b
+    ignore:
+      - {box: [226, 967, 249, 989], kind: footnote, reason: "footnote number 2."}
+  ws-ta-46b50068abdc3919:
+    lines_sha256: 4256e73a86300161a75e264689e49fde348463897ffc24ce470a52770432c04b
+  ws-ta-6aef7c570d0ceec7:
+    lines_sha256: 053a04a24766bf4527203f7c97ba052b2918c0a1867e1030a3a1deddd1c659d4
+  ws-ta-7473fa988bae5914:
+    lines_sha256: dc8f4e33e8e7cdf58830fd9cdebc2988f2e6f7ade3e330794ff5c73e935e43e0
+    ignore:
+      - {box: [1010, 2416, 1656, 2752], kind: handwriting, reason: "author's handwritten signature below the closing word"}
+  ws-ta-d1d8ee3eee7ad0d2:
+    lines_sha256: dee4038865265b812d0318b2d907cc32de086b6b9c1bf8a179f92c6e8f91911b
+  ws-te-0001fec36dd39ef9:
+    lines_sha256: e331ab14bdd1364d68c48c7c73bfb605c41a641a43a69b5137f01ef5a802c038
+  ws-te-000faf3f70b539f5:
+    lines_sha256: 34026adabca2e25aacf03bdf792e46c82a33436cac7d73a2e23d7a63caff53ce
+    ignore:
+      - {box: [836, 76, 882, 120], kind: running_head, reason: "bracket with catch letter at the right end of the head line"}
+  ws-te-002605041a0d6be4:
+    lines_sha256: 580736ca9d30ed79b5acf26fd3848d31abd45f9443cc4984e762c7193feb6de6
+    ignore:
+      - {box: [100, 75, 128, 112], kind: running_head, reason: "Volume mark '1]' at the left of the running head"}
+      - {box: [169, 1212, 201, 1236], kind: other_print, reason: "Printer's signature number 21 below the last line"}
+  ws-te-00284800b77fefd5:
+    lines_sha256: 8dd449d4758005b433dce261e192dde3ea0fd1a195e4c45e623212e7c37c52a2
+    ignore:
+      - {box: [52, 1442, 96, 1471], kind: page_number, reason: "page number 194 in the footer"}
+      - {box: [692, 1438, 917, 1476], kind: running_head, reason: "book title in the footer at the right"}
+  ws-te-00505a3bd039a810:
+    lines_sha256: 02a1449912f80560c3dc9b0e555acd1194ed80f91242d0ca4a28a7134dd5a47a
+  ws-te-00726c8fceb6efdd:
+    lines_sha256: 55d908472698a1d408706c4b05e32329c2a77eaa9dcce683f5e5ab5a5ed24af3
+    ignore:
+      - {box: [360, 97, 595, 143], kind: running_head, reason: "running head at the top centre"}
+      - {box: [804, 96, 863, 130], kind: page_number, reason: "page number 105"}
+  ws-te-007b16918ccb51d7:
+    lines_sha256: 7096a1bc753e6a72316ae141812aa3e6fd73527eef1051665bc2b891171ab56e
+    ignore:
+      - {box: [42, 1478, 92, 1508], kind: page_number, reason: "page number 270 in the footer"}
+      - {box: [700, 1475, 934, 1512], kind: running_head, reason: "book title in the footer at the right"}
+  ws-te-00b5cd71405e1eea:
+    lines_sha256: 649281c28275c3c2219f37c0d45eefbccccf3a8e61c3e0283b15e1f3e0aaeaee
+    ignore:
+      - {box: [657, 210, 1221, 295], kind: running_head, reason: "Running head, centred (title of the biography)"}
+      - {box: [1585, 206, 1662, 269], kind: page_number, reason: "Page number 175"}
+  ws-te-01a1eb5a82d936a7:
+    lines_sha256: c77188d900689a33b1f9eaa661fbcf0de539b96426537192ab02e1318f0d51ae
+  ws-te-01da4464bbfded83:
+    lines_sha256: 384c3f562646e6bc7fa3c5ad38de73d3d6385f9d4cf511247f3bc65099562163
+    remove_lines: [20]
+  ws-te-0221b7c5b3677779:
+    lines_sha256: 013de9726877e384dec27c260cb6c5d36e8e638eeab10d7f7e5ca6c212a90c31
+  ws-te-02273a58a8838b43:
+    lines_sha256: 34de1b479512ba1adc931c7f6106123b3dd8eaca355fa1b866be888500299af1
+  ws-te-0229845e2bdce2ad:
+    lines_sha256: b17872fb3fb2a92b790bfed446f0af5317d48e64ed5ca00b258e273e362fcaae
+    ignore:
+      - {box: [645, 198, 1078, 266], kind: running_head, reason: "letter-spaced running head"}
+      - {box: [1468, 198, 1574, 254], kind: page_number, reason: "page number 245"}
+      - {box: [354, 2486, 430, 2558], kind: other_print, reason: "signature number 62 below the text"}
+  ws-te-02f4fba9ae7c2b24:
+    lines_sha256: 2d34608f2503f9816f3c49b7a5d4cdfa3a82fa441fcc842edea1a6ce8ba0a2ed
+  ws-te-03b30df149866c40:
+    lines_sha256: 52d8bb699cef4e6f8ecf851c28a15cb4f5b308b4ecac1e379dffc9d1cd45fd25
+  ws-te-044e80a1e25b818f:
+    lines_sha256: 1750717f1c2d73289efa6a616715831ffed4cc487156a5085189ef916b325edc
+    ignore:
+      - {box: [112, 110, 142, 140], kind: page_number, reason: "page number 20"}
+      - {box: [376, 104, 578, 146], kind: running_head, reason: "running head (book title)"}
+  ws-te-04935c7d2cb80d7b:
+    lines_sha256: 481370c1a0835223fe037a50dc64b3462663aebdd601db1a246828f3ba97efd3
+    ignore:
+      - {box: [834, 207, 926, 261], kind: page_number, reason: "Roman page number iii"}
+  ws-te-05f9f57c95ff0743:
+    lines_sha256: b39a18cd6036269db727ba26b054a1cb54c892508d64e0edec0089e10b6d5bbe
+    ignore:
+      - {box: [312, 95, 643, 151], kind: running_head, reason: "Running head, three words, centred"}
+      - {box: [814, 102, 852, 131], kind: page_number, reason: "Page number 29"}
+  ws-te-060e4122bf8c1211:
+    lines_sha256: 981e9fffde63f242ceacbcaf15201ab01ae0515c673c5ced6204d31ed8e51b56
+  ws-te-0ecedb1494858563:
+    lines_sha256: f20100013009fd38623ccf7b1d8795ddb8c7dad1666437c691f4dbfd74195660
+  ws-te-161305ec1a98cffa:
+    lines_sha256: a8b27b099033559aa12a124829bd2f1ada8ef7dc5721dfbdda1cf02e0d5236cf
+    ignore:
+      - {box: [196, 1322, 772, 1388], kind: other_print, reason: "two-line English printer imprint below the ornamental frame"}
+      - {box: [596, 426, 784, 488], kind: handwriting, reason: "faint handwritten numbers right of the volume line"}
+  ws-te-1851c79ac7e016f6:
+    lines_sha256: 8e3de7e00b8f445cd231001a831b0500f9c7fb690fba3190d3964bb6fdcbbf70
+    ignore:
+      - {box: [480, 132, 508, 165], kind: page_number, reason: "page number 3 at the top centre"}
+  ws-te-1d84174e19bf0991:
+    lines_sha256: 2295264cf5f5e334c62e3becd1bfb0874aca2e85d39b3d003bdf4ceb0af80f1d
+    ignore:
+      - {box: [482, 106, 779, 167], kind: running_head, reason: "running head with the chapter name"}
+      - {box: [1126, 104, 1172, 142], kind: page_number, reason: "page number at the top right"}
+  ws-te-d33012428c95bd8f:
+    lines_sha256: c89a9fa8510c51a225a3c745fc2207143d5897d6947bf2752cb91be2cb0e71cd
+    ignore:
+      - {box: [141, 110, 205, 154], kind: page_number, reason: "page number at the top left (doubled print)"}
+      - {box: [560, 105, 840, 153], kind: running_head, reason: "running head with the book title"}
+      - {box: [580, 604, 911, 694], kind: handwriting, reason: "handwritten accession number 'GR 11687'"}
+      - {box: [610, 1178, 890, 1490], kind: stamp, reason: "faint round library stamp"}

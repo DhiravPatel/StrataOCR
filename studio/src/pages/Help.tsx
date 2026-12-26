@@ -280,7 +280,7 @@ export function Help() {
         </section>
 
         <aside className="hp-note" aria-label="Before you rely on it">
-          <strong>Know what you are installing.</strong> This is a research build. The models learn from synthetic pages, and their error
+          <strong>Know what you are installing.</strong> This is a research build. The models learn mostly from synthetic pages, plus words from public-domain book scans, and their error
           on real scanned books is still high, so measure them on your own documents before you depend on the output. The server reports
           the measured error per language at <code>GET /api/v1/capabilities</code>.
         </aside>

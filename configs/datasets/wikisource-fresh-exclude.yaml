@@ -1,0 +1,1209 @@
+# Books that a fresh evaluation import must skip: every listed scan file whose title (without digits) is in a training
+# import (r1 to r3, train or validation) or was looked at for the official evaluation set, and the reviewed exclusions of
+# wikisource-review.yaml. Made from the cached lists of 2026-12.
+exclude:
+  bn:
+    Márk Likhita Susamácár.djvu: already_used
+    Original manuscript of Gitanjali - Rabindranath Tagore - Rothenstein collection.pdf: handwriting
+    एकोत्तरशती — रवीन्द्रनाथ ठाकुर.pdf: already_used
+    অক্ষয়কুমার বড়াল গ্রন্থাবলী.djvu: already_used
+    অদ্ভুত ফকির - প্রিয়নাথ মুখোপাধ্যায়.pdf: already_used
+    অনুবাদ-চর্চ্চা.djvu: already_used
+    অনুসন্ধান - বিভূতিভূষণ বন্দ্যোপাধ্যায়.pdf: already_used
+    অন্ধকারের বন্ধু - হেমেন্দ্রকুমার রায়.pdf: already_used
+    অন্নদামঙ্গল.djvu: already_used
+    অপরাজিত - বিভূতিভূষণ বন্দ্যোপাধ্যায়.pdf: already_used
+    অভিনব - প্রচার পুস্তিকা (১৯৪০).pdf: already_used
+    অশ্বঘোষের বুদ্ধচরিত (প্রথম খণ্ড) - রথীন্দ্রনাথ ঠাকুর (১৯৪৫).pdf: already_used
+    আখ্যানমঞ্জরী (তৃতীয় ভাগ) - ঈশ্বরচন্দ্র বিদ্যাসাগর.pdf: already_used
+    আজকের আমেরিকা.djvu: already_used
+    আজকের জাতিসংঘ (২০১৭).pdf: already_used
+    আত্মচরিত (শিবনাথ শাস্ত্রী).pdf: already_used
+    আনন্দ-তুফান - প্রিয়নাথ চক্রবর্ত্তি.pdf: already_used
+    আনন্দমঠ - বঙ্কিমচন্দ্র চট্টোপাধ্যায়.djvu: already_used
+    আফগানিস্থান ভ্রমণ.djvu: already_used
+    আমার আত্মকথা - বারীন্দ্রকুমার ঘোষ.pdf: already_used
+    আমার খাতা - ইন্দিরা দেবী (১৯১২).pdf: already_used
+    আমার বাল্যকথা - সত্যেন্দ্রনাথ ঠাকুর.pdf: already_used
+    আলম্‌গীরের পত্রাবলী - যামিনীকান্ত সোম (১৯৩৫).pdf: already_used
+    আশাকানন.pdf: already_used
+    আশ্রমের রূপ ও বিকাশ - রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    ইংরাজ-বর্জ্জিত ভারতবর্ষ - জ্যোতিরিন্দ্রনাথ ঠাকুর.pdf: already_used
+    ইন্দিরা - বঙ্কিমচন্দ্র চট্টোপাধ্যায় (১৮৭৩).pdf: already_used
+    উড়িয়া স্বতন্ত্র ভাষা নহে.djvu: already_used
+    এই কলিকাল.pdf: already_used
+    এই কি ব্রাহ্ম বিবাহ - শিবনাথ শাস্ত্রী.pdf: already_used
+    একঘরে - দ্বিজেন্দ্রলাল রায়.pdf: already_used
+    একেই কি বলে সভ্যতা?.pdf: already_used
+    এতদ্দেশীয় স্ত্রীলোকদিগের পূর্ব্বাবস্থা.pdf: already_used
+    কড়ি ও কোমল-রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    কণিকা (১৮৯৯) রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    কপালকুণ্ডলা (দ্বিতীয় সংস্করণ).pdf: already_used
+    কবিতা ও গান.djvu: already_used
+    কমলাকান্ত - বঙ্কিমচন্দ্র চট্টোপাধ্যায়.djvu: already_used
+    কমলাকান্তের পত্র - বঙ্কিমচন্দ্র চট্টোপাধ্যায় (১৯২৩).pdf: already_used
+    কমলাকান্তের পত্র - বঙ্কিমচন্দ্র চট্টোপাধ্যায় (১৯২৭).pdf: already_used
+    কাব্যগ্রন্থ (অষ্টম খণ্ড).pdf: already_used
+    কাব্যগ্রন্থ (চতুর্থ খণ্ড).pdf: already_used
+    কৃত্তিবাস স্মৃতিচিহ্ন স্থাপন.pdf: already_used
+    কৃষ্ণকলি ইত্যাদি গল্প - পরশুরাম.pdf: already_used
+    কোরান-কণিকা - মীর ফজলে আলী.pdf: already_used
+    খুকুমণির ছড়া - যোগীন্দ্রনাথ সরকার.pdf: already_used
+    খোঁজে - বিভাবতী দেবী চৌধুরাণী.pdf: already_used
+    গল্প-দশক - রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    গল্পসংগ্রহ - প্রমথ চৌধুরী (১৯৪১).pdf: already_used
+    গীতবিতান.djvu: already_used
+    গীতাঞ্জলি - রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    গোপীচন্দ্রের গান.pdf: already_used
+    গোরা-রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    গৌড়রাজমালা.djvu: already_used
+    ঘরোয়া.djvu: already_used
+    চতুর্দ্দশপদী-কবিতাবলি.pdf: already_used
+    চয়নিকা-রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    চাণক্যশ্লোক.pdf: already_used
+    চার অধ্যায় - রবীন্দ্রনাথ ঠাকুর (১৯৪৫).pdf: already_used
+    চিত্ত-প্রদীপ - সরলা বসু রায়.pdf: already_used
+    চিত্রে জয়দেব ও গীতগোবিন্দ.pdf: already_used
+    চীন দেশীয় বুলবুল পক্ষীর বিবরণ - মধুসূদন মুখোপাধ্যায় (১৮৫৭).pdf: already_used
+    চীন দেশীয় বুলবুল পক্ষীর বিবরণ - মধুসূদন মুখোপাধ্যায় (১৮৬৩).pdf: already_used
+    ছিন্নমুকুল - স্বর্ণকুমারী দেবী.pdf: already_used
+    জল ও হিজল - এনামূল হক পলাশ (২০১৯).pdf: already_used
+    জাপানে-পারস্যে-রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    জীবন বীমা - প্রিয়নাথ মুখোপাধ্যায়.pdf: already_used
+    জীবন-স্মৃতি - রবীন্দ্রনাথ ঠাকুর (১৩৪৮).pdf: already_used
+    জীবনচরিত.djvu: already_used
+    জীবনীকোষ-ভারতীয় ঐতিহাসিক-দ্বিতীয় খণ্ড.pdf: already_used
+    টল্‌ষ্টয়ের গল্প - দুর্গামোহন মুখোপাধ্যায়.pdf: already_used
+    টুনটুনির বই.djvu: already_used
+    তিতাস একটি নদীর নাম.djvu: already_used
+    তীর্থ-সলিল - সত্যেন্দ্রনাথ দত্ত (১৯০৮).pdf: already_used
+    ত্রিবেণী ও আরো দুটী গল্প - সুরেশচন্দ্র ঘটক (১৯২৫).pdf: already_used
+    দার্জ্জিলিঙ্গ-প্রবাসীর পত্র - তারাপদ বন্দ্যোপাধ্যায় (১৮৯৫).djvu: already_used
+    দিল্লী চলো - সুভাষচন্দ্র বসু.pdf: already_used
+    দুর্নীতির পথে - বিনয়কৃষ্ণ সেন.pdf: already_used
+    দেবদাস - শরৎচন্দ্র চট্টোপাধ্যায়.pdf: already_used
+    ধুস্তুরী মায়া ইত্যাদি গল্প - পরশুরাম.pdf: already_used
+    ধূলারাশি - জ্ঞানেন্দ্রমোহিনী দত্ত.pdf: already_used
+    নজরুলকে যেমন দেখেছি - শামসুন নাহার (১৯৫৮).pdf: already_used
+    নবজাতক-রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    নাগপাশ - হেমেন্দ্রপ্রসাদ ঘোষ.pdf: already_used
+    নাট্য-বিকার.pdf: already_used
+    নাবিক-বধূ.djvu: already_used
+    নির্যাতনের বিরুদ্ধে কনভেনশন.pdf: already_used
+    পদাবলী-মাধুর্য্য.djvu: already_used
+    পারসীক অভিধান.djvu: already_used
+    পাষাণের কথা.djvu: already_used
+    পুর্ব্ববঙ্গ গীতিকা (দ্বিতীয় খণ্ড দ্বিতীয় সংখ্যা) - দীনেশচন্দ্র সেন.pdf: already_used
+    পুষ্পপাত্র - চারুচন্দ্র বন্দ্যোপাধ্যায় (১৯১০).pdf: already_used
+    পূরবী-রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    ফুলের ফসল.djvu: already_used
+    বঙ্গসাহিত্যে নারী.pdf: already_used
+    বরেন্দ্র রন্ধন.djvu: already_used
+    বর্ণপরিচয় - প্রথম ভাগ - ঈশ্বরচন্দ্র বিদ্যাসাগর (৬২তম সংস্করণ).pdf: already_used
+    বর্ত্তমান ভারত.djvu: already_used
+    বহুবিবাহ.pdf: already_used
+    বাঙ্গালা ভাষার অভিধান (দ্বিতীয় সংস্করণ) প্রথম ভাগ.djvu: already_used
+    বাঙ্গালাভাষা ও বাঙ্গালাসাহিত্য বিষয়ক প্রস্তাব - প্রথম ভাগ.pdf: already_used
+    বামুনের মেয়ে-শরৎচন্দ্র চট্টোপাধ্যায়.djvu: already_used
+    বিদ্যাসাগর জীবনচরিত - শম্ভুচন্দ্র বিদ্যারত্ন.pdf: already_used
+    বীরবাণী - স্বামী বিবেকানন্দ.pdf: already_used
+    বুদ্ধদেব - রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    বেলুনে পাঁচ সপ্তাহ - রাজেন্দ্রলাল আচার্য (১৯২৫).pdf: already_used
+    ব্যায়াম শিক্ষা - প্রথম ভাগ - হরিশচন্দ্র শর্মা.pdf: already_used
+    ভগ্নহৃদয় - রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    ভানুসিংহ ঠাকুরের পদাবলী.djvu: already_used
+    ভারতবর্ষ - রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    ভারতবর্ষে.djvu: already_used
+    ভারতবর্ষের ইতিহাস - হেমলতা দেবী (১৯১৩).pdf: already_used
+    ভারতীয় বিদুষী - মণিলাল গঙ্গোপাধ্যায় (১৯০৯).pdf: already_used
+    ভ্রান্তিবিলাস.djvu: already_used
+    মনোরম্য ইতিহাস.djvu: already_used
+    ময়ূখ - রাখালদাস বন্দ্যোপাধ্যায়.djvu: already_used
+    মাতৃ-স্নেহ ও ঈশ-স্তুতি.pdf: already_used
+    মুচিরাম গুড়ের জীবনচরিত - বঙ্কিমচন্দ্র চট্টোপাধ্যায়.pdf: already_used
+    মুরলী.djvu: already_used
+    রবীন্দ্র-রচনাবলী (প্রথম খণ্ড) - বিশ্বভারতী.pdf: already_used
+    রায় দীনবন্ধু মিত্র বাহাদুরের জীবনী.djvu: already_used
+    রেণু - প্রিয়ম্বদা দেবী.pdf: already_used
+    ললিতাসুন্দরী ও কবিতাবলী - অধরলাল সেন.pdf: already_used
+    লাল কালো - গিরীন্দ্রশেখর বসু.pdf: already_used
+    লাল সিংহ - হরিনাথ ঘোষ (১৯১৩).pdf: already_used
+    লালন-গীতিকা.djvu: already_used
+    লিপিকা-রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    শিক্ষানবিশের পদ্য.pdf: already_used
+    শ্মশানের ফুল - নরেন্দ্রকৃষ্ণ চট্টোপাধ্যায়.pdf: already_used
+    ষ্ট্যালিন - সত্যেন্দ্রনাথ মজুমদার.pdf: already_used
+    সংস্কৃত ব্যাকরণের উপক্রমণিকা.djvu: already_used
+    সতী-দীনেশচন্দ্র সেন.djvu: already_used
+    সনেট-পঞ্চাশৎ - প্রমথ চৌধুরী.pdf: already_used
+    সভ্যতার সংকট-রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    সরোজিনী নাটক.djvu: already_used
+    সাঁওতালী ভাষা - প্রভাসচন্দ্র বন্দ্যোপাধ্যায়.pdf: already_used
+    সাহিত্য-রবীন্দ্রনাথ ঠাকুর.pdf: already_used
+    সিরাজদ্দৌলা - অক্ষয়কুমার মৈত্রেয়.pdf: already_used
+    সেঁজুতি-রবীন্দ্রনাথ ঠাকুর.djvu: already_used
+    হ য ব র ল - সুকুমার রায় (১৯৫২).pdf: already_used
+    হারানো খাতা - অনুরূপা দেবী.pdf: already_used
+    হিন্দু মহিলাগণের হীনাবস্থা - কৈলাসবাসিনী দেবী.pdf: already_used
+    হিন্দুজাতি; তাহার বর্ত্তমান অভাব ও তাহার কর্ত্তব্য.pdf: already_used
+  en:
+    '! Explosive objects in War in Ukraine, 2022 (01).jpg': not_transcription
+    '"A modern Hercules", the tale of a sculptress (IA amodernherculest00wins).pdf': already_used
+    ? '"All About Liberty Bonds. What are They^ ... Why should I Buy Them... How Can I Buy them^ ... Where Can I Buy... - NARA - 512672.tif'
+    : already_used
+    '"Be ready for your war service-Join the Red Cross Student Reserve" - NARA - 513930.tif': already_used
+    '"For the great empire of liberty, forward!" (IA forgreatempireof00schu).pdf': already_used
+    '"Homo Sum" being a letter to an anti-suffragist from an anthropologist.djvu': already_used
+    '"I should have gone to the pro station" - NARA - 514564.tif': already_used
+    ? '"Make Every Minute Count For Pershing. Unites States Shipping Board Emergency Fleet Corporation.", ca. 1917 - ca. 1919 - NARA - 512446.jpg'
+    : already_used
+    '"N" Rays (Garcin).djvu': already_used
+    '"Next. 6th war loan." - NARA - 515068.tif': already_used
+    ? '"Oh, Boy that''s the Girl^ The Salvation Army Lassie. Keep Her On the Job. Nov. 11th- 18th. United War Work Campaign.", c - NARA - 512450.jpg'
+    : already_used
+    ? '"Our Country Needs Ships to carry our boy''s "Over There" and keep them well supplied with Food, Clothing, and the Muniti - NARA - 512481.jpg'
+    : already_used
+    '"Prayer of Millions...suffering Europe.", ca. 1917 - ca. 1917 - NARA - 512590.jpg': already_used
+    '"Read the official Bulletin...WAR Information...Ask For It Here.", ca. 1917 - ca. 1919 - NARA - 512604.jpg': already_used
+    '"Read the official Bulletin...WAR Information...Ask For It Here.", ca. 1917 - ca. 1919 - NARA - 512604.tif': already_used
+    ? '"Rome''s recruits" - a list of Protestants who have become Catholics since the Tractarian movement (IA romesrecruitslis00whitrich).pdf'
+    : already_used
+    '"Round the world." - Letters from Japan, China, India, and Egypt (IA roundworldletter00fogg 0).pdf': already_used
+    '"THIS IS OUR WAR" - NARA - 516226.tif': already_used
+    '"The Treasure Chest" A Fairy Pageant Play by Josephine Thorp - DPLA - d2004e4af7db00f278ac5cfb1634ee7a.pdf': already_used
+    '"The World Cannot Live Half Slave, Half Free.", ca. 1917 - ca. 1919 - NARA - 512444.jpg': already_used
+    '"They Are Giving All. Will You Send Them Wheat^ U.S. Food Administration.", ca. 1917 - ca. 1919 - NARA - 512442.jpg': already_used
+    '"This is Our War" - NARA - 513852.tif': already_used
+    ? '"U.S. Marines "Soldiers of the Sea" For Full Information Apply Recruiting Station.", ca. 1917 - ca. 1919 - NARA - 512457.jpg'
+    : already_used
+    '"WANTED NOW" - NARA - 516023.jpg': already_used
+    (1848) Observations on Church and State- JF Ferrier.pdf: already_used
+    (1883) Corpus Poeticum Boreale - vol 1.djvu: already_used
+    0569 Bk.pdf: already_used
+    09WYConstitution.pdf: already_used
+    10,000 aeroplanes to protect the Monroe Doctrine.pdf: already_used
+    100 Things You Should Know About Communism Series (IA 100thingsyoushou1949unit).djvu: already_used
+    104-10003-10180 (JFK, April 26, 2018 release).pdf: already_used
+    104-10003-10196 (JFK, April 26, 2018 release).pdf: already_used
+    104-10005-10014 (JFK, April 26, 2018 release).pdf: already_used
+    104-10005-10016 (JFK, April 26, 2018 release).pdf: already_used
+    104-10007-10021 (JFK, April 26, 2018 release).pdf: already_used
+    104-10057-10043 (JFK, April 26, 2018 release).pdf: already_used
+    104-10106-10683 (JFK, April 26, 2018 release).pdf: already_used
+    11 CFR 1985.pdf: already_used
+    11-796 c07d.pdf: already_used
+    ? 116th United States Congress H. Res.0109 (1st session) - Recognizing the duty of the Federal Government to create a Green New Deal.pdf
+    : already_used
+    124-2009 Brunetti Obit.djvu: already_used
+    15 a - San Francisco Chronicle Exorcist letter January 29 1974.jpg: handwriting
+    1610 Douai Old Testament.pdf: already_used
+    1689 Boston Revolt - Second Address to William III.jpg: already_used
+    1789 Resolve of the Senate.djvu: already_used
+    1836 (33) Registration of Births &c. A bill for registering Births Deaths and Marriages in England.djvu: already_used
+    1851 Fizeau en.djvu: already_used
+    1860 Fizeau en.djvu: already_used
+    1862 Territory of Dakota Session Laws.pdf: already_used
+    1880. A Tramp Abroad.djvu: already_used
+    18801002 NYT The Federal Reporter.pdf: already_used
+    1883 Annual Report of the German Society of the City of New York.djvu: already_used
+    1885 Territory of Dakota Session Laws.pdf: already_used
+    1887 Compiled Laws of Dakota Territory.pdf: already_used
+    1895-02-28 Letter to HA Hall, p1.png: already_used
+    1895-02-28 Letter to HA Hall, p2.png: handwriting
+    1899 The Growth of Cities in the Nineteenth Century.djvu: already_used
+    1900-01-26 Lancaster Standard - Ruskin Funeral.png: already_used
+    1900; or, The last President (IA 1900orlastpresid00lock).pdf: already_used
+    1903 Lhasa and Central Tibet by G. Ts. Tsybikoff.pdf: already_used
+    1903 North Dakota Session Laws.pdf: already_used
+    1905. King Leopold's Soliloquy.djvu: already_used
+    1909. Extract from Captain Stormfield's Visit to Heaven.djvu: already_used
+    1931 North Dakota Session Laws.pdf: already_used
+    1936 Lone Peak Boeing 247D crash.pdf: already_used
+    1937 North Dakota Session Laws.pdf: already_used
+    1939 North Dakota Session Laws.pdf: already_used
+    1954 Juvenile Delinquency Testimony.pdf: already_used
+    1955 North Dakota Session Laws.pdf: already_used
+    1965 Moynihan Report.pdf: already_used
+    1975 UN M49.pdf: already_used
+    1977 Books and Pamphlets July-Dec prt 1 sec 1.djvu: already_used
+    1977 Books and Pamphlets July-Dec.djvu: already_used
+    1982 UN M49.pdf: already_used
+    20 Hrs 40 Min (Earhart).pdf: already_used
+    2010 constitution of Angola.djvu: already_used
+    2013-01-28-DEI-EEC-to-Holder-re-Aaron-Schwartz-prosecution.pdf: already_used
+    2016 Report on the Work of the Government.pdf: already_used
+    2017 North Dakota Session Laws.pdf: already_used
+    2017-05-16-JEC-to-McCabe-FBI-Memos.pdf: already_used
+    2018 Report on the Work of the Government.pdf: already_used
+    2018-09-23 Grassley to Kavanaugh's Attorney - Evidence Request.pdf: already_used
+    2018-09-24 Kavanaugh to Grassley - Kavanaugh Nomination.pdf: already_used
+    2019-12-02-report-of-evidence-in-the-democrats-impeachment-inquiry-in-the-house-of-representatives.pdf: already_used
+    2019SouthDakotaConstitution20190107.pdf: already_used
+    2020 11 09 US Senators Cardin and Van Hollen letter to GSA Emily W Murphy re President-Elect Biden.pdf: already_used
+    2020-07-29 PSI Staff Report - The Art Industry and U.S. Policies that Undermine Sanctions.pdf: already_used
+    2023 Report on the Work of the Government.pdf: already_used
+    2023-MILITARY-AND-SECURITY-DEVELOPMENTS-INVOLVING-THE-PEOPLES-REPUBLIC-OF-CHINA.PDF: already_used
+    2024 Report on the Work of the Government.pdf: already_used
+    2025-National-Security-Strategy.pdf: already_used
+    24A949 Noem v. Abrego Garcia (2025-04-10).pdf: already_used
+    2657-Nunberg-Subpoena-2018-02-27.pdf: already_used
+    30 CFR 1959.pdf: already_used
+    800 proved pecan recipes- their place in the menu (IA 0519PECA).pdf: already_used
+    A "Bawl" for American Cricket.djvu: already_used
+    A Bibliography of Parliamentary Debates (1956).pdf: already_used
+    A Biographical Sketch (of B. S. Barton) - William P. C. Barton.djvu: already_used
+    A Book of Nursery Rhymes.djvu: already_used
+    A Book of Old Maps (IA bookofoldmaps0000unse).pdf: already_used
+    A Book of the West (vol. 2).djvu: already_used
+    A Brief Account of Malayalam Phonetics - L V Ramaswami Aiyar.pdf: already_used
+    A Brief History of the Indian Peoples.djvu: already_used
+    A Brief Outline of the Histories of Libraries.djvu: already_used
+    A Catalogue of Graduates who have Proceeded to Degrees in the University of Dublin, vol. 1.djvu: already_used
+    A Catalogue of Graduates who have Proceeded to Degrees in the University of Dublin, vol. 2.djvu: already_used
+    A Catalogue of the Birmingham Collection - 1918.pdf: already_used
+    A Catalogue of the Royal and Noble Authors of England, Scotland, and Ireland, Volume 4.djvu: already_used
+    A Census of Shakespeare's Plays in Quarto (1916).djvu: already_used
+    A Century of Dishonor.pdf: already_used
+    A Century of Roundels.djvu: already_used
+    A Chapter on Slavery.djvu: already_used
+    A Chinese Biographical Dictionary.djvu: already_used
+    A Chinese and English vocabulary, in the Tie-chiu dialect.djvu: already_used
+    A Chinese chrestomathy in the Canton dialect (IA b22012941).pdf: already_used
+    A Collection of Several Philosophical Writings of Dr. Henry More.djvu: already_used
+    A Collection of Treaties, Engagements and Sanads relating to India and Neighbouring Countries Vol 1.djvu: already_used
+    A Collection of the Acts passed by the Governor General of India in Council, 1897.pdf: already_used
+    A Commentary on Tennyson's In Memoriam (1901).djvu: already_used
+    A Commentary on Tennyson's In Memoriam (1910).djvu: already_used
+    A Commentary on Tennyson's In Memoriam (1920).djvu: already_used
+    A Compendium of the Chief Doctrines of the True Christian Religion.djvu: already_used
+    ? A Compilation of the Messages and Papers of the Confederacy, Including the Diplomatic Correspondence, 1861-1865, Volume I.djvu
+    : already_used
+    A Complete Guide to Heraldry.djvu: already_used
+    A Comprehensive History of India Vol 1.djvu: already_used
+    A Connecticut Yankee in King Arthur's Court.djvu: already_used
+    A Counter-Blaste to Tobacco.djvu: already_used
+    A Crystal Age - Hudson - 1922.djvu: already_used
+    A Cup of Coffee (Overland Monthly-July 1922).djvu: already_used
+    A Day in Athens with Socrates (1884).djvu: already_used
+    A Descriptive Vocabulary of the Language in Common Use Amongst the Aborigines of Western Australia.djvu: already_used
+    A Desk-Book of Errors in English.djvu: already_used
+    A bibliography of the state of Maine from the earliest period to 1891 - Volume 1.djvu: already_used
+    A bibliography of the works of Robert Louis Stevenson.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 1.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 2.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 3.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 4.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 5.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 6.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 7.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 8.djvu: already_used
+    A biographical dictionary of eminent Scotsmen, vol 9.djvu: already_used
+    A biographical dictionary of modern rationalists.djvu: already_used
+    A book of myths.djvu: already_used
+    A brief discussion of some of the claims of the Hon. E. Swedenborg.pdf: already_used
+    A brief history of witchcraft - with especial reference to the witches of Northamptonshire (IA b3056721x).pdf: already_used
+    A catalogue of books printed by William Caxton.pdf: already_used
+    A century of Birmingham life- or, A chronicle of local events, from 1741 to 1841 (IA centuryofbirming01lang).pdf: already_used
+    A child's own book of verse, (Vol. 3) (IA childsownbookofv03skin).pdf: already_used
+    A color notation (Munsell).djvu: already_used
+    A complete collection of the English poems which have obtained the Chancellor's Gold Medal - 1859.djvu: already_used
+    A complete course in dressmaking, (Vol. 5, Skirts) (IA completecoursein05cono).pdf: already_used
+    A complete course in dressmaking, (Vol. 7, Coats) (IA completecoursein07cono).pdf: already_used
+    A cyclopedia of American medical biography vol. 1.djvu: already_used
+    A cyclopedia of American medical biography vol. 2.djvu: already_used
+  gu:
+    2500 Varsh Purvenu Hindustan.pdf: already_used
+    Aarogya ni chavi.pdf: already_used
+    Abraham Lincoln (1809-1865) Abrahama Linkana, Yunaiteda Steitsa opha Amerikana 16ma Pramukha Gujarati Biography.pdf: already_used
+    Akashdeep by Dhumketu.pdf: already_used
+    Akbar.pdf: already_used
+    Amdavad na Milmajuroni Ladat no Itihas.pdf: already_used
+    Amrapali By Dhumketu.pdf: already_used
+    Angadvishti.pdf: already_used
+    Aparadhi - Gujarati Novel (1938).pdf: already_used
+    Asia nu Kalank.pdf: already_used
+    Atmakatha-gandhiji.pdf: already_used
+    Atmavruttanta.pdf: already_used
+    Bal Panchatantra.pdf: already_used
+    Balvilas 8th ed. 1929.pdf: already_used
+    Bansari.pdf: already_used
+    Bapuna-Parna.pdf: already_used
+    Bardoli Satyagrahno Itihas.pdf: already_used
+    Be Desh Dipak.pdf: already_used
+    Be Navalkatha.pdf: already_used
+    Chhellun-Prayan.pdf: already_used
+    Chitra Darshano - Gu - By Nhanalal.pdf: already_used
+    Dakshin Afrika.pdf: already_used
+    Dariyaparna Baharvatiya.pdf: already_used
+    Darshanika.pdf: already_used
+    Deshi Rajyono Prashna.pdf: already_used
+    Divasvapna.pdf: already_used
+    Dvirefani Vato Part 3.pdf: already_used
+    Dvirefani Vato.pdf: already_used
+    Dvirefni Vato Part 2.pdf: already_used
+    Egypt-No Uddhark.pdf: already_used
+    Ek-Taro.pdf: already_used
+    Florance Nightengle Nu Jivan Charitra (Guj).pdf: already_used
+    Gadhya Lekhan Sangrah.pdf: already_used
+    Gandhiji No Akshar Deh Vol.1A.pdf: already_used
+    Gandhiji No Akshar Deh Vol.1B.pdf: already_used
+    Gandhiji No Akshar Deh Vol.1C.pdf: already_used
+    Ganga Ek Gurjar Varta.pdf: already_used
+    Ghasiram Kotarval.pdf: already_used
+    Gitanjali - Translation By Dhumketu 1928.pdf: already_used
+    Gramonnati.pdf: already_used
+    Gujaratni Gazalo.pdf: already_used
+    Gujaratno Jay.pdf: already_used
+    Gulabsinh.pdf: already_used
+    Halarada.pdf: already_used
+    Hira ni chamak.pdf: already_used
+    Jail-Officeni.pdf: already_used
+    Kalapi by Navalram Trivedi.pdf: already_used
+    Kalapino Kekarav.pdf: already_used
+    Kalyanika - Gu - By Ardeshar Khabardar.pdf: already_used
+    Kathagutch.pdf: already_used
+    Kisa-Gautami Ane Bija Stri Ratno.pdf: already_used
+    Maa Baap Thavu Aakru Che.pdf: already_used
+    Mabapone.pdf: already_used
+    Mahadevbhai nu poorvacharit.pdf: already_used
+    Mahadevbhaini Diary - Part 1.pdf: already_used
+    Mahan Sadhvio.pdf: already_used
+    Mahatmaji ni Vato.pdf: already_used
+    Nari Pratishtha.pdf: already_used
+    Niharika.pdf: already_used
+    Niranjan by Jhaverchand Meghani 2003 edition (originally published in 1936).pdf: already_used
+    Nitya Manan.pdf: already_used
+    Palkara.pdf: already_used
+    Parkamma.pdf: already_used
+    Pratibimb by Dhumketu.pdf: already_used
+    Pratimao.pdf: already_used
+    Puratan Jyot.pdf: already_used
+    Pushpo Ni Shrusti Ma.pdf: already_used
+    Rachanatmak Karyakram.pdf: already_used
+    Rajakan by Dhumketu.pdf: already_used
+    Rajmata Jijabai Ane Bija Stri Ratno.pdf: already_used
+    Rasbindu.pdf: already_used
+    Rasdhar 1.pdf: already_used
+    Rasdhar 2 - A.pdf: already_used
+    Rasdhar 2 - B.pdf: already_used
+    Rasdhar 2 - C.pdf: already_used
+    Rasdhar 2 - D.pdf: already_used
+    Rasdhar 3 A.pdf: already_used
+    Rasdhar 3 B.pdf: already_used
+    Rasdhar 3 C.pdf: already_used
+    Rasdhar4.pdf: already_used
+    Rasdhar5.pdf: already_used
+    Rupsundari ane Bija Stree Ratno.pdf: already_used
+    Rutugeeto.pdf: already_used
+    Sahitya ane Chintan.pdf: already_used
+    Samarangan.pdf: already_used
+    Sanskar Kathao by Dhumketu.pdf: already_used
+    Saraswati Chandra Part 1.pdf: already_used
+    Saraswati Chandra Part 2.pdf: already_used
+    Saraswati Chandra Part 3.pdf: already_used
+    Saraswati Chandra Part 4.pdf: already_used
+  hi:
+    23.3 DU BAH हिंदी कविता प्रश्न पत्र.pdf: already_used
+    23.3DU हिंदी कहानी प्रश्न पत्र.pdf: already_used
+    Aaj Bhi Khare Hain Talaab (Hindi).pdf: already_used
+    Antarrashtriya Gyankosh.pdf: already_used
+    Gyan Kosh vol 1.pdf: already_used
+    HinduDharmaBySwamiVivekananda.djvu: already_used
+    QPCSM22 HINDI Literature-II.pdf: already_used
+    Ramanama.pdf: already_used
+    Sakuntala in Hindi.pdf: already_used
+    Shri Chandravali - Bharatendu Harschandra - 1933.pdf: already_used
+    Yuddh aur Ahimsa.pdf: already_used
+    अणिमा.djvu: already_used
+    अतीत-स्मृति.pdf: already_used
+    अद्भुत आलाप.djvu: already_used
+    अन्तस्तल.djvu: already_used
+    अलंकारचंद्रिका.djvu: already_used
+    आकाश -दीप -जयशंकर प्रसाद .pdf: already_used
+    आदर्श महिला.djvu: already_used
+    आदर्श हिंदू १.pdf: already_used
+    आदर्श हिंदू २.pdf: already_used
+    आनन्द मठ.djvu: already_used
+    आलम-केलि.djvu: already_used
+    आवारागर्द.djvu: already_used
+    उपयोगितावाद.djvu: already_used
+    उपहार.djvu: already_used
+    एक घूँट.djvu: already_used
+    कंकाल.pdf: already_used
+    कबीर ग्रंथावली.djvu: already_used
+    कर्बला.djvu: already_used
+    कर्मभूमि.pdf: already_used
+    कलम, तलवार और त्याग.pdf: already_used
+    कला और आधुनिक प्रवृत्तियाँ.djvu: already_used
+    कवि-प्रिया.djvu: already_used
+    काजर की कोठरी.djvu: already_used
+    कामना.djvu: already_used
+    कामायनी.djvu: already_used
+    कायाकल्प.djvu: already_used
+    कार्ल मार्क्स पूंजी १.djvu: already_used
+    काव्य और कला तथा अन्य निबन्ध.pdf: already_used
+    कुँवर उदयभान चरित.djvu: already_used
+    कुछ विचार - भाग १.djvu: already_used
+    कुरल-काव्य.pdf: already_used
+    खग्रास.djvu: already_used
+    गल्प समुच्चय.djvu: already_used
+    ग़बन.pdf: already_used
+    गुप्त धन 1.pdf: already_used
+    गुप्त-धन 2.pdf: already_used
+    गुप्त-निबन्धावली.djvu: already_used
+    गो-दान.djvu: already_used
+    गोदान.pdf: already_used
+    चंद्रकांता संतति भाग 2.djvu: already_used
+    चंद्रकांता संतति भाग 3.djvu: already_used
+    चंद्रकांता संतति भाग 4.djvu: already_used
+    चंद्रकांता संतति भाग 5.djvu: already_used
+    चंद्रकांता संतति भाग 6.djvu: already_used
+    चाँदी की डिबिया.djvu: already_used
+    चिंतामणि.pdf: already_used
+    चोखे चौपदे.djvu: already_used
+    छाया.djvu: already_used
+    जहाँगीरनामा.djvu: already_used
+    दुर्गेशनन्दिनी द्वितीय भाग.djvu: already_used
+    दृश्य-दर्शन.djvu: already_used
+    देवांगना.djvu: already_used
+    दो बहनें.pdf: already_used
+    धर्म के नाम पर.djvu: already_used
+    नव-निधि.djvu: already_used
+    नागरी प्रचारिणी पत्रिका.djvu: already_used
+    नारी समस्या.djvu: already_used
+    निबन्ध-नवनीत.djvu: already_used
+    निर्मला.djvu: already_used
+    पंचतन्त्र.pdf: already_used
+    पुरातत्त्व प्रसंग.djvu: already_used
+    प्रताप पीयूष.djvu: already_used
+    प्रतापनारायण-ग्रंथावली.djvu: already_used
+    प्रसाद वाङ्मय रचनावली खंड 2.djvu: already_used
+    प्राचीन चिह्न.djvu: already_used
+    प्रेमचंद की सर्वश्रेष्ठ कहानियां.djvu: already_used
+    प्रेमाश्रम.pdf: already_used
+    बाल-शब्दसागर.pdf: already_used
+    बिखरे मोती.pdf: already_used
+    बिल्लेसुर बकरिहा.djvu: already_used
+    बिहारी-रत्नाकर.djvu: already_used
+    बिहारी-सतसई.djvu: already_used
+    भक्तभावन.pdf: already_used
+    भारत के प्राचीन राजवंश.pdf: already_used
+    भारत में अंगरेज़ी राज (दूसरी जिल्द).djvu: already_used
+    भारत में अंगरेज़ी राज.pdf: already_used
+    भारत में इस्लाम.djvu: already_used
+    भारतवर्ष का इतिहास.djvu: already_used
+    भारतेंदु समग्र.pdf: already_used
+    भाव-विलास.djvu: already_used
+    भ्रमरगीत-सार.djvu: already_used
+    महात्मा शेख़सादी.djvu: already_used
+    माधवराव सप्रे की कहानियाँ.djvu: already_used
+    मानसरोवर १.pdf: already_used
+    मानसरोवर २.pdf: already_used
+    मुद्राराक्षस नाटक.djvu: already_used
+    मेघदूत का हिन्दी-गद्य में भावार्थ-बोधक अनुवाद.djvu: already_used
+    मेरी आत्मकहानी.djvu: already_used
+    यंग इण्डिया.djvu: already_used
+    याक़ूती तख़्ती.djvu: already_used
+    योगिराज श्रीकृष्ण.djvu: already_used
+    रस मीमांसा.pdf: already_used
+    राजा भोज का स्वप्ना.pdf: already_used
+    रामचरित मानस रामनरेश त्रिपाठी.pdf: already_used
+    रेवातट (पृथ्वीराज-रासो).pdf: already_used
+    लेखाञ्जलि.djvu: already_used
+    विक्रमांकदेवचरितचर्चा.djvu: already_used
+    विदेशी विद्वान.djvu: already_used
+    वेनिस का बाँका.djvu: already_used
+    वैशेषिक दर्शन.djvu: already_used
+    वोल्गा से गंगा.pdf: already_used
+    शिवशम्भु के चिट्ठे.djvu: already_used
+    शैवसर्वस्व.pdf: already_used
+    संक्षिप्त रामचंद्रिका.djvu: already_used
+    संक्षिप्त रामस्वयंवर.djvu: already_used
+    संगीत विशारद.djvu: already_used
+    संगीत-परिचय भाग १.djvu: already_used
+    संगीत-परिचय भाग २.djvu: already_used
+    संग्राम.pdf: already_used
+    संत काव्य.pdf: already_used
+    समालोचना समुच्चय.djvu: already_used
+    सम्पत्ति-शास्त्र.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 1.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 11.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 12.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 13.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 15.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 16.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 18.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 2.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 20.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 21.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 22.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 23.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 25.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 26.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 27.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 28.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 29.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 3.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 30.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 31.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 38.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 39.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 4.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 40.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 41.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 42.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 5.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 6.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 8.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 9.pdf: already_used
+    सम्पूर्ण गाँधी वांग्मय Sampurna Gandhi, vol. 91.pdf: already_used
+    सर्वोदय Sarvodaya, by M. K. Gandhi.pdf: already_used
+    साहित्य का इतिहास-दर्शन.djvu: already_used
+    साहित्य सीकर.djvu: already_used
+    साहित्यालाप.djvu: already_used
+    सौ अजान और एक सुजान.djvu: already_used
+    स्वदेश.pdf: already_used
+    हवा के घोड़े.djvu: already_used
+    हिंदी रस गंगाधर.djvu: already_used
+    हिंदी शब्दसागर (भाग 1).pdf: already_used
+    हिंदी शब्दसागर भाग 6.djvu: already_used
+    हिंदी शब्दानुशासन.pdf: already_used
+    हिंदी साहित्य का इतिहास-रामचंद्र शुक्ल.pdf: already_used
+    हिन्दी भाषा की उत्पत्ति.djvu: already_used
+    हिन्दी विश्वकोष भाग 1.djvu: already_used
+    हिन्दी विश्वकोष भाग 4.djvu: already_used
+    हिन्दी विश्वकोष षष्ठ भाग.djvu: already_used
+    हिन्दुस्थान के इतिहास की सरल कहानियां.pdf: already_used
+    हिन्दुस्थानी शिष्टाचार.djvu: already_used
+    हीराबाई.djvu: already_used
+  kn:
+    1820 A Grammar Of The Carnataca Language.djvu: already_used
+    AAHVANA.pdf: already_used
+    Abhaya.pdf: already_used
+    Chitrakuuta (1954).djvu: already_used
+    Daaminii.pdf: already_used
+    Durga Puja Kannada.djvu: already_used
+    Duurada Nakshhatra.pdf: already_used
+    Epigraphia carnatica - Volume I.djvu: already_used
+    Hosa belaku.pdf: already_used
+    KELAVU SANNA KATHEGALU.pdf: already_used
+    Kadaliya Karpoora.pdf: already_used
+    Kannada-Saahitya.pdf: already_used
+    Katha sangraha or Canarese selections prose Part VI Proverbs.djvu: already_used
+    Kedage.pdf: already_used
+    Naavu manushyare - Niranjana.pdf: already_used
+    Praantabhaashhe-Rashhtrabhaashhe.pdf: already_used
+    Rangammana Vathara.pdf: already_used
+    Sankeerana vachanasamputa 14.pdf: already_used
+    Shivasharaneyara vachanasamputa005.pdf: already_used
+    VISHAALAAKSHI - Niranjana.pdf: already_used
+    Vimoochane.pdf: already_used
+    Yugaantara - Gokaak.pdf: already_used
+    ಅಕ್ಬರ್ ಬೀರಬಲ ಚಾತುರ್ಯವಾದ ವಿನೋದ ಕಥೆಗಳು.djvu: already_used
+    ಅಜಿತ ಕುಮಾರ.djvu: already_used
+    ಅದ್ಭುತ ರಾಮಾಯಣ.djvu: already_used
+    ಅನುಭವಸಾರವು.djvu: already_used
+    ಅನ್ನಪೂರ್ಣಾ.pdf: already_used
+    ಅರಮನೆ.pdf: already_used
+    ಆಯುರ್ವೇದಸಾರ ಪ್ರಥಮ ಭಾಗ.djvu: already_used
+    ಇಂದ್ರವಜ್ರ.djvu: already_used
+    ಉತ್ತರ ಕರ್ನಾಟಕದ ಜಾನಪದ ಕಥೆಗಳು.pdf: already_used
+    ಉಮರನ ಒಸಗೆ.djvu: already_used
+    ಉಲ್ಲಾಸಿನಿ.djvu: already_used
+    ಐತಿಹಾಸಿಕ ಕಥಾವಳಿ-ಪಂಜೆ ಮಂಗೇಶರಾವ್.pdf: already_used
+    ಐನ್‌ಸ್ಟೀನ್ ಬಾಳಿದರಿಲ್ಲಿ.djvu: already_used
+    ಕಂಬನಿ-ಗೌರಮ್ಮ.pdf: already_used
+    ಕಥಾ ಸಂಗ್ರಹ - ಭಾಗ ೨.djvu: already_used
+    ಕಥಾವಳಿ.djvu: already_used
+    ಕನಕದಾಸ ಸಾಹಿತ್ಯ ದರ್ಶನ - ಸಂಪುಟ ೧ - ಕನಕವಾಲೋಕನ.pdf: already_used
+    ಕನ್ನಡದ ಬಾವುಟ.djvu: already_used
+    ಕಮಲಕುಮಾರಿ.djvu: already_used
+    ಕಮ್ಯೂನಿಸಂ.djvu: already_used
+    ಕರ್ಣವೃತ್ತಾಂತ ಕಥೆ.djvu: already_used
+    ಕರ್ನಾಟಕ ಕವಿಚರಿತೆ ದ್ವಿತೀಯ ಸಂಪುಟ.djvu: already_used
+    ಕರ್ನಾಟಕ ಗತವೈಭವ.djvu: already_used
+    ಕರ್ನಾಟಕದ ಕಲಾವಿದರು ಭಾಗ ೨.djvu: already_used
+    ಕವಿಯ ಸೋಲು.pdf: already_used
+    ಕವಿರಾಜ ಮಾರ್ಗಂ.pdf: already_used
+    ಕುಕ್ಕಿಲ ಸಂಪುಟ.pdf: already_used
+    ಕುರುಕ್ಷೇತ್ರ ಗ್ರಂಥ.djvu: already_used
+    ಕೃಷ್ಣ ಗೋಪೀವಿಲಾಸಂ.djvu: already_used
+    ಕೋಟಿ ಚೆನ್ನಯ-ಪಂಜೆ ಮಂಗೇಶರಾವ್.pdf: already_used
+    ಗಿಳಿವಿಂಡು.djvu: already_used
+    ಚಂದ್ರನಾಥ.pdf: already_used
+    ಚಂದ್ರಮತಿ.djvu: already_used
+    ಚೆಲುವು.djvu: already_used
+    ಜೀರ್ಣವಿಜಯನಗರಾದರ್ಶನಂ .djvu: already_used
+    ದಕ್ಷಕನ್ಯಾ .djvu: already_used
+    ದಾಮಿನಿ.djvu: already_used
+    ಧ್ರುವಚರಿತ್ರೆ.djvu: already_used
+    ನನ್ನ ಸಂಸಾರ.djvu: already_used
+    ನಿತ್ಯ ನೇಮಾವಲಿ.pdf: already_used
+    ಪಂಚತಂತ್ರ ಅಥವಾ ಪಂಚೋಪಾಖ್ಯಾನ.djvu: already_used
+    ಪಂಪರಾಮಾಯಣ ಕಥೆ.djvu: already_used
+    ಪರಂತಪ ವಿಜಯ ೨.djvu: already_used
+    ಪೊನ್ನಮ್ಮ-ಗೌರಮ್ಮ.pdf: already_used
+    ಬದುಕಿನ ಸುಳಿಯಲ್ಲಿ.pdf: already_used
+    ಬಹದ್ದೂರ ಗಂಡ.pdf: already_used
+    ಬಾಳ ನಿಯಮ.djvu: already_used
+    ಭವತೀ ಕಾತ್ಯಾಯನೀ.djvu: already_used
+    ಭಾರತ ದರ್ಶನ.djvu: already_used
+    ಭಾರತೀಯರ ಇತಿಹಾಸ (ಪ್ರಾಚೀನ).djvu: already_used
+    ಮರಾಠರ ಅವನತಿ ಅಥವಾ ದೈವಲೀಲೆ.djvu: already_used
+    ಮಾತೃನಂದಿನಿ.djvu: already_used
+    ಮಾಯಾವಿನಿಯ ಅತ್ಯಾಚಾರ ಮತ್ತು ಪರಿಣಾಮ.djvu: already_used
+    ಮಾಲತಿ.djvu: already_used
+    ಮಿತ್ರ ದುಖಃ.djvu: already_used
+    ಯುಗಳಾಂಗುರೀಯ.djvu: already_used
+    ರಂಗಣ್ಣನ ಕನಸಿನ ದಿನಗಳು.pdf: already_used
+    ರಮಾನಂದ.djvu: already_used
+    ರಾಮಚಂದ್ರ ಚರಿತ ಪುರಾಣಂ.djvu: already_used
+    ವಡ್ಡಾರಾಧನೆ.pdf: already_used
+    ಶಂಕರ ಕಥಾಸಾರ.djvu: already_used
+    ಶಾಸನ ಪದ್ಯಮಂಜರಿ.djvu: already_used
+    ಶ್ರೀ ಕೃಷ್ಣ ಲೀಲೆ.djvu: already_used
+    ಶ್ರೀರಾಮಕೃಷ್ಣ ಪರಮಹಂಸರ ಚರಿತೆ.djvu: already_used
+    ಶ್ರೀರಾಮಕೃಷ್ಣ ಪರಮಹಂಸರ ಚರಿತ್ರೆ.djvu: already_used
+    ಸಂತಾಪಕ.djvu: already_used
+    ಸಂದೇಶದ ಕಥೆಗಳು.pdf: already_used
+    ಸಂಸ್ಕೃತ ಕವಿ ಚರಿತೆ ದ್ವಿತೀಯ ಸಂಪುಟ.djvu: already_used
+    ಸುವರ್ಣಸುಂದರಿ.djvu: already_used
+    ಸುಶೀಲೆ.djvu: already_used
+    ಸೃಷ್ಟಿವ್ಯಾಪಾರಗಳ ನಿರೀಕ್ಷಣೆ.djvu: already_used
+    ಹಗಲಿರುಳು.djvu: already_used
+    ಹಳ್ಳಿಯ ಚಿತ್ರಗಳು.djvu: already_used
+    ಹೂಬಿಸಿಲು-ಶ್ಯಾಮಲಾದೇವಿ.pdf: already_used
+  ml:
+    1926 MALAYALAM THIRD READER.pdf: already_used
+    1937-padyatharavali-part-2-pallath-raman.pdf: already_used
+    1982-dhikkariyude-kathal-c-j-thomas.pdf: already_used
+    2009-african-nadodikadhakal-v-m-rajamohan.pdf: already_used
+    A Grammer of Malayalam 1863.pdf: already_used
+    A Malayalam and English dictionary 1871.djvu: already_used
+    A Malayalam medical dictionary (IA b30092620).pdf: already_used
+    Aarya Vaidya charithram 1920.pdf: already_used
+    BhashaSasthram.pdf: already_used
+    Changanasseri 1932.pdf: already_used
+    Chithrashala.djvu: already_used
+    CiXIV282.pdf: already_used
+    CiXIV31 qt.pdf: already_used
+    CiXIV68.pdf: already_used
+    CiXIV68a.pdf: already_used
+    Communist Manifesto (ml).djvu: already_used
+    Dhakshina Indiayile Jadhikal 1915.pdf: already_used
+    Dharmaraja.djvu: already_used
+    Dhruvacharitham.pdf: already_used
+    Doothavakyam Gadyam.djvu: already_used
+    G P 1903.pdf: already_used
+    General-science-pusthakam-1-1958.pdf: already_used
+    Geography textbook 4th std tranvancore 1936.djvu: already_used
+    Hannele (Changampuzha).pdf: already_used
+    History of Kerala Third Edition Book Name History.pdf: already_used
+    Indiayile Ithihasa Kadhakal.pdf: already_used
+    Janakeeyasasthra prastanam.pdf: already_used
+    K M Ezhuthiya Upanyasangal 1913.pdf: already_used
+    KKTL40.pdf: already_used
+    Kandhavritham 1911.pdf: already_used
+    Karthaveeryarjunavijayam.djvu: already_used
+    Kathakali-1957.pdf: already_used
+    Kerala Bhasha Vyakaranam 1877.pdf: already_used
+    Keralolpatti The origin of Malabar 1868.djvu: already_used
+    Koudilyande Arthasasthram 1935.pdf: already_used
+    Kulastreeyum Chanthapennum Undayathengane.djvu: already_used
+    MalProverbs 1902.pdf: already_used
+    Malabhari 1920.pdf: already_used
+    Malayala bhashayum sahithyavum 1927.pdf: already_used
+    Mangala mala book-2 1913.pdf: already_used
+    Manimala.djvu: already_used
+    Manimeghala 1928.pdf: already_used
+    Nakshathrangalude Naattil 1965.pdf: already_used
+    Neethishasthra rathnangal 1925.pdf: already_used
+    Padya padavali 7 1920.pdf: already_used
+    Padyatharavali - Bhagam 3 Nalam Pathipp.pdf: already_used
+    Panchavadi-standard-5-1961.pdf: already_used
+    Pellisum Melisandayum (Changampuzha).pdf: already_used
+    Pracheena Malayalam 2.djvu: already_used
+    Prakruthi-shasthram-randam-bhagam-randam-farathile-1936.pdf: already_used
+    Praveshagam 1900.pdf: already_used
+    Puranakadhakal Part 1 1949.pdf: already_used
+    Puthenpaana.djvu: already_used
+    RAS 02 03-150dpi.djvu: already_used
+    Samkshepavedartham 1772.pdf: already_used
+    Samudhaya mithram 1919.pdf: already_used
+    Sangkalpakaanthi.djvu: already_used
+    Sarada.djvu: already_used
+    Sarvavedhandha sidhandha sarasamgraham 1920.pdf: already_used
+    Sindhuvinte Kadha 1987.pdf: already_used
+    Spandikkunna Asthimadam.pdf: already_used
+    Sringara thilakam Kalidasakavi praneetham 1925.pdf: already_used
+    Syrian Canon 1870.pdf: already_used
+    Terms-in-mathematics-malayalam-1952.pdf: already_used
+    The Life of Hermann Gundert 1896.pdf: already_used
+    Uthara rama charitham Bhashakavyam 1913.pdf: already_used
+    Vancheeshageethi.djvu: already_used
+    Vayichalum vayichalum theeratha pusthakam.djvu: already_used
+    Vijnapanam - Kochi Janmi sabha 1914.pdf: already_used
+    Yukthibhasha1948.pdf: already_used
+    അലിഞ്ഞുചേർന്ന ആത്മാക്കൾ -1959 - സി.എ. കാലായിൽ.pdf: already_used
+    ഗാന്ധിസം.pdf: already_used
+    ചിത്രോദയം.djvu: already_used
+    ജ്യോതിഷവും ജ്യോതിശ്ശാസ്ത്രവും.djvu: already_used
+    തപ്തഹൃദയം.djvu: already_used
+    തിരുവിതാംകൂർചരിത്രം.pdf: already_used
+    തുപ്പൽകോളാമ്പി.djvu: already_used
+    വൃത്താന്തപത്രപ്രവർത്തനം.djvu: already_used
+    സുധാംഗദ.djvu: already_used
+    സൗന്ദര്യനിരീക്ഷണം.djvu: already_used
+    ഹാസ്യരേഖകൾ.pdf: already_used
+  mr:
+    '''चैतन्य''चे प्रेरणादायी व्यक्तिमत्त्व शशीताई राजगोपालन (Shashitai Rajgopalan).pdf': already_used
+    Aagarakar.pdf: already_used
+    Arth shastrachi multatve cropped.pdf: already_used
+    E-Book 100 Common Birds in Maharashtra Marathi (2).pdf: already_used
+    Yugant.pdf: already_used
+    अंगारवाटा...शोध शरद जोशींचा (Angarwata…Shodh Sharad Joshincha).pdf: already_used
+    अद्भुत दुनिया व्यवस्थापनाची (Adbhut Duniya Vyavasthapanachi).pdf: already_used
+    अन्वयार्थ - १ (Anvayarth -1).pdf: already_used
+    अन्वयार्थ - २ (Anvayarth - 2).pdf: already_used
+    अमेरिका पथदर्शक.pdf: already_used
+    अर्थ तो सांगतो पुन्हा (Artha to Sangato Punha).pdf: already_used
+    अर्थाच्या अवती-भवती.pdf: already_used
+    अस्पृश्य -विचार.pdf: already_used
+    आपण सारे भाऊ.pdf: already_used
+    आपले आभाळ पेलताना.pdf: already_used
+    आमचा जगाचा प्रवास.pdf: already_used
+    आयुर्वेदांतील मूलतत्त्वें अथवा त्रिदोष.pdf: already_used
+    आरसा - आदिवासी जीवन शैलीचा.pdf: already_used
+    आर्य-स्त्री-रत्ने.pdf: already_used
+    आलेख.pdf: already_used
+    इंटरसेक्स - एक प्राथमिक ओळख(Marathi).pdf: already_used
+    इचलकरंजी संस्थांनचा इतिहास.pdf: already_used
+    इस्लाम आणि संस्कुति.pdf: already_used
+    एकविसाव्या शतकातील सामाजिक प्रश्न (Eakavisavya Shatakatil Samajik Prashna).pdf: already_used
+    ऐतिहासिक लेखसंग्रह-भाग पहिला.pdf: already_used
+    कमळाची पानं (Kamalachi pan).pdf: already_used
+    कार्यशैली.pdf: already_used
+    काशी-रामेश्वर यात्रा.pdf: already_used
+    काशीयात्रा.pdf: already_used
+    काश्मीर वर्णन.pdf: already_used
+    किर्लोस्कर संगीत मंडळी.pdf: already_used
+    कोल्हापूरचे स्वातंत्र्योत्तर समाजसेवक (Kolhapurche swatantryottar samajsevak).pdf: already_used
+    खुल्या व्यवस्थेकडे खुल्या मनाने (Khulya Vyavasthekade Khulya Manane).pdf: already_used
+    गच्चीवरील गप्पा.pdf: already_used
+    गांव-गाडा.pdf: already_used
+    चंद्रभागेच्या वाळवंटी.pdf: already_used
+    चांदण्यातील गप्पा.pdf: already_used
+    चार चरित्रात्मक लेख.pdf: already_used
+    चित्रा नि चारू.djvu: already_used
+    छन्दोरचना.djvu: already_used
+    जपानचा इतिहास.pdf: already_used
+    ज्योतिर्विलास.pdf: already_used
+    तीन तत्त्वज्ञानी.pdf: already_used
+    तीन तत्वज्ञानी.pdf: already_used
+    देशबंधु दास.pdf: already_used
+    देशी हुन्नर.pdf: already_used
+    पुरातत्त्वभूषण कै इतिहासाचार्य राजवाडे यांचे चरित्र.pdf: already_used
+    प्रमाणशास्त्र.pdf: already_used
+    बायजाबाईसाहेब शिंदे ह्यांचे चरित्र.djvu: already_used
+    बालबोध पुस्तक चौथें.pdf: already_used
+    बुद्ध, धर्म आणि संघ.pdf: already_used
+    भारतीय नारी.pdf: already_used
+    भावी आयुष्य सुखमय करण्याची तरुण पिढीवर असलेली जबाबदारी.pdf: already_used
+    भाषाशास्त्र.djvu: already_used
+    भाषासौंदर्यशास्त्र.pdf: already_used
+    मधुमक्षिका.pdf: already_used
+    मनू बाबा.djvu: already_used
+    मराठी रंगभुमी.djvu: already_used
+    मराठी शब्दांचे उद्घाटन.djvu: already_used
+    मराठ्यांचा इतिहास भाग ४.pdf: already_used
+    महात्मा फुले समग्र वाङ्मय.pdf: already_used
+    महाबळेश्वर.djvu: already_used
+    माझा जन्मभराचा एक उद्योग.pdf: already_used
+    मुसलमानी मुलखांतली मुशाफरी.pdf: already_used
+    मृच्छकटिक.pdf: already_used
+    योगसोपान-पूर्वचतुष्क.pdf: already_used
+    रानडे इंग्रजी-मराठी शब्दकोश खंड पहिला (The Twentieth century English-Marathi Dictionary Volume 1).pdf: already_used
+    रामदासवचनामृत.pdf: already_used
+    लंकादर्शनम्.pdf: already_used
+    लो. टिळकांचे केसरीतील लेख.pdf: already_used
+    वनस्पतिवर्णन भाग १.pdf: already_used
+    वनस्पतिविचार.pdf: already_used
+    विणकऱ्याचा मार्गदर्शक.pdf: already_used
+    विद्यार्थि धर्म.pdf: already_used
+    वेरुळ.pdf: already_used
+    शिक्षण व मानवशास्त्र.pdf: already_used
+    श्री आंग्ल-प्रभा.pdf: already_used
+    श्री निंबरगी महाराजांची बोध-सुधा (मराठी अनुवाद-1958).pdf: already_used
+    श्रीमंत नारायणराव पेशवे यांची बखर.pdf: already_used
+    सज्जनगड व समर्थ रामदास.pdf: already_used
+    सारसंग्रह.pdf: already_used
+    स्मृतिचित्रे - भाग तीन.pdf: already_used
+    स्वामी विवेकानंद यांचे समग्र ग्रंथ (प्रथम खंड).pdf: already_used
+    स्वामी विवेकानंद यांचे समग्र ग्रंथ - नवम खंड.pdf: already_used
+    हिंदुस्थान आणि ब्रिटिश वसाहती.djvu: already_used
+    हिदुस्थानातील पाऊस व झाडे.pdf: already_used
+  pa:
+    A geographical description of the Panjab.pdf: already_used
+    Alochana Magazine 2nd issue April1957.pdf: already_used
+    Alochana Magazine February 1963.pdf: already_used
+    Baraah Maah Hidaitullah.pdf: already_used
+    Ghadar Di Goonj.pdf: already_used
+    Guru Granth Sahib Ji.pdf: already_used
+    Guru Granth Tey Panth.djvu: already_used
+    Hakk paraia.pdf: already_used
+    Khapatvaad ate Vatavaran Da Nuksan.pdf: already_used
+    PUNJABI KVITA.pdf: already_used
+    Phailsufian.pdf: already_used
+    Puran Bhagat - Qadir Yar.pdf: already_used
+    Sassi Punnu - Hashim.pdf: already_used
+    Shah Behram te husan bano.pdf: already_used
+    ਅਨੋਖੀ ਭੁੱਖ.pdf: already_used
+    ਅਨੰਦਪੁਰੀ ਦੀ ਕਹਾਣੀ.pdf: already_used
+    ਅੰਗਹੀਣ ਸੂਰਮੇ - ਸ਼ਿੰਗਾਰਾ ਸਿੰਘ.pdf: already_used
+    ਅੰਧੇਰੇ ਵਿਚ.pdf: already_used
+    ਅੱਗ ਦੇ ਆਸ਼ਿਕ.pdf: already_used
+    ਅੱਜ ਦੀ ਕਹਾਣੀ.pdf: already_used
+    ਅੱਜ ਵੀ ਖਰੇ ਹਨ ਤਾਲਾਬ.pdf: already_used
+    ਅੱਧੀ ਚੁੰਝ ਵਾਲੀ ਚਿੜੀ.pdf: already_used
+    ਆਂਢ ਗਵਾਂਢੋਂ.pdf: already_used
+    ਇਨਕਲਾਬ ਦੀ ਰਾਹ.pdf: already_used
+    ਏਕ ਬਾਰ ਕੀ ਬਾਤ ਹੈ - ਚਰਨ ਪੁਆਧੀ.pdf: already_used
+    ਏਸ਼ੀਆ ਦਾ ਚਾਨਣ.pdf: already_used
+    ਕਲਾ ਮੰਦਰ.pdf: already_used
+    ਕਾਫ਼ੀਆਂ ਬੁੱਲ੍ਹੇ ਸ਼ਾਹ - ਚਰਨ ਪਪਰਾਲਵੀ.pdf: already_used
+    ਕਿੱਕਰ ਸਿੰਘ.pdf: already_used
+    ਕਿੱਸਾ ਪੂਰਨ ਭਗਤ - ਚਰਨ ਪਪਰਾਲਵੀ.pdf: already_used
+    ਕਿੱਸਾ ਰਾਜਾ ਰਸਾਲੂ.pdf: already_used
+    ਕੂਕਿਆਂ ਦੀ ਵਿਥਿਆ.pdf: already_used
+    ਕੇਸਰ ਕਿਆਰੀ.pdf: already_used
+    ਕੇਸਰੀ ਚਰਖਾ - ਡਾਕਟਰ ਚਰਨ ਸਿੰਘ.pdf: already_used
+    ਕੋਇਲ ਕੂ.pdf: already_used
+    ਕੱਸਾਕ - ਲਿਉ ਤਾਲਸਤਾਏ.pdf: already_used
+    ਗ਼ਦਰ ਪਾਰਟੀ ਲਹਿਰ.pdf: already_used
+    ਗ਼ੁਮਨਾਮ ਕੁੜੀ ਦੇ ਖ਼ਤ.pdf: already_used
+    ਗਾਉਂਦਾ ਪੰਜਾਬ – ਸੁਖਦੇਵ ਮਾਦਪੁਰੀ.pdf: already_used
+    ਗੁਣਕਾਰੀ ਪੌਦੇ.pdf: already_used
+    ਗੁਰਬਾਣੀ ਕੀਰਤਨ.pdf: already_used
+    ਗੋਪੀ ਚੰਦ ਤੇ ਭਰਥਰੀ.pdf: already_used
+    ਗ੍ਰਹਿਸਤ ਦੀ ਬੇੜੀ.pdf: already_used
+    ਚਾਰੇ ਕੂਟਾਂ.pdf: already_used
+    ਚੀਸਾਂ.pdf: already_used
+    ਚੁਲ੍ਹੇ ਦੁਆਲੇ.pdf: already_used
+    ਚੂੜੇ ਦੀ ਛਣਕਾਰ.pdf: already_used
+    ਚੰਦ ਤਾਰੇ.pdf: already_used
+    ਚੰਦ-ਕਿਨਾਰੇ.pdf: already_used
+    ਚੰਦ੍ਰ ਗੁਪਤ ਮੌਰਯਾ.pdf: already_used
+    ਚੰਦ੍ਰਕਾਂਤਾ ਸੰਤਤਿ ਭਾਗ 20.pdf: already_used
+    ਚੰਬੇ ਦੀਆਂ ਕਲੀਆਂ.pdf: already_used
+    ਛੂਤ-ਛਾਤ ਵਿਰੁਧ ਜਥੇਬੰਦ ਯਤਨ.pdf: already_used
+    ਜੀਵਨ ਕਿਰਨਾਂ - ਪ੍ਰਿੰਸੀਪਲ ਗੰਗਾ ਸਿੰਘ.pdf: already_used
+    ਜੀਵਨ ਪ੍ਰਸੰਗ ਸ੍ਰੀ ਮਤੀ ਰਣਜੀਤ ਕੌਰ - ਸ. ਸ. ਚਰਨ ਸਿੰਘ.pdf: already_used
+    ਝਾਕੀਆਂ.pdf: already_used
+    ਟੈਗੋਰ ਕਹਾਣੀਆਂ.pdf: already_used
+    ਡਰਪੋਕ ਸਿੰਘ.pdf: already_used
+    ਤਲਵਾਰ ਦੀ ਨੋਕ ਤੇ.pdf: already_used
+    ਦਰੋਪਤੀ ਦੀ ਪੁਕਾਰ.pdf: already_used
+    ਦਲੇਰ ਕੌਰ.pdf: already_used
+    ਦਸ ਦੁਆਰ.pdf: already_used
+    ਦਸਮ ਪਾਤਸ਼ਾਹੀ ਕਾ ਗੁਰੂ ਗ੍ਰੰਥ ਸਾਹਿਬ.pdf: already_used
+    ਦੀਵਾ ਬਲਦਾ ਰਿਹਾ.pdf: already_used
+    ਦੀਵਾਨ ਗੋਯਾ (ਜ਼ਿੰਦਗੀਨਾਮਾ).pdf: already_used
+    ਦੰਪਤੀ ਪਿਆਰ.pdf: already_used
+    ਧੁਪ ਤੇ ਛਾਂ.pdf: already_used
+    ਨਵੀਆਂ ਸੋਚਾਂ - ਪ੍ਰੋਫ਼ੈਸਰ ਤੇਜਾ ਸਿੰਘ.pdf: already_used
+    ਨਿਰਮੋਹੀ.pdf: already_used
+    ਪਤਲ - ਭਗਵਾਨ ਸਿੰਘ.pdf: already_used
+    ਪਾਰਸ.pdf: already_used
+    ਪੁਰਾਤਨ ਜਨਮ ਸਾਖੀ ਸ੍ਰੀ ਗੁਰੂ ਨਾਨਕ ਦੇਵ ਜੀ.pdf: already_used
+    ਪੂਰਨ ਮਨੁੱਖ.pdf: already_used
+    ਪੇਂਡੂ ਸੁਕਰਾਤ - ਐਫ. ਐਲ. ਬ੍ਰੇਨ.pdf: already_used
+    ਪ੍ਰੀਤ ਕਹਾਣੀਆਂ.pdf: already_used
+    ਪੰਚ ਤੰਤ੍ਰ.pdf: already_used
+    ਪੰਜਾਬ ਦੇ ਹੀਰੇ.pdf: already_used
+    ਪੰਜਾਬੀ ਦੀ ਚੌਥੀ ਪੋਥੀ.pdf: already_used
+    ਪੰਜਾਬੀ ਬਾਤ ਚੀਤ - ਪੰਡਿਤ ਸ਼ਰਧਾ ਰਾਮ ਫਿਲੌਰੀ.pdf: already_used
+    ਪੰਥਕ ਪ੍ਰਵਾਨੇ.pdf: already_used
+    ਪੱਥਰ ਬੋਲ ਪਏ.pdf: already_used
+    ਫੁਟਕਲ ਦੋਹਰੇ.pdf: already_used
+    ਭੁੱਲੜ ਜੱਟ.pdf: already_used
+    ਮਟਕ ਹੁਲਾਰੇ.pdf: already_used
+    ਮਹਾਤਮਾ ਬੁੱਧ.pdf: already_used
+    ਮਹਾਨ ਕੋਸ਼ ਭਾਗ 1.pdf: already_used
+    ਮਾਛੀ ਵਾੜਾ.pdf: already_used
+    ਮੋਇਆਂ ਦੀ ਜਾਗ - ਲਿਉ ਤਾਲਸਤਾਏ - ਪ੍ਰੋ. ਪੂਰਨ ਸਿੰਘ.pdf: already_used
+    ਯਰਵਾਦਾ ਮੰਦਰ ਵਿਚੋਂ ਆਸ਼ਰਮ ਸਾਧਨਾਂ.pdf: already_used
+    ਯਾਦਾਂ.pdf: already_used
+    ਯੂਸੁਫ਼ ਜ਼ੁਲੈਖ਼ਾਂ - ਹਾਫ਼ਿਜ਼ ਬਰਖ਼ੁਰਦਾਰ.pdf: already_used
+    ਰਾਜ ਕੁਮਾਰੀ.pdf: already_used
+    ਰਾਜਾ ਗੋਪੀ ਚੰਦ.pdf: already_used
+    ਰਾਜਾ ਰਸਾਲੂ (ਕਿਸ਼ਨ ਸਿੰਘ ਆਰਫ਼).pdf: already_used
+    ਲਕੀਰਾਂ.pdf: already_used
+    ਲਹਿਰ ਹੁਲਾਰੇ.pdf: already_used
+    ਲਹਿਰਾਂ ਦੇ ਹਾਰ.pdf: already_used
+    ਲਾਲਾਂ ਦੀਆਂ ਲੜੀਆਂ.pdf: already_used
+    ਵਗਦੇ ਪਾਣੀ - ਡਾਕਟਰ ਦੀਵਾਨ ਸਿੰਘ ਕਾਲੇਪਾਣੀ.pdf: already_used
+    ਵਸੀਅਤ ਨਾਮਾ.pdf: already_used
+    ਵਹੁਟੀਆਂ.pdf: already_used
+    ਵਿਚਕਾਰਲੀ ਭੈਣ.pdf: already_used
+    ਸਭਾ ਸ਼ਿੰਗਾਰ.pdf: already_used
+    ਸਰਦਾਰ ਭਗਤ ਸਿੰਘ.pdf: already_used
+    ਸ਼ਹੀਦੀ ਜੋਤਾਂ.pdf: already_used
+    ਸ਼ੇਖ਼ ਚਿੱਲੀ ਦੀ ਕਥਾ.pdf: already_used
+    ਸਿਖਾਂ ਦੀ ਭਗਤ ਮਾਲਾ - ਭਾਈ ਵੀਰ ਸਿੰਘ.pdf: already_used
+  ta:
+    16 கதையினிலே.pdf: already_used
+    1847 AD-தொல்காப்பியம், எழுத்ததிகாரம்-நச்சினார்க்கினி-மகாலிங்கையர்-வீரபத்திரை.pdf: already_used
+    1911 AD paper copy-சுய சரிதை, வ. உ. சிதம்பரம் பிள்ளை, 1946 print copy.pdf: already_used
+    1915 AD-மெய்யறிவு, வ உ சி.pdf: already_used
+    1916 AD-மனம் போல வாழ்வு, வ உ சி.pdf: already_used
+    1933 AD-தொல்காப்பியம்-பொருளதிகாரம்-இளம்பூரணம்-களவு கற்பு பொருள்-வ. உ. சி.pdf: already_used
+    1935 AD-திருக்குறள்-அறப்பால்-வ. உ. சிதம்பரம் பிள்ளை.pdf: already_used
+    அ.ச.ஞா.பதில்கள்.pdf: already_used
+    அகத்திணைக் கொள்கைகள்.pdf: already_used
+    அகநானூறு 1, புலியூர்க் கேசிகன்.pdf: already_used
+    அகநானூறு 2, புலியூர்க் கேசிகன்.pdf: already_used
+    அகநானூறு 3, புலியூர்க் கேசிகன்.pdf: already_used
+    அகநானூறு, வேங்கடசாமி நாட்டார்.djvu: already_used
+    அக்டோபர் புரட்சியும் தமிழ் இலக்கியமும்.pdf: already_used
+    அசோகனுடைய சாஸனங்கள்.pdf: already_used
+    அடுநெய் ஆவுதி.pdf: already_used
+    அணுக்கரு பௌதிகம்.pdf: already_used
+    அணுவின் ஆக்கம்.pdf: already_used
+    அண்டார்க்டிக் பெருங்கடல்.pdf: already_used
+    அண்ணலாரும் அறிவியலும்.pdf: already_used
+    அண்ணா கண்ட தியாகராயர்.pdf: already_used
+    அண்ணா காவியம்.pdf: already_used
+    அண்ணா சில நினைவுகள் (உரைநடை).pdf: already_used
+    அண்ணா ஜோதி.pdf: already_used
+    அண்ணாதுரை தீட்டிய சிறுகதைகள் - சாது.pdf: already_used
+    அண்ணாவின் ஆறு கதைகள்.pdf: already_used
+    அண்ணாவின் பொன்மொழிகள்.pdf: already_used
+    அதிகமான் நெடுமான் அஞ்சி.pdf: already_used
+    அதிசய மின்னணு.pdf: already_used
+    அதிசயப் பெண்.pdf: already_used
+    அத்தை மகள்.pdf: already_used
+    அந்தமான் கைதி.pdf: already_used
+    அனுமார் அனுபூதி.pdf: already_used
+    அன்பழைப்பு.pdf: already_used
+    அன்பின் உருவம்.pdf: already_used
+    அன்பு வெள்ளம்.pdf: already_used
+    அன்பொடு புணர்ந்த ஐந்திணை (மருதம்).pdf: already_used
+    அன்பொடு புணர்ந்த ஐந்திணை, குறிஞ்சி 2.pdf: already_used
+    அன்றாட வாழ்வில் அழகுதமிழ்.pdf: already_used
+    அபிதா.pdf: already_used
+    அபிராமி அந்தாதி விளக்கம்.pdf: already_used
+    அபிராமி அந்தாதி.pdf: already_used
+    அப்பர் தேவார அமுது.pdf: already_used
+    அப்பாத்துரையம் 33.pdf: already_used
+    அமிர்தம்.pdf: already_used
+    அமிழ்தின் ஊற்று (கவிதை).pdf: already_used
+    அமுதத் தமிழிசை .pdf: already_used
+    அமெரிக்க நூலகங்கள்.pdf: already_used
+    அம்புலிப் பயணம்.pdf: already_used
+    அம்மையப்பன்.pdf: already_used
+    அம்மையும் அப்பனும்.pdf: already_used
+    அயோத்திதாசர் சிந்தனைகள் 1, ஞான அலாய்சியஸ்.pdf: already_used
+    அயோத்திதாசர் சிந்தனைகள் 2, ஞான அலாய்சியஸ்.pdf: already_used
+    அயோத்திதாசர் சிந்தனைகள் 3, ஞான அலாய்சியஸ்.pdf: already_used
+    அரசாண்ட ஆண்டி.pdf: already_used
+    அருட்பெருஞ்ஜோதி.pdf: already_used
+    அருமையான துணை.pdf: already_used
+    அர்த்த பஞ்சகம்.pdf: already_used
+    அறப்போர், அண்ணாதுரை.pdf: already_used
+    அறப்போர்.pdf: already_used
+    அறிவியல் அகராதி.pdf: already_used
+    அறிவியல் தமிழ்.pdf: already_used
+    அறிவியல் நோக்கில் இலக்கியம், சமயம், தத்துவம்.pdf: already_used
+    அறிவியல் நோக்கில் காலமும் கடிகாரமும்.pdf: already_used
+    அறிவியல் பயிற்றும் முறை.pdf: already_used
+    அறிவுக் கதைகள்.pdf: already_used
+    அறிவுக்கு விருந்து.pdf: already_used
+    அறுந்த தந்தி.pdf: already_used
+    அற்புதத் திருவந்தாதி.pdf: already_used
+    அழகு மயக்கம்.pdf: already_used
+    அழியா அழகு.pdf: already_used
+    அவள் ஒரு மோகனம்.pdf: already_used
+    அவை பேசினால்.pdf: already_used
+    ஆதி அத்தி.pdf: already_used
+    ஆதி திராவிடர் பூர்வ சரித்திரம்.djvu: already_used
+    ஆரம்ப அரசியல் நூல்.pdf: already_used
+    ஆரியப்பார்ப்பனரின் அளவிறந்த கொட்டங்கள்.pdf: already_used
+    ஆரியர்க்கு முற்பட்ட தமிழ்ப்பண்பாடு.pdf: already_used
+    ஆறு செல்வங்கள்.pdf: already_used
+    இக்பால் இலக்கியமும் வாழ்வும்.pdf: already_used
+    இசையின்பம்.pdf: already_used
+    இதழியல் கலை அன்றும் இன்றும்.pdf: already_used
+    இதுவே சனநாயகம்.pdf: already_used
+    இந்தி எதிர்ப்பு ஏன்?.pdf: already_used
+    இந்திய இலக்கியச் சிற்பிகள் வரிசை-ஔவை. சு. துரைசாமிப் பிள்ளை.pdf: already_used
+    இன்ப ஒளி, அண்ணாதுரை.pdf: already_used
+    இரவீந்திரநாத தாகுர் எண்ணக் களஞ்சியம்.pdf: already_used
+    இலக்கியத் தூதர்கள்.pdf: already_used
+    இலங்கைக் காட்சிகள்.pdf: already_used
+    இலட்சிய வரலாறு, அண்ணாதுரை.pdf: already_used
+    இளந்தமிழா.pdf: already_used
+    இளமையின் நினைவுகள்.pdf: already_used
+    இளைஞர் வானொலி.pdf: already_used
+    இளையர் அறிவியல் களஞ்சியம்.pdf: already_used
+    இஸ்லாம்-ஆன்மீக மார்க்கமா அறிவியல் மார்க்கமா.pdf: already_used
+    உதட்டில் உதடு.pdf: already_used
+    உரிமைப் பெண்.pdf: already_used
+    உரைகல்.pdf: already_used
+    உரைவேந்தருக்கு ஒரு நூற்றாண்டு.pdf: already_used
+    உலக வரலாற்றில் விடுதலை வீரர்கள்.pdf: already_used
+    உலகப்பெரியார் காந்தி, ஒன்பதாம்பதிப்பு.pdf: already_used
+    உழைப்பால் உயர்ந்த ஒருவர்.pdf: already_used
+    உவமைச் சொல் அகராதி.pdf: already_used
+    ஊர்மண் மேலாண்மை பொன்னுச்சாமி.pdf: already_used
+    எச்சில் இரவு.pdf: already_used
+    எண்ணித் துணிக கருமம், கையெழுத்துப்படி.pdf: already_used
+    எது வியாபாரம், எவர் வியாபாரி.pdf: already_used
+    எனது நண்பர்கள்.pdf: already_used
+    எனது நாடகவாழ்க்கை.pdf: already_used
+    என் அமெரிக்கப் பயணம்.pdf: already_used
+    என் தமிழ்ப்பணி.pdf: already_used
+    ஏ. கே. வேலனின் எழுத்துக்கள்.pdf: already_used
+    ஏற்றப் பாட்டுகள்.pdf: already_used
+    ஒட்டுமாஞ்செடி.pdf: already_used
+    ஒரு பூர்வ பௌத்தனின் சாட்சியம்-அயோத்திதாசரின் சொல்லாடல்.pdf: already_used
+  te:
+    .Kalidasa-Charitra by chilakamarthi lakshminarasimham.pdf: already_used
+    10049upanyaasans033612mbp.pdf: already_used
+    10879telugukaavy034400mbp.pdf: already_used
+    1857 ముస్లింలు.pdf: already_used
+    1939 film songs book of Mahananda.pdf: already_used
+    2015.328620.Musalamma-Maranam.pdf: already_used
+    2015.329863.Vallabaipatel.pdf: already_used
+    2015.330445.Ghanavritham.pdf: already_used
+    2015.333901.Kridabhimanamu.pdf: already_used
+    2015.370800.Shatakasanputamu.pdf: already_used
+    2015.372412.Taataa-Charitramu.pdf: already_used
+    2015.372978.Andhra-Kavithva.pdf: already_used
+    2015.372995.Peddabaalashikshha-1.pdf: already_used
+    2015.373276.Rangaraya-Charitramu.pdf: already_used
+    2015.385293.Paarijaata-Paharanamu.pdf: already_used
+    2015.390519.Shashamka-Vijayamu.pdf: already_used
+    2015.392383.Kavi-Kokila.pdf: already_used
+    2015.393685.Umar-Kayyam.pdf: already_used
+    2015.395051.Nannechoda-Devakrutha.pdf: already_used
+    2015.497290.chinnayasuuri-jiivitamu.pdf: already_used
+    2016-17 లో ఆంధ్రప్రదేశ్ రాష్ట్ర ఆర్ధిక స్థితిగతులపై సిఎజి నివేదిక.pdf: already_used
+    A Collection of Telugu Proverbs translat(1).pdf: already_used
+    A Collection of Telugu Proverbs.pdf: already_used
+    A P Archives Kaifiyats R No 1079.pdf: already_used
+    A grammar of the Telugu language.pdf: already_used
+    ASHOKUDU.pdf: already_used
+    Aandhra deishamu videisha yaatrikulu.pdf: already_used
+    Aandhra kavula charitramu muudava bhaagamu.pdf: already_used
+    Aandhrakavula-charitramu.pdf: already_used
+    Aandhranaamasangrahamu aandhranaamasheishhamu.pdf: already_used
+    Aandhrapatrika sanvatsaraadi sanchika 1910.pdf: already_used
+    Aandruu kaarnegii, Telugu (1955).pdf: already_used
+    AarogyaBhaskaramu.djvu: already_used
+    Abaddhala veta revised.pdf: already_used
+    Abalaa sachcharitra ratnamaala.pdf: already_used
+    Abraham Lincoln (Telugu).pdf: already_used
+    Adavi Bapiraju Rachanalu-8 Kathalu, Visalandhra.pdf: already_used
+    AgastyaVidyamu.pdf: already_used
+    Akkanna Maadannala Charitra Vedamu Venkataraya Sastri.pdf: already_used
+    Alankara Tattva Vicharamu.pdf: already_used
+    Aliya Rama Rayalu.pdf: already_used
+    Amma Odi VBS JVV.pdf: already_used
+    Ammanudi july 2018.pdf: already_used
+    Ammanudi-May-2019.pdf: already_used
+    Ananthuni-chandamu.pdf: already_used
+    Anarkali (1955)-Song Booklet.pdf: already_used
+    Andhra Granthalayam 1939 09 01 Volume No 01 Issue No 01.pdf: already_used
+    Andhra Granthalayam 1939 12 01 Volume No 01 Issue No 02.pdf: already_used
+    Andhra Granthalayam 1940 03,06 01 Volume No 01 Issue No 03,04 1.pdf: already_used
+    Andhra Granthalayam 1941 01,04 01 Volume No 02 Issue No 01,02.pdf: already_used
+    Andhra Granthalayam 1941 07,10 01 Volume No 02 Issue No 03,04.pdf: already_used
+    Andhra Nataka Padya Pathanam Bhamidipati Kameswararao.pdf: already_used
+    Andhra-Natakamulu.pdf: already_used
+    Andhra-vedhamulu-samaveda.pdf: already_used
+    AndhraKavulaCharitamuVol2.pdf: already_used
+    Andhrula Charitramu Part 2.pdf: already_used
+    Andhrula Charitramu Part-1.pdf: already_used
+    Andhrulacharitramu-part3.pdf: already_used
+    Annamacharya Charitra Peetika.pdf: already_used
+    Apoorva Brahmacharya Prahasanamu - Kandukuri Veeresalingam.pdf: already_used
+    Arindama Vijayamu By Ikkurti Tirupati Rayudu (Telugu, 1923).pdf: already_used
+    Aryadharma-Pratyaksha-Phalabodhini (1923, Telugu).pdf: already_used
+    Ashoka-Chakravarti-Dharmashaashanamulu.pdf: already_used
+    Atibalya vivaham.pdf: already_used
+    Atma Vicharamu by Addanki Sitarama Sastri (1924).djvu: already_used
+    BashaChaaritrakaVyasavali.djvu: already_used
+    Ben'jaminu phraan'klinu jiivita charitramu.pdf: already_used
+    Bhagira Loya.djvu: already_used
+    Bharatiya Chitrakala (Telugu) By T.Rama Rao, 1930.pdf: already_used
+    Bharatiya Nagarikata.djvu: already_used
+    Bhoojaraajiiyamu.pdf: already_used
+    Bilva Mangala, Sri Pada Kameswara Rao.pdf: already_used
+    Brahma Vidya Darpanamu (Telugu) ( Hinduism In The Light Of Theosophy).djvu: already_used
+    Brahmasutrarahasyamu-Vachana.pdf: already_used
+    Chakkatladanda.pdf: already_used
+    Chatu Padya Ratnakaramu - Deepala Pichchayya Sastry.pdf: already_used
+    Chatupadhyamanimanjari - Veturi Prabhakar Sastry.pdf: already_used
+    Chellapilla Venkata Sastry 2016-08-13.pdf: already_used
+    China Viplavamu.djvu: already_used
+    China japan.pdf: already_used
+    Chinnanati Muchhatlu K N Kesari 1999 206 P.pdf: already_used
+    Chitra Ratnakaramu.djvu: already_used
+    Delhi-Darbaru.pdf: already_used
+    Devi-Bhaghavathamu.pdf: already_used
+    Dhananjaya Nighantu.djvu: already_used
+    Dharma Padamu (Telugu) By K. Rangacharya, Andhra Book Series 8, 1927.pdf: already_used
+    Dharmasaara raamaayanamu (1937).pdf: already_used
+    Dvipada-basavapuraanamu.pdf: already_used
+    Gaanaamritamu (1897).pdf: already_used
+    Ganapati (novel).pdf: already_used
+    Ganita-Chandrika.pdf: already_used
+    Garimellavyasalu019809mbp.pdf: already_used
+    Geethamulu, basavaraju apparao (1934).pdf: already_used
+    Golakonda patrika sampadakeeyalu.pdf: already_used
+    Grandaalaya Sarvasvamu V.1, No.1 (1916).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol 6, No.1 (1922).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.1, No.3 (1916).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.1, No.4 (1916).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.10, No.1 (1936).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.10, No.2 (1936).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.10, No.4 (1936).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.11, No.1 (1937).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.2, No.1 (1918).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.2, No.2 (1918).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.2, No.3-4 (1918).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.3, No. 6 (1919).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.3, No.1 (1918).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.3, No.2 (1918).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.3, No.3 (1918).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.3, No.5 (1919).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.4, No.1 (1920).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.4, No.2 (1920).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.4, No.3 (1920).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.4, No.5 (1920).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.5, No.1 (1921).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.6, No.4 (1924).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.6, No.7 (1925).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.7, No.10 (1929).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.7, No.2 (1928).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.7, No.4 (1928).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.7, No.5 (1928).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.7, No.6 (1928).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.7, No.7 (1929).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.7, No.8 (1929).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.9, No.3 (1934).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.9, No.5 (1935).pdf: already_used
+    Grandhalaya Sarvasvamu - Vol.9, No.8 (1935).pdf: already_used
+    Gurujadalu.pdf: already_used
+    Hindu-Dharmashastra-Sangrahamu.pdf: already_used
+    Jajimalli by Adivi Bapiraju.pdf: already_used
+    Jeevasastra Samgrahamu.pdf: already_used
+    Kabir (TeluguBook).pdf: already_used
+    KaliyugarajaVamshamulu.djvu: already_used
+    Kaseemajilee Kathalu 8 Part Madhira Subbanna Deekshitulu 1937 415 P.pdf: already_used
+    Kashi-Majili-Kathalu.pdf: already_used
+    Kasi Yatra Chellapilla Venkatasastry.pdf: already_used
+    Kathalu Gadhalu - Vol3 - Chellapilla Venkata Sastry.pdf: already_used
+    Kavijanaashrayamu-Chandashastramu.pdf: already_used
+    Kavijeevithamulu.pdf: already_used
+    Kavikokila-Granthavali-4 Vyasamulu.pdf: already_used

@@ -740,8 +740,8 @@ export function Landing() {
                 We publish the number before we make the claim.
               </h2>
               <p className="lp-lead mt-5">
-                StrataOCR is a research build. Its models have so far been trained on synthetic pages and are measured on real scanned
-                books they have never seen. Error on those books is still high, so today no language is marked as supported.
+                StrataOCR is a research build. Its text reader is trained on synthetic pages and on words from public-domain book scans, and
+                is measured on real scanned books it has never seen. Error on those books is still high, so today no language is marked as supported.
               </p>
               <p className="lp-lead mt-4">
                 A language earns that word only from held-out evaluation on real pages. Until then you see the measured error itself, per

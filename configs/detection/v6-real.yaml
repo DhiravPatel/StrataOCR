@@ -1,0 +1,44 @@
+# Detector on real book pages (T-090 follow-up): random weights, the RC5 recipe's synthetic pages plus real
+# public-domain pages. Labels: our reader's word boxes, cut, joined and fitted to the ink where the human transcription
+# says so; everything unconfirmed is an ignore region that the loss leaves out (data/page_boxes.py). Real pages are
+# brought to the size the detector sees at inference (page_max_side = the pipeline's max_side).
+#
+# Prepare (GPU for the second step only; rerun it to continue after a stop):
+#   .venv/bin/strataocr synthetic generate --config configs/synthetic/pages-v3-book.yaml
+#   .venv/bin/strataocr dataset label-pages --manifest datasets/real/strata-train-wikisource-r3/manifest.yaml \
+#     --out datasets/real/strata-train-pages-r3 --id strata-train-pages-r3 --version 0.3.0 --pages-per-language 300
+#   .venv/bin/strataocr train --config configs/detection/v6-real.yaml
+# pages-v3-book has the seed and settings of strata-synth-pages-v3-book-r5, the set RC5 was trained on.
+#
+# Judge on REAL Wikisource validation against the served detector (evaluate-pages --detector <dir> --label det-v6-real,
+# then compare-pages). The synthetic validation set below only picks the checkpoint, as for RC5 (F 0.977).
+task: detection
+experiment: {name: det-v6-real, seed: 42, output_dir: artifacts/experiments, smoke_test: false}
+model:
+  family: strataocr-detection-seg
+  version: 0.1.0
+  channels: [24, 48, 96, 160, 224]
+  fpn_channels: 64
+  shrink_ratio: 0.6
+  max_shrink_fraction: 0.25
+data:
+  train_manifest: datasets/synthetic/strata-synth-pages-r2/manifest.yaml
+  extra_train_manifests: [datasets/synthetic/strata-synth-pages-v3-book/manifest.yaml, datasets/real/strata-train-pages-r3/manifest.yaml]
+  validation_manifest: datasets/synthetic/strata-synth-pages-v3-book/manifest.yaml
+  crop_size: 512
+  scale_range: [0.75, 1.25]
+  page_max_side: 1280
+  batch_size: 8
+  workers: 4
+  max_validation_pages: 40
+training:
+  epochs: 12
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 100
+  gradient_clip_norm: 5.0
+  log_interval_steps: 25
+  eval_interval_steps: 300
+  checkpoint_interval_steps: 150
+  device: auto
+evaluation: {iou_threshold: 0.5, max_side: 1280, threshold: 0.3, box_threshold: 0.5}

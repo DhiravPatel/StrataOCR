@@ -17,6 +17,7 @@ Source of truth: `strataocr/data/manifest.py` (pydantic models with `extra="forb
 | `split_policy` | object | `description`; `isolate_by` list of `image`, `text`, `font`, `writer`, `template`, `source_document` (default `[image]`). |
 | `root` | string | Data root relative to the manifest file (default `.`). |
 | `splits` | map | Keys `train`, `validation`, `test` (at least one). Each: `annotations` (path under root), `sha256` (64 hex), `count`. |
+| `scoring` | object | Optional. `drop_drawn_rules` (bool): page-level evaluation leaves out words made only of three or more rule characters (ADR-0049). Without the field a dataset is scored as before. |
 | `notes`, `known_limitations` | text / list | Optional. |
 
 ### `license`
@@ -45,6 +46,12 @@ Annotation files are JSONL (one JSON object per line, UTF-8). Records are strict
 - `ignore`: bool, default false.
 
 Page-record support exists in the schema and validator. No trainer or generator consumes page records yet.
+
+### `strata-pagetext-jsonl` v1 (`PageTextRecord`)
+`id`, `image`, `sha256`, `width`, `height`, `language`, `meta` as above, plus `lines` (the transcription in reading order) and
+optional `ignore`: a list of regions with `box` (`[left, top, right, bottom]` in image pixels, inside the page), `kind` (short
+lower-case name) and `reason`. Words read in such a region are not scored (ADR-0049). The format has no positions of text; only
+page-level evaluation and the training builders of ADR-0042 use it.
 
 ## What the validator checks
 Schema; license decision for the chosen purpose; annotation file and image SHA-256; readable images within limits (side 4 to 16384 px, at most 80,000,000 pixels); declared dimensions; NFC and character rules for text (ADR-0004); script and language consistency; duplicate ids; image-hash and text leakage across splits; leakage on other `isolate_by` keys; per-split record counts; empty splits. Details: ADR-0007.

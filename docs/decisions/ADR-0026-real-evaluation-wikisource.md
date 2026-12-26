@@ -151,3 +151,14 @@ low-contrast scans, and layouts the synthetic data lacks (posters, verse, tables
 - **Aksara error rate.** Page reports carry `aer` with `aer_ci95` per language (ADR-0004 amendment 2026-12-03), and
   `compare-pages` adds a paired AER delta when both reports have aksara counts. The verdict is still decided by page
   CER.
+
+## Amendment (2026-12-26): a second check set from held-out pages
+`scripts/build_check_set.py` makes `strata-check-wikisource` offline from held-out pages of the training imports (round-3
+validation books): their text is rebuilt by the rules above, pages with doubtful markup, footnotes or pictures are left out,
+and every page was compared with its scan (`configs/datasets/wikisource-check-review.yaml`). 199 pages, 41 books, evaluation
+only. Each record says whether its book was used for tuning, shares a title with a training book, or lacks its printed header.
+**191 pages come from books used for tuning, so it is a regression check, not proof on new books.** Compare systems only on
+this same set; its fairer references alone lower the page CER by about 0.008 against the old 200-page check.
+
+## Amendment (2026-12-26): repaired references
+The importer dropped printed footnotes. ADR-0049 repairs this, adds a review of the references against the scans, and builds version 0.3.0 beside 0.2.0. Numbers of the two versions are not comparable.

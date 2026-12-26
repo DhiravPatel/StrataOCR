@@ -1,20 +1,34 @@
 # IMPLEMENTATION_STATUS
 
-Last updated: 2026-12-24 (session 42). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
+Last updated: 2026-12-26 (session 43). Hardware: Apple M4, 24 GB, MPS. torch 2.15.0, Python 3.13.11.
 
 **Overall:** research build with a complete, tested product around scratch-trained models. Models were trained only on
 synthetic data until session 41; since then a recognizer is also trained on **real words from public-domain books**
 (ADR-0042): served since RC10/RC11: real validation page CER 0.138 → **0.096**, real test (read once) 0.237 (RC8) → **0.166**,
 word recall 0.502 → 0.703. Since session 20 they are also **evaluated on real scanned books** (Wikisource, all ten
 languages, 120 books per split).
-- **Real-page quality is much better but still not good enough to claim support.** The served pipeline has real test
-  page CER **0.236** (word recall 0.502; `accurate` profile 0.231). It is the RC5 detector, **RC8 recognizer**
+- **In the working tree, not deployed (session 43):** on real validation, page rules 1 to 10 (ADR-0045) take the RC11 models
+  from 0.096 to 0.077, word counts from old books (ADR-0047) to 0.069, the RC11 partner to **0.063** (word recall 0.828),
+  and `rec-v19-wide` as main reader to **0.062** (0.830). With rules 11 and 12 and cleaned word counts the RC11 models also reach
+  **0.0622** (0.831); faster page reading (ADR-0046, 1.58x, same output) is merged. Merged but off or without effect until activated: a third reader with a
+  second look at uncertain words (T-122, replay -0.24 points) and a better letter model for new words (T-123, -0.08 points).
+  The test split has not been read for any of these. `rec-v20-wide` is training.
+- **Fairer references** (ADR-0049): version 0.3.0 of the real set, both splits reviewed against the scans. No reader is scored on it yet. The release
+  gate for quality uses the hardest version of the test set.
+- **Light text on a dark ground** (ADR-0050, T-125): merged and off. CPU readings only: three posters 403 -> 226 errors, one Telugu page 1,418 -> 1,462,
+  six generated modern pages 862 -> 1. No official run and no real modern page yet.
+- **Release preparation:** `configs/release/rc12.yaml` is ready but not built. It needs a commit, because release models train from a clean one.
+  Training runs now record the commit they started with (ADR-0018 amendment).
+- Unit suite 2026-12-26 19:03 (with ADR-0050): **1,074 passed, 1 skipped** (`artifacts/logs/unit-parallel.sh 3`).
+- **Real-page quality is much better but still not good enough to claim support.** Until RC10 the served pipeline had real
+  test page CER **0.236** (word recall 0.502; `accurate` profile 0.231). It was the RC5 detector, **RC8 recognizer**
   (ADR-0037, varied training words) and 14-class layout model, with the ADR-0037 word clean-up and joined dandas, ADR-0027 deskew,
   ADR-0028 crop padding, the ADR-0005 am. 3 Latin prior, ADR-0030 columns, ADR-0031 region merging and ADR-0032
   upright tall words. That is down from 0.356 with RC7 (session 34), 0.369 at session 31, 0.383 at session 28,
   0.403 at session 24 and 0.427 at session 23.
-- Word confidence is calibrated on real pages (ADR-0029): `calibrated_confidence` has test ECE 0.039, against 0.36
-  for the raw score.
+- Word confidence is calibrated on real pages (ADR-0029): with RC11 as served, `calibrated_confidence` has test ECE 0.032.
+  The ADR-0045 settings change the fingerprint, and calibrations now name their layout model, so it is `null` until
+  `strataocr calibrate` is run again.
 - Rotated pages are now handled. With the session-28 models, real pages rotated ±7.5–15° read at CER 0.36–0.38, against 0.342 unrotated
   (validation). Before ADR-0027 they read at 0.50–0.85.
 - So **no language is "supported"** (the `/capabilities` status is evidence-based: all ten are experimental, alpha)

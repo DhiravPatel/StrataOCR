@@ -93,7 +93,7 @@
   <tr><td>Model bundle</td><td>The active model versions plus a registry, checksummed and optionally signed</td><td>Mounted read-only on servers</td></tr>
   <tr><td>Data directory</td><td>Metadata database, uploads, results, page cache</td><td>Server volume; back it up</td></tr>
 </table>
-<div class="note warn"><strong>The deployment machinery is ready. The models are not.</strong>The project is a research build. Models have so far been trained on synthetic pages and measured on real scanned books, where the character error rate is still high. No language is marked as supported. Deploy it to evaluate, to build on, or for work where you check the output, and measure it on your own documents (section 04) before depending on it. <code>strataocr release check</code> is the only production-readiness verdict, and today it does not pass.</div>
+<div class="note warn"><strong>The deployment machinery is ready. The models are not.</strong>The project is a research build. The text reader is trained on synthetic pages and on words from public-domain book scans. It is measured on real scanned books it has never seen, where the character error rate is still high. No language is marked as supported. Deploy it to evaluate, to build on, or for work where you check the output, and measure it on your own documents (section 04) before depending on it. <code>strataocr release check</code> is the only production-readiness verdict, and today it does not pass.</div>
 <p>The ten languages under evaluation are English, Hindi, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam and Punjabi. The measured error for each is reported by the running server at <code>GET /api/v1/capabilities</code> and in Studio.</p>
 
 <h2><span class="n">02</span>Requirements</h2>

@@ -9,10 +9,12 @@ local JSONL+SQLite tracking, and export of a provenance-checked safetensors arti
 from __future__ import annotations
 
 import contextlib
+import json
 import math
 import random
 import signal
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,12 +26,12 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from strataocr.core.device import detect_device
-from strataocr.core.env import git_commit, runtime_versions
+from strataocr.core.device import TRAIN_KEEP_BYTES, detect_device, trim_device_cache
+from strataocr.core.env import one_commit, run_commits, runtime_versions
 from strataocr.core.errors import ValidationFailed
 from strataocr.core.hashing import sha256_json
 from strataocr.core.io import atomic_write_json
-from strataocr.data.validate import validate_dataset
+from strataocr.data.validation_memory import StartChecks
 from strataocr.evaluation.metrics import evaluate_pairs
 from strataocr.recognition.decode import greedy_decode
 from strataocr.recognition.model import (
@@ -57,7 +59,12 @@ from strataocr.training.data import (
     collate_lines,
     ctc_feasible,
 )
+from strataocr.training.mps_step import MetalCTCLoss, QueuedAdamW, Verdict, to_device
 from strataocr.training.tracker import ExperimentTracker
+
+# Steps on MPS that may be under way while the next one is prepared. Two cover a slow batch or a busy CPU.
+STEPS_IN_FLIGHT = 2
+TRIM_EVERY_STEPS = 2000  # least distance between two emptyings of the GPU cache
 
 
 def seed_everything(seed: int) -> None:
@@ -111,6 +118,16 @@ def _lr_lambda(cfg: RecognitionTrainConfig, total_steps: int):
     return f
 
 
+def _step_back(sched: torch.optim.lr_scheduler.LambdaLR) -> None:
+    """Undo one ``sched.step()``."""
+    sched.last_epoch -= 1
+    sched._step_count -= 1
+    rates = [base * f(sched.last_epoch) for base, f in zip(sched.base_lrs, sched.lr_lambdas, strict=True)]
+    for group, lr in zip(sched.optimizer.param_groups, rates, strict=True):
+        group["lr"] = lr
+    sched._last_lr = rates
+
+
 def _dataset_ref(manifest_path: str, split: str, purpose: str, report) -> DatasetRef:
     from strataocr.data.manifest import load_manifest
 
@@ -126,9 +143,20 @@ def _dataset_ref(manifest_path: str, split: str, purpose: str, report) -> Datase
     )
 
 
+def best_validation_of(last: Path) -> dict | None:
+    """The stored result of the best checkpoint next to the resume checkpoint ``last``; runs of older versions of the
+    other trainers have none."""
+    path = last.parent / "best_validation.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
 class RecognitionTrainer:
-    def __init__(self, cfg: RecognitionTrainConfig, *, repo_root: Path | None = None, run_dir: Path | None = None):
+    def __init__(self, cfg: RecognitionTrainConfig, *, repo_root: Path | None = None, run_dir: Path | None = None,
+                 full_validation: bool = False):
+        """``full_validation``: check every dataset in full, also those that did not change since they last passed
+        (ADR-0048). Not a config field: the config's hash decides whether a run may resume."""
         self.cfg = cfg
+        self.full_validation = full_validation
         self.root = repo_root or Path.cwd()
         self.config_dict = cfg.model_dump(mode="json")
         self.config_sha = sha256_json(self.config_dict)
@@ -149,12 +177,15 @@ class RecognitionTrainer:
             (cfg.validation_manifest, cfg.validation_split, cfg.license_purpose),
             *[(s.manifest, s.split, cfg.license_purpose) for s in (*cfg.extra_train, *cfg.extra_validation)],
         ]
+        checks = StartChecks([self._path(m) for m, _, _ in sources], purpose=cfg.license_purpose,
+                             verify_images=cfg.verify_images, workers=cfg.workers, full=self.full_validation,
+                             artifacts=self._path(self.cfg.experiment.artifact_root))
         for manifest, split, purpose in sources:
             key = f"{manifest}:{split}"
             if key in reports:
                 continue
-            report = validate_dataset(self._path(manifest), purpose=purpose, verify_images=cfg.verify_images)
-            reports[key] = report.to_dict()
+            report, check = checks.check(self._path(manifest))
+            reports[key] = {**report.to_dict(), "check": check}
             if not report.passed:
                 errs = "; ".join(f"{i.code}: {i.message}" for i in report.errors[:8])
                 raise ValidationFailed(f"dataset {manifest} failed validation (fail closed): {errs}")
@@ -209,9 +240,16 @@ class RecognitionTrainer:
                 for k, (mf, sp, n) in enumerate(train_sources)
             ]
         )
-        self.val_ds = ConcatLineDataset(
-            [LineDataset(self._path(mf), sp, self.tok, m.input_height, m.max_width, n) for mf, sp, n in val_sources]
-        )
+        val_parts = [LineDataset(self._path(mf), sp, self.tok, m.input_height, m.max_width, n)
+                     for mf, sp, n in val_sources]
+        # Each manifest keeps its own splits apart, but two rounds of an import may disagree about a book. The training
+        # records stay as they are, so that older runs still resume.
+        books = {r.meta["cluster"] for p in self.train_ds.parts for r in p.records if r.meta.get("cluster")}
+        self.left_out = [book for p in val_parts for book in p.leave_out_books(books)]
+        self.val_ds = ConcatLineDataset(val_parts)
+        if self.left_out and not len(self.val_ds):
+            raise ValidationFailed(f"no validation data is left: all {len(self.left_out)} records are from books that "
+                                   "are also in the training data")
         widths = [self.train_ds.scaled_width(i) for i in range(len(self.train_ds))]
         infeasible = sum(not ctc_feasible(t, w // 4) for t, w in zip(self.train_ds.targets, widths, strict=True))
         self.infeasible_train = infeasible
@@ -220,27 +258,34 @@ class RecognitionTrainer:
         self.total_steps = cfg.training.max_steps or steps_per_epoch * cfg.training.epochs
         params = [p for p in self.model.parameters() if p.requires_grad]
         t = cfg.training
-        if t.optimizer == "adamw":
-            self.opt: torch.optim.Optimizer = torch.optim.AdamW(params, lr=t.learning_rate, weight_decay=t.weight_decay)
+        self.queued = self.device == "mps" and t.optimizer == "adamw" and t.grad_accum_steps == 1
+        if self.queued:
+            self.opt: torch.optim.Optimizer = QueuedAdamW(params, lr=t.learning_rate, weight_decay=t.weight_decay)
+        elif t.optimizer == "adamw":
+            self.opt = torch.optim.AdamW(params, lr=t.learning_rate, weight_decay=t.weight_decay)
         elif t.optimizer == "adam":
             self.opt = torch.optim.Adam(params, lr=t.learning_rate)
         else:
             self.opt = torch.optim.SGD(params, lr=t.learning_rate, momentum=0.9, weight_decay=t.weight_decay)
         self.sched = torch.optim.lr_scheduler.LambdaLR(self.opt, _lr_lambda(cfg, self.total_steps))
         self.ctc = nn.CTCLoss(blank=self.tok.blank_index, reduction="mean", zero_infinity=True)
+        self.queued_ctc = MetalCTCLoss(self.tok.blank_index)
+        self.in_flight: deque[tuple[Verdict, list[str]]] = deque()
+        self.gave_up = False  # too many non-finite losses among queued steps
         self.step = 0
         self.epoch = 0
         self.batch_in_epoch = 0
         self.best_metric: float | None = None
         self.best_validation: dict | None = None
         self.nonfinite = 0
+        self._trimmed_at: int | None = None
         self.last_eval_step = -1
         self.elapsed_before = 0.0  # training seconds from earlier (resumed) segments
         self.t0 = time.time()
 
     def _loader(self, ds, sampler, persistent: bool = False) -> DataLoader:
         return DataLoader(
-            ds,
+            ds.for_workers() if self.cfg.data.workers else ds,
             batch_sampler=sampler,
             collate_fn=collate_lines,
             num_workers=self.cfg.data.workers,
@@ -283,17 +328,59 @@ class RecognitionTrainer:
         self.sched.load_state_dict(s["scheduler"])
         self.step, self.epoch, self.batch_in_epoch = int(s["step"]), int(s["epoch"]), int(s["batch_in_epoch"])
         self.best_metric = None if float(s["best_metric"]) < 0 else float(s["best_metric"])
+        if self.best_metric is not None:
+            self.best_validation = best_validation_of(path)
         self.nonfinite = int(s["nonfinite"])
         self.elapsed_before = float(s.get("elapsed_seconds", 0.0))
         torch.set_rng_state(s["torch_rng"])
 
     # ---------------------------------------------------------------- loops
     def _loss(self, batch) -> torch.Tensor:
-        images = batch.images.to(self.device)
+        images = to_device(batch.images, self.device) if self.queued else batch.images.to(self.device)
         log_probs = self.model(images, batch.widths)
         t = log_probs.shape[0]
         in_lens = torch.clamp(StrataRecNet.output_lengths(batch.widths), max=t)
-        return self.ctc(log_probs.float(), batch.targets, in_lens, batch.target_lengths)
+        ctc = self.queued_ctc if self.queued else self.ctc
+        return ctc(log_probs.float(), batch.targets, in_lens, batch.target_lengths)
+
+    def _queue_step(self, batch) -> None:
+        """One whole training step for the GPU queue. It counts as taken until ``_settle`` learns otherwise."""
+        assert isinstance(self.opt, QueuedAdamW)
+        loss = self._loss(batch)
+        loss.backward()
+        verdict = self.opt.step(loss=loss, max_norm=self.cfg.training.gradient_clip_norm)
+        self.opt.zero_grad(set_to_none=True)
+        self.in_flight.append((verdict, batch.ids))
+        self.sched.step()
+        self.step += 1
+
+    def _settle(self, tracker: ExperimentTracker, keep: int = 0) -> tuple[float, float] | None:
+        """Read queued steps, oldest first, until ``keep`` are left. The GPU already left the weights alone in a
+        non-finite step; here it is counted, reported and taken out of the step number and the schedule. (Steps queued
+        behind it, at most ``STEPS_IN_FLIGHT``, were given the learning rate one step further on.) Returns loss and
+        gradient norm of the last step read, or None when that step was rejected."""
+        assert isinstance(self.opt, QueuedAdamW) or not self.in_flight
+        if self.in_flight and not keep:
+            torch.mps.synchronize()  # only a blocking wait raises the error of failed GPU work, e.g. out of memory
+        result = None
+        while len(self.in_flight) > keep:
+            verdict, ids = self.in_flight.popleft()
+            loss, gnorm = verdict.read()
+            if math.isfinite(loss) and math.isfinite(gnorm):
+                result = (loss, gnorm)
+                continue
+            result = None
+            self.nonfinite += 1
+            self.step -= 1
+            _step_back(self.sched)
+            self.opt.uncount()  # type: ignore[attr-defined]
+            at = self.step - len(self.in_flight)
+            if not math.isfinite(loss):
+                self.gave_up = self.nonfinite > self.cfg.training.max_nonfinite_steps
+                tracker.event("nonfinite_loss", step=at, ids=ids[:8])
+            else:
+                tracker.event("nonfinite_grad", step=at)
+        return result
 
     @torch.no_grad()
     def validate(self, max_batches: int | None = None) -> dict:
@@ -323,6 +410,14 @@ class RecognitionTrainer:
         metrics["samples"] = samples
         return metrics
 
+    def _trim_gpu_memory(self) -> None:
+        """Emergency brake for a GPU cache that outgrew the soft limit (``set_training_gpu_limit``). Emptying it also
+        deletes the compiled programs, so it must stay rare even when they alone are above the limit (ADR-0046)."""
+        if self._trimmed_at is not None and self.step - self._trimmed_at < TRIM_EVERY_STEPS:
+            return
+        if trim_device_cache(self.device, TRAIN_KEEP_BYTES):
+            self._trimmed_at = self.step
+
     def train(self, *, resume: bool = False, dry_run: bool = False) -> TrainResult:
         self.build()
         tracker = ExperimentTracker(
@@ -336,13 +431,18 @@ class RecognitionTrainer:
             tracker.event("resumed", step=self.step, epoch=self.epoch)
         atomic_write_json(self.run_dir / "config.json", self.config_dict)
         atomic_write_json(self.run_dir / "dataset_validation.json", self.validation_reports)
+        commits = run_commits(self.run_dir)
+        self.code_version = one_commit(commits)
         env: dict[str, Any] = {
             "device": self.device_info.to_dict(),
             "versions": runtime_versions(),
-            "git_commit": git_commit(),
+            "git_commit": self.code_version,
+            "git_commits": commits,
         }
         atomic_write_json(self.run_dir / "environment.json", env)
         tracker.start(self.cfg.experiment.name, "recognition", self.config_sha, self.device, env["git_commit"])
+        if self.left_out:
+            tracker.event("validation_books_left_out", records=len(self.left_out), books=len(set(self.left_out)))
         tracker.event(
             "setup",
             parameters=count_parameters(self.model),
@@ -352,6 +452,8 @@ class RecognitionTrainer:
             total_steps=self.total_steps,
             device=self.device_info.to_dict(),
         )
+        loss: Any  # tensors, or numbers when the step was queued
+        gnorm: Any
         if dry_run:
             batch = next(iter(self._loader(self.train_ds, self.sampler)))
             loss = self._loss(batch)
@@ -365,6 +467,8 @@ class RecognitionTrainer:
         accum = self.cfg.training.grad_accum_steps
         self.model.train()
         proc = psutil.Process()
+        if self.cfg.data.workers:  # the batches are planned: the record objects (gigabytes) are not needed any more
+            self.train_ds = self.train_ds.for_workers()
         # Persistent workers across epochs (T-046); the epoch travels inside each sample key.
         keyed = EpochKeyedBatches(self._epoch_order)
         loader = self._loader(self.train_ds, keyed, persistent=True)
@@ -373,36 +477,52 @@ class RecognitionTrainer:
                 keyed.set_epoch(self.epoch, skip=self.batch_in_epoch)
                 self.opt.zero_grad(set_to_none=True)
                 for micro, batch in enumerate(loader, 1):
-                    loss = self._loss(batch)
-                    if not torch.isfinite(loss):
-                        self.nonfinite += 1
-                        tracker.event("nonfinite_loss", step=self.step, ids=batch.ids[:8])
-                        self.opt.zero_grad(set_to_none=True)
-                        if self.nonfinite > self.cfg.training.max_nonfinite_steps:
-                            status = "failed_nonfinite"
-                            break
-                        self.batch_in_epoch += 1
-                        continue
-                    (loss / accum).backward()
-                    self.batch_in_epoch += 1
-                    window_n += len(batch.ids)
-                    if micro % accum:
-                        continue
-                    gnorm = nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.training.gradient_clip_norm)
-                    if not torch.isfinite(gnorm):
-                        self.nonfinite += 1
-                        self.opt.zero_grad(set_to_none=True)
-                        tracker.event("nonfinite_grad", step=self.step)
-                        continue
-                    self.opt.step()
-                    self.sched.step()
-                    self.opt.zero_grad(set_to_none=True)
-                    self.step += 1
                     tc = self.cfg.training
+                    if self.queued:
+                        self._queue_step(batch)
+                        self.batch_in_epoch += 1
+                        window_n += len(batch.ids)
+                        # Whatever looks at the model or the step number below needs every queued step settled.
+                        due = flag.stop or self.step >= self.total_steps or any(
+                            self.step % n == 0
+                            for n in (tc.log_interval_steps, tc.eval_interval_steps, tc.checkpoint_interval_steps))
+                        result = self._settle(tracker, 0 if due else STEPS_IN_FLIGHT)
+                        if self.gave_up:
+                            break
+                        if not due or result is None:
+                            continue
+                        loss, gnorm = result
+                    else:
+                        loss = self._loss(batch)
+                        if not torch.isfinite(loss):
+                            self.nonfinite += 1
+                            tracker.event("nonfinite_loss", step=self.step, ids=batch.ids[:8])
+                            self.opt.zero_grad(set_to_none=True)
+                            if self.nonfinite > tc.max_nonfinite_steps:
+                                status = "failed_nonfinite"
+                                break
+                            self.batch_in_epoch += 1
+                            continue
+                        (loss / accum).backward()
+                        self.batch_in_epoch += 1
+                        window_n += len(batch.ids)
+                        if micro % accum:
+                            continue
+                        gnorm = nn.utils.clip_grad_norm_(self.model.parameters(), tc.gradient_clip_norm)
+                        if not torch.isfinite(gnorm):
+                            self.nonfinite += 1
+                            self.opt.zero_grad(set_to_none=True)
+                            tracker.event("nonfinite_grad", step=self.step)
+                            continue
+                        self.opt.step()
+                        self.sched.step()
+                        self.opt.zero_grad(set_to_none=True)
+                        self.step += 1
                     if self.step % tc.log_interval_steps == 0:
+                        self._trim_gpu_memory()
                         dt = time.time() - window_t
                         m = {
-                            "loss": loss.item(),
+                            "loss": loss.item() if isinstance(loss, torch.Tensor) else loss,
                             "lr": self.sched.get_last_lr()[0],
                             "grad_norm": float(gnorm),
                             "samples_per_sec": window_n / max(dt, 1e-9),
@@ -411,6 +531,7 @@ class RecognitionTrainer:
                         }
                         if self.device == "mps":
                             m["mps_allocated_gb"] = torch.mps.current_allocated_memory() / 1e9
+                            m["mps_driver_gb"] = torch.mps.driver_allocated_memory() / 1e9
                         elif self.device == "cuda":
                             m["cuda_allocated_gb"] = torch.cuda.memory_allocated() / 1e9
                         tracker.log(self.step, {k: float(v) for k, v in m.items()}, "train")
@@ -426,6 +547,9 @@ class RecognitionTrainer:
                         self.save_state()
                     if flag.stop or self.step >= self.total_steps:
                         break
+                self._settle(tracker)
+                if self.gave_up:
+                    status = "failed_nonfinite"
                 if status != "completed":
                     break
                 if flag.stop:
@@ -504,7 +628,7 @@ class RecognitionTrainer:
             "datasets": [r.model_dump() for r in self.dataset_refs],
             "training_config": self.config_dict,
             "training_config_sha256": self.config_sha,
-            "git_commit": git_commit(),
+            "git_commit": self.code_version,
             "seed": self.cfg.experiment.seed,
             "framework_versions": runtime_versions(),
             "device": self.device_info.to_dict(),

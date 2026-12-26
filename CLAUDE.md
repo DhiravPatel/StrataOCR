@@ -52,6 +52,11 @@ The product contract is `docs/StrataOCR_Master_Engineering_Specification.md`. Re
 `make synthetic-pages-smoke | train-detection-smoke`; CLI: `.venv/bin/strataocr --help`.
 `make benchmark | onnx-export | lock | audit | sbom | release-check | release-rc | studio-e2e | docker-build | openapi` (`openapi` after any API change; add a note to the changelog in `docs/api/README.md`).
 Real evaluation (ADR-0026, evaluation-only data): `strataocr dataset import-wikisource [--offline]`, then `strataocr evaluate-pages --manifest datasets/real/strata-real-wikisource/manifest.yaml --split validation|test`. Analyse and tune on `validation` only; `test` is for the final number. Candidates: `evaluate-pages --recognizer <dir> --label x --out-dir benchmarks/reports/real/candidates`, then `strataocr compare-pages A.json B.json` (paired over books).
+References (ADR-0049): `strataocr dataset repair-references --version 0.3.0` builds a new version from 0.2.0, the cache and
+`configs/datasets/wikisource-reference-review.yaml` (offline). `evaluate-pages` keeps its readings in `artifacts/page-texts/`;
+`strataocr rescore-pages FILE --manifest M` scores them against another version without a model. Never compare numbers of different dataset versions.
+A training start reuses a passed validation while the dataset's files, its manifest and the validator are unchanged (ADR-0048); `strataocr train
+--full-validation` checks everything again. Release builds, evaluations and `dataset validate` always check in full.
 Long MPS runs: wrap in `caffeinate -i` (the machine sleeps; a run once lost ~10 h).
 Background training logs go to `artifacts/logs/`. Experiments live in `artifacts/experiments/<name>/<run>/`.
 Models are under `artifacts/models/<family>/<version>/`, with registry state in `artifacts/registry.sqlite`.

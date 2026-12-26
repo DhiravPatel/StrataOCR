@@ -4,15 +4,26 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from typing import ClassVar
 
 import cv2
 import numpy as np
 import pytest
+import yaml
 
-from strataocr.core.errors import ValidationFailed
-from strataocr.data.page_alignment import align_words, build_crops, printed_quotes
+from strataocr.core.errors import IntegrityError, ValidationFailed
+from strataocr.core.hashing import sha256_file
+from strataocr.data.page_alignment import (
+    align_words,
+    build_crops,
+    cut_pages,
+    evaluation_grams,
+    page_ids,
+    printed_quotes,
+    shares_text,
+)
 from strataocr.data.validate import validate_dataset
-from strataocr.data.wikisource import write_dataset
+from strataocr.data.wikisource import blocked_books, write_dataset
 
 REF = ["the", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog", "near", "the", "river", "bank", "today"]
 
@@ -52,7 +63,7 @@ def test_curly_quotes_in_print_are_kept():
     assert printed_quotes('"Do"', '"Do"') == '"Do"' and printed_quotes("don't", "don’t") == "don't"
 
 
-def _pages(tmp_path, training=True, name="pages", text=None):
+def _pages(tmp_path, training=True, name="pages", text=None, **meta):
     root = tmp_path / name
     recs = {}
     for split, book in (("train", "A.pdf"), ("validation", "B.pdf")):
@@ -64,7 +75,7 @@ def _pages(tmp_path, training=True, name="pages", text=None):
         recs[split] = [{"id": f"en-{split}", "image": rel, "sha256": sha256_file(root / rel), "language": "en",
                         "lines": [text or " ".join(REF)], "width": 900, "height": 400,
                         "meta": {"cluster": f"en:{book}", "scan_license": "public domain", "page_url": "u",
-                                 "scan_file": book}}]
+                                 "scan_file": book, **meta}}]
     return write_dataset(root, recs, [], "pages", "0.1.0", training=training)
 
 
@@ -75,7 +86,7 @@ def _heldout(tmp_path, text="an unrelated page that nobody has ever seen before 
 class FakePipe:
     recognizer = SimpleNamespace(tok=SimpleNamespace(unknown_chars=lambda t: ["z"] if "z" in t else []))
     rec_ref = det_ref = SimpleNamespace(version="x")
-    partner_ref = None
+    partner_refs: ClassVar[dict] = {}
 
     def __init__(self, rotation=0):
         self.rotation = rotation
@@ -132,3 +143,77 @@ def test_pages_with_evaluation_text_are_refused(tmp_path):
     held = _heldout(tmp_path, text="Chapter 1. " + ", ".join(REF) + ".")
     with pytest.raises(ValidationFailed, match="evaluation_text"):
         build_crops(_pages(tmp_path), tmp_path / "c", FakePipe(), "crops", "0.1.0", evaluation_manifest=held)
+
+
+def test_shared_text_is_a_share_of_the_page():
+    held_out = {tuple("abcd"), tuple("bcde")}
+    assert shares_text(["a, b c", "d e"], held_out) and not shares_text(["a b c"], held_out)
+    filler = " ".join(f"w{k}" for k in range(60))
+    assert not shares_text([f"a b c d {filler}"], held_out)  # one common phrase is not the same text
+
+
+def test_a_damaged_evaluation_set_is_refused(tmp_path):
+    pages, held = _pages(tmp_path), _heldout(tmp_path)
+    (held.parent / "train.jsonl").write_text("", "utf-8")
+    for guard in (blocked_books, evaluation_grams, page_ids):
+        with pytest.raises(IntegrityError, match="train annotations"):
+            guard(held)
+    with pytest.raises(IntegrityError):
+        build_crops(pages, tmp_path / "c", FakePipe(), "crops", "0.1.0", evaluation_manifest=held)
+
+
+@pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u0085"])
+def test_line_separators_inside_a_value_do_not_end_a_row(tmp_path, char):
+    """JSON may hold them unescaped, and the validator accepts them in the credits of a scan."""
+    author = {"scan_author": f"First{char}Second"}
+    pages = _pages(tmp_path, **author)
+    held = _pages(tmp_path, training=False, name="heldout", text="an unrelated page nobody has ever seen", **author)
+    assert blocked_books(held) == {"a", "b"} and page_ids(held) == {"en-train", "en-validation"}
+    assert ("an", "unrelated", "page", "nobody") in evaluation_grams(held)
+    man = build_crops(pages, tmp_path / "crops", FakePipe(), "crops", "0.1.0", evaluation_manifest=held)
+    assert cut_pages(man) == {"en-train", "en-validation"}
+
+
+def test_only_pages_that_gave_crops_are_skipped_in_a_later_round(tmp_path):
+    pages, held = _pages(tmp_path), _heldout(tmp_path)
+
+    class TurnsTheFirstPage(FakePipe):
+        calls = 0
+
+        def process_bytes(self, data):
+            self.calls += 1
+            self.rotation = 90 if self.calls == 1 else 0
+            return super().process_bytes(data)
+
+    first = build_crops(pages, tmp_path / "a", TurnsTheFirstPage(), "crops", "0.1.0", evaluation_manifest=held)
+    assert cut_pages(first) == {"en-validation"}  # the train page was rejected
+    second = build_crops(pages, tmp_path / "b", FakePipe(), "crops", "0.1.0", evaluation_manifest=held,
+                         skip_manifests=[first])
+    assert cut_pages(second) == {"en-train"}
+    with pytest.raises(ValidationFailed, match="done_earlier"):
+        build_crops(pages, tmp_path / "c", FakePipe(), "crops", "0.1.0", evaluation_manifest=held,
+                    skip_manifests=[first, second])
+    with pytest.raises(ValidationFailed, match="not a word-crop dataset"):  # a page set says nothing about crops
+        build_crops(pages, tmp_path / "d", FakePipe(), "crops", "0.1.0", evaluation_manifest=held,
+                    skip_manifests=[pages])
+
+
+def test_a_book_in_two_splits_is_leakage(tmp_path):
+    """The book is stored as meta.cluster; the declared source_document isolation must still be checked."""
+    man = build_crops(_pages(tmp_path), tmp_path / "crops", FakePipe(), "crops", "0.1.0",
+                      evaluation_manifest=_heldout(tmp_path))
+    assert not [i for i in validate_dataset(man).issues if "source_document" in i.code + i.message]
+    doc = yaml.safe_load(man.read_text("utf-8"))
+    books = {}
+    for split, entry in doc["splits"].items():
+        path = man.parent / entry["annotations"]
+        rows = [json.loads(x) for x in path.read_text("utf-8").splitlines()]
+        books[split] = {r["meta"]["cluster"] for r in rows}
+        for r in rows:
+            r["meta"]["cluster"] = "same-book"
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), "utf-8")
+        entry["sha256"] = sha256_file(path)
+    assert books["train"].isdisjoint(books["validation"])
+    man.write_text(yaml.safe_dump(doc, allow_unicode=True), "utf-8")
+    rep = validate_dataset(man)
+    assert not rep.passed and "leakage_source_document" in {i.code for i in rep.errors}

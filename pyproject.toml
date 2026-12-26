@@ -10,7 +10,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-  "torch>=2.3",
+  "torch>=2.13",  # older versions free the source of a non-blocking copy too early on MPS (ADR-0046)
   "numpy>=1.26",
   "pillow>=10.0",
   "opencv-python-headless>=4.9",

@@ -8,6 +8,7 @@ to produce the evidence (real held-out evaluation, stable promotion, clean commi
 from __future__ import annotations
 
 import json
+import math
 import subprocess  # noqa: S404 - fixed argv
 import sys
 import time
@@ -17,9 +18,11 @@ from pathlib import Path
 
 from strataocr import __version__
 from strataocr.core.env import git_commit
+from strataocr.release.candidate import PARTNER_FAMILY_NAMES
 
 REQUIRED_FAMILIES = ("strataocr-recognition-ctc", "strataocr-detection-seg")
-OPTIONAL_FAMILIES = ("strataocr-layout-seg", "strataocr-doc-classifier", "strataocr-table-split")
+OPTIONAL_FAMILIES = ("strataocr-layout-seg", "strataocr-doc-classifier", "strataocr-table-split",
+                     *PARTNER_FAMILY_NAMES)
 MAX_EVIDENCE_AGE_DAYS = 30
 
 
@@ -239,13 +242,35 @@ def language_evidence(reg) -> tuple[set[str], set[str], set[str]]:
 QUALITY_TARGETS = "configs/release/quality-targets.yaml"
 
 
+def _real_test_bounds(rec: dict, det: dict) -> dict[str, float]:
+    """Upper 95% bound of the page CER per language, from real test reports of this detector and recognizer together on
+    at least MIN_REAL_CLUSTERS books. Versions of a test set are not equally hard (ADR-0049): the lowest bound within a
+    version counts, and of several versions the one with the highest."""
+    by_set: dict[tuple[str, str, str], float] = {}
+    for r in _e2e_reports(Path(rec["artifact_dir"])):
+        models, data = r.get("models", {}), r.get("dataset", {})
+        if (r.get("split") != "test" or data.get("origin") == "synthetic"
+                or models.get("detector", {}).get("version") != det["version"]
+                or models.get("recognizer", {}).get("version") != rec["version"]):
+            continue
+        for lang, m in r.get("metrics", {}).get("by_language", {}).items():
+            ci = m.get("cer_ci95") or []
+            if m.get("clusters", 0) >= MIN_REAL_CLUSTERS and len(ci) == 2:
+                key = (lang, str(data.get("id")), str(data.get("version")))
+                by_set[key] = min(by_set.get(key, math.inf), float(ci[1]))
+    bounds: dict[str, float] = {}
+    for (lang, *_), upper in by_set.items():
+        bounds[lang] = max(bounds.get(lang, 0.0), upper)
+    return bounds
+
+
 def quality_evidence(reg, repo: Path) -> tuple[str, str]:
     """P10: real-data quality meets the owner's declared per-language targets (ADR-0026).
 
     Evidence existing (P8) is not quality. The served pipeline's page CER on a real, book-clustered test split must
     be at most the declared ``max_page_cer`` for every claimed language, judged on the **upper** 95% bound, and
-    measured with the currently active detector and recognizer together. Targets are a product decision: with no
-    targets file this gate fails, so readiness can never follow from evidence alone."""
+    measured with the currently active detector and recognizer together (``_real_test_bounds``). Targets are a product
+    decision: with no targets file this gate fails, so readiness can never follow from evidence alone."""
     import yaml
 
     claimed, _, _ = language_evidence(reg)
@@ -262,17 +287,7 @@ def quality_evidence(reg, repo: Path) -> tuple[str, str]:
     rec, det = reg.active("strataocr-recognition-ctc"), reg.active("strataocr-detection-seg")
     if not rec or not det:
         return "fail", "no active detector/recognizer"
-    best: dict[str, float] = {}
-    for r in _e2e_reports(Path(rec["artifact_dir"])):
-        models = r.get("models", {})
-        if (r.get("split") != "test" or r.get("dataset", {}).get("origin") == "synthetic"
-                or models.get("detector", {}).get("version") != det["version"]
-                or models.get("recognizer", {}).get("version") != rec["version"]):
-            continue
-        for lang, m in r.get("metrics", {}).get("by_language", {}).items():
-            ci = m.get("cer_ci95") or []
-            if m.get("clusters", 0) >= MIN_REAL_CLUSTERS and len(ci) == 2:
-                best[lang] = min(best.get(lang, 1e9), float(ci[1]))
+    best = _real_test_bounds(rec, det)
     problems = []
     for lang in sorted(claimed):
         target = targets.get(lang, targets.get("default"))
@@ -325,13 +340,14 @@ def check_release(repo: str | Path = ".", artifacts: str | Path = "artifacts", r
     reg = ModelRegistry(artifacts)
     for fam in (*REQUIRED_FAMILIES, *OPTIONAL_FAMILIES):
         entry = reg.active(fam)
-        if entry is None:
-            gates.append(
-                Gate("M0", f"model:{fam}", "an active model exists", "fail", required=fam in REQUIRED_FAMILIES)
-            )
+        if entry is None:  # an optional model that is not there is nothing to check, not a failure
+            needed = fam in REQUIRED_FAMILIES
+            gates.append(Gate("M0", f"model:{fam}", "an active model exists", "fail" if needed else "not_run",
+                              required=needed))
             continue
         for g in _model_gates(entry):
-            # Optional models (layout, classifier) must still be safe and licensed; quality gates are advisory.
+            # Optional models (layout, classifier, partners) must still be safe and licensed; quality gates are
+            # advisory.
             if fam not in REQUIRED_FAMILIES and g.id not in ("M1", "M2", "M3"):
                 g.required = False
             gates.append(g)
@@ -445,7 +461,8 @@ def language_status(reg, repo: Path) -> dict[str, dict]:
       report for the language on at least MIN_REAL_CLUSTERS books (spec §24: "measured"), otherwise
       ``experimental``. Higher levels need a robustness report, a model card review and the release gates.
     - ``status``: ``supported`` only when the owner's quality target (QUALITY_TARGETS, the P10 rule: CER upper 95%
-      bound <= target) is met for that language; otherwise ``experimental``. No targets file = never supported.
+      bound <= target, on every version of the test set) is met for that language; otherwise ``experimental``.
+      No targets file = never supported.
     - ``real_test``: the numbers behind it (latest such report), or None."""
     import yaml
 
@@ -461,6 +478,7 @@ def language_status(reg, repo: Path) -> dict[str, dict]:
             targets = {}  # malformed targets support nothing (P10 reports the error)
     rec, det = reg.active("strataocr-recognition-ctc"), reg.active("strataocr-detection-seg")
     latest: dict | None = None
+    bounds = _real_test_bounds(rec, det) if rec and det else {}
     if rec and det:
         for r in _e2e_reports(Path(rec["artifact_dir"])):
             models = r.get("models", {})
@@ -483,7 +501,8 @@ def language_status(reg, repo: Path) -> dict[str, dict]:
                     "report_created_at": latest.get("created_at") if latest else None,
                     "scope": "real scanned books (mostly older typography); not forms, receipts or photos"}
         target = targets.get(lang, targets.get("default"))
-        supported = bool(comparable and target is not None and real and real["page_cer_ci95"][1] <= target)
+        supported = bool(comparable and target is not None and real and real["page_cer_ci95"][1] <= target
+                         and bounds.get(lang, math.inf) <= target)
         out[lang] = {"code": lang, "script": script, "maturity": "alpha" if comparable else "experimental",
                      "status": "supported" if supported else "experimental", "real_test": real,
                      "quality_target_max_page_cer": target}

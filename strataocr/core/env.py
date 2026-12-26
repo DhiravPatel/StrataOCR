@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import platform
 import subprocess  # noqa: S404 - fixed argv, no shell
 import sys
@@ -28,6 +29,29 @@ def git_commit(repo: str | Path | None = None) -> str:
         return f"{sha}-dirty" if dirty else sha
     except (OSError, subprocess.SubprocessError):
         return "unknown"
+
+
+def run_commits(run_dir: Path) -> list[str]:
+    """The commits a training run has been worked on with: the ones its ``environment.json`` names, then today's.
+
+    Call it when training starts or resumes. At the end of a run the checkout may already be at another commit, while
+    the process still runs the code it was started with."""
+    seen: list[str] = []
+    try:
+        env = json.loads((run_dir / "environment.json").read_text(encoding="utf-8"))
+        seen = env.get("git_commits") or [env["git_commit"]]
+    except (OSError, ValueError, KeyError):
+        pass  # a new run
+    now = git_commit()
+    return seen if now in seen else [*seen, now]
+
+
+def one_commit(commits: list[str]) -> str:
+    """The commit that weights come from, for provenance. Weights made with more than one version of the code cannot be
+    made again from a commit, so they count as ``-dirty``."""
+    if "unknown" in commits:
+        return "unknown"
+    return commits[0] if len(commits) == 1 else commits[0].removesuffix("-dirty") + "-dirty"
 
 
 def runtime_versions() -> dict[str, str]:

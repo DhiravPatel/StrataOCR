@@ -48,8 +48,8 @@ The real evaluation set (Wikisource books, ADR-0026) has almost no multi-column 
 
    Ties resolve top-to-bottom.
 
-All four settings only regroup and reorder the same words with the same scores. They are in
-`calibration._FINGERPRINT_IGNORE` (see "Calibration fingerprint" below).
+Until ADR-0045 these settings only regrouped and reordered the same words with the same scores. They now also decide which
+lines are dropped, so since 2026-12-26 they are part of the calibration fingerprint again.
 
 ### Synthetic data (`strataocr/synthetic/pages.py`, ADR-0008 rules)
 5. **Two new layouts, `newspaper` and `journal`**, outside `LAYOUTS`, so the default mix and every earlier dataset are
@@ -69,7 +69,7 @@ All four settings only regroup and reorder the same words with the same scores. 
 ### Calibration fingerprint (bug fix)
 7. `layout_min_area` (session 28) was not excluded from `config_fingerprint`. That changed the fingerprint of the
    default configuration, so **the served pipeline silently stopped filling `calibrated_confidence`** from session 28
-   on. Layout and reading-order settings are now excluded; the stored calibration matches again (verified on a page).
+   on. Layout and reading-order settings were then excluded (included again since ADR-0045); the stored calibration matches again (verified on a page).
    A new test makes every `PipelineConfig` field choose a side, either fingerprinted or ignored, so this cannot recur.
 
 ## Evidence
@@ -172,3 +172,28 @@ Reports: `benchmarks/reports/layout-v3-mix/{new,old}-strata-synth-layout-{r2,v2,
 - The four settings can be switched off per evaluation (`--set`), and are recorded in reports.
 - Layout quality on newspapers is still limited by the layout model. The newspaper/journal data and the T-092 model
   target that, but real annotated newspapers are still needed to *measure* it (T-040).
+
+## Amendment 2 (2026-12-26): headings over the gutter (T-119)
+On a Telugu page with poems in two columns, the first column was read before the heading above it, and the second column of one poem after
+the first column of the next. The headings are short and centred: they lie in the gutter and share less than 20 % of their width with
+either column, so `topological_order` saw no relation. Two cases now count as horizontal overlap:
+
+1. **A heading over the gutter gets the width of the columns** (`_headings_as_wide_as_columns`) when it stands alone in its row (no text or
+   picture beside it), starts and ends inside the columns, and covers the middle of the gap in at least two rows and in most rows on one side
+   of it (within 20 x the text height). Not when something with text or pictures on both sides stands in its place: that is a middle column.
+2. **A box wholly above another that touches its width at all**, unless it continues a column at its left (something at least 0.3 x as wide,
+   level with it or within half a height).
+
+**Evidence** (replay of saved readings of the whole pages with the assembly code of today, before against after):
+- 220 real validation pages: 75 fewer errors (-0.03 points of page CER); 5 pages better, 1 worse by 3 characters.
+- 200 other held-out pages: 59 fewer errors; 4 better, none worse. The page the task came from is one of them (-39).
+- 102 freshly drawn synthetic pages (seeds not used while the rule was made; true regions and words; share of word pairs in the right order):
+  journal 0.9547 -> 0.9547, newspaper 0.7443 -> 0.7444, simple columns and books unchanged; no page loses more than 0.0003. Without regions one
+  journal page loses 0.003 and three pages gain. So the rule does nothing for newspapers; it only had to be harmless there.
+- The rules were chosen on these real pages, so the gain is optimistic. The official validation run has not been done with them.
+
+**Rejected on the way.** One row as evidence for a heading (334 more errors on an English page). The first versions
+mixed up pages with three columns, pictures beside text or short lines (up to 0.25 of the word pairs of a page); each case is a test now. They
+also gained on newspapers (0.746 -> 0.774 on 69 pages), and the safe conditions gave that gain up.
+
+The setting `topological_order: false` switches this off together with the rest of the function. Word texts and scores do not change.

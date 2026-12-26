@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from strataocr.pipeline.calibration import (
     CALIBRATION_VERSION,
@@ -17,7 +19,7 @@ from strataocr.pipeline.calibration import (
     fit_platt,
     load_calibration,
 )
-from strataocr.pipeline.ocr import PipelineConfig
+from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig
 
 
 def test_platt_fit_recovers_a_known_mapping_and_reduces_ece():
@@ -44,23 +46,32 @@ def test_fingerprint_ignores_limits_but_not_reading_settings():
     assert config_fingerprint(base) != config_fingerprint(replace(base, profile="accurate", rec_tta_pads=(0.1,)))
 
 
-def test_layout_and_reading_order_settings_keep_the_calibration():
-    """They regroup and reorder the same words with the same scores (ADR-0015 am. 2026-12-06, ADR-0030)."""
+@pytest.mark.parametrize("change", [
+    {"layout_min_area": 2}, {"gutter_split": False}, {"region_column_order": False}, {"column_gap": 1.5},
+    {"topological_order": False}, {"row_merge_width": None}, {"region_merge_overlap": None},
+    {"region_merge_types": "body"}, {"region_merge_line_share": None},
+])
+def test_layout_and_column_settings_need_their_own_calibration(change):
+    """They decide what a line and a table is, so other noise lines, edge marks and dandas come out (ADR-0045)."""
     base = PipelineConfig()
-    other = replace(base, layout_min_area=2, gutter_split=False, region_column_order=False, column_gap=1.5)
-    assert config_fingerprint(base) == config_fingerprint(other)
+    assert config_fingerprint(base) != config_fingerprint(replace(base, **change))
 
 
-# Every PipelineConfig field must be classified: in the fingerprint (it changes recognised words or their scores)
-# or ignored (it does not). A new field that is in neither list fails here, so adding a setting can never silently
-# switch calibrated_confidence off again (as layout_min_area did in session 28).
+# Every PipelineConfig field must be classified: in the fingerprint (it changes recognised words, their scores or
+# which of them are output) or ignored (it does not). A new field that is in neither list fails here, so adding a
+# setting can never silently switch calibrated_confidence off again (as layout_min_area did in session 28).
 FINGERPRINTED = {
     "max_side", "det_threshold", "det_box_threshold", "crop_pad", "crop_pad_x", "low_confidence",
     "deskew_min_degrees", "deskew_max_degrees", "detect_orientation", "use_layout", "orientation_sample",
+    "gutter_short_side", "join_cut_words",
     "orientation_candidates", "orientation_accept", "orientation_margin", "rec_tta_pads", "page_script_prior",
     "page_script_min_share",
     "page_script_min_letters", "page_latin_min_share", "word_merge_gap", "table_reader", "profile", "tall_words",
-    "vertical_min_aspect", "lm_weight", "mark_cleanup", "noise_script_score", "attach_dandas",
+    "vertical_min_aspect", "lm_weight", "word_counts", "lm_letters", "mark_cleanup", "noise_script_score",
+    "attach_dandas", "min_line_score", "edge_mark_score", "orientation_min_letters", "danda_strokes",
+    "det_split_tall", "skip_outside_page", "layout_min_area", "gutter_split", "row_merge_width",
+    "region_merge_overlap", "region_merge_types", "region_merge_line_share", "region_column_order", "column_gap",
+    "topological_order", "second_look_pad", "second_look_max_score", "dark_ground_area",
 }
 
 
@@ -77,7 +88,8 @@ def test_every_pipeline_setting_is_classified_for_the_fingerprint():
 
 def _write(tmp_path, **over):
     rep = {"version": CALIBRATION_VERSION, "report_id": "r1", "params": {"a": 0.5, "b": -1.0},
-           "fitted_on": {"detector_sha256": "d", "recognizer_sha256": "r", "config_fingerprint": "f"}}
+           "fitted_on": {"detector_sha256": "d", "recognizer_sha256": "r", "config_fingerprint": "f",
+                         "layout_sha256": None}}
     rep["fitted_on"].update(over)
     path = calibration_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,6 +107,60 @@ def test_calibration_applies_only_to_the_exact_configuration(tmp_path):
     assert load_calibration(tmp_path, "d", "r", "f", "some-partner") is None  # fitted without a partner
     calibration_path(tmp_path).write_text("{not json")
     assert load_calibration(tmp_path, "d", "r", "f") is None
+
+
+def test_calibration_is_tied_to_the_layout_model(tmp_path):
+    _write(tmp_path, layout_sha256="l")
+    assert load_calibration(tmp_path, "d", "r", "f", None, "l") is not None
+    assert load_calibration(tmp_path, "d", "r", "f", None, "other-layout") is None
+    assert load_calibration(tmp_path, "d", "r", "f") is None  # fitted with a layout model, none in use
+    # a file from before the field existed does not say which layout model it was fitted with
+    path = calibration_path(tmp_path)
+    rep = json.loads(path.read_text())
+    del rep["fitted_on"]["layout_sha256"]
+    path.write_text(json.dumps(rep))
+    assert load_calibration(tmp_path, "d", "r", "f", None, "l") is None
+    assert load_calibration(tmp_path, "d", "r", "f") is None
+
+
+def _pipeline(rec_dir) -> OCRPipeline:
+    """A pipeline that knows only its settings and the checksums of its models."""
+    pipe = OCRPipeline.__new__(OCRPipeline)
+    pipe.det_ref, pipe.rec_ref, pipe._partner_ref, pipe.layout_ref = (
+        SimpleNamespace(checkpoint_sha256=sha) for sha in ("d", "r", "p", "l"))
+    pipe._partner, pipe.cfg = object(), PipelineConfig(word_counts="")
+    pipe.rec_dir, pipe._cal_cache = rec_dir, None
+    return pipe
+
+
+@pytest.mark.parametrize("fitted_with", ["p", None])
+@pytest.mark.parametrize("read_first", [True, False])
+def test_switching_the_partner_off_never_keeps_the_other_calibration(tmp_path, fitted_with, read_first):
+    pipe = _pipeline(tmp_path)
+    _write(tmp_path, config_fingerprint=config_fingerprint(pipe.cfg), partner_sha256=fitted_with, layout_sha256="l")
+    if read_first:  # with_config copies the filled cache
+        assert (pipe.calibration() is not None) == (fitted_with == "p")
+    alone = pipe.with_config(replace(pipe.cfg, use_partner=False))
+    assert (alone.calibration() is not None) == (fitted_with is None)
+    assert (pipe.calibration() is not None) == (fitted_with == "p")
+
+
+def test_a_calibration_needs_exactly_the_partners_it_was_fitted_with(tmp_path):
+    one, two = _pipeline(tmp_path), _pipeline(tmp_path)
+    two._more_partners = ((object(), SimpleNamespace(checkpoint_sha256="a")),)
+    for fitted_with in ("p", "a", "a+p", None):
+        _write(tmp_path, config_fingerprint=config_fingerprint(one.cfg), partner_sha256=fitted_with, layout_sha256="l")
+        one._cal_cache = two._cal_cache = None
+        assert (one.calibration() is not None) == (fitted_with == "p")
+        assert (two.calibration() is not None) == (fitted_with == "a+p")
+
+
+def test_an_unused_layout_model_does_not_count(tmp_path):
+    pipe = _pipeline(tmp_path)
+    off = pipe.with_config(replace(pipe.cfg, use_layout=False))
+    assert (pipe.layout_sha256, off.layout_sha256) == ("l", None)
+    _write(tmp_path, config_fingerprint=config_fingerprint(off.cfg), partner_sha256="p")
+    assert off.calibration() is not None and pipe.calibration() is None
 
 
 def test_fit_converges_when_raw_scores_pile_up_near_one():

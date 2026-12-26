@@ -34,3 +34,14 @@ runs the real check in the RC's clean worktree, one model after the other. The t
 - A model can be served that is up to the margin (0.01 CER) worse on generated words. Generated words still guard against
   large regressions, for example on clean modern print that the real set (old books) does not cover.
 - Release plans from RC12 on use `real_first`.
+
+## Amendment (2026-12-26): a first partner must prove its gain
+A partner model (ADR-0041) whose family has no active model replaces nothing: there is no metric to compare, and every page
+takes longer with it. The old rule activated it unless it was significantly worse. Now, under every replacement rule, only a
+significantly **better** real validation activates it. "Within noise", "worse" or no real evaluation keeps it off. The build
+and `strataocr release decide` follow the same rule, so for a first partner `release decide` runs the real check under every
+rule. First models of other families are activated as before.
+
+The real check runs the code of the release candidate's own worktree. Worktrees made before the third reader was added take
+one `--partner` and silently use the last of several. After the evaluation, the partner checksums in the report must therefore
+be exactly the requested ones; otherwise the decision stops with an error.

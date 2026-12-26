@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
+import copy
+import gc
+import itertools
 import json
 import math
-from collections.abc import Iterator
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -21,6 +28,18 @@ from strataocr.recognition.tokenizer import Tokenizer
 from strataocr.synthetic.degrade import DegradationConfig, degrade
 
 PAD_VALUE = 1.0  # white paper
+
+
+@contextlib.contextmanager
+def _gc_paused() -> Iterator[None]:
+    """Building millions of long-lived records triggers full garbage collections that free nothing; pause them."""
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
 
 
 def load_line_records(
@@ -67,7 +86,68 @@ class LineSample:
     id: str
 
 
+class _Rows:
+    """An array cut into rows of different length. It lies in shared memory: a loader worker is only sent its name. That
+    fits into the pipe to the worker, so the next one is started without waiting until this one has imported torch."""
+
+    def __init__(self, data: np.ndarray, lengths: Iterable[int]):
+        ends = np.cumsum([0, *lengths], dtype=np.int64)
+        self.__setstate__((torch.from_numpy(data).share_memory_(), torch.from_numpy(ends).share_memory_()))
+
+    def __getstate__(self) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.tensors
+
+    def __setstate__(self, tensors: tuple[torch.Tensor, torch.Tensor]) -> None:
+        self.tensors = tensors
+        self.data, self.ends = (t.numpy() for t in tensors)
+
+    def __getitem__(self, i: int) -> np.ndarray:
+        return self.data[self.ends[i]:self.ends[i + 1]]
+
+
+class _Strings:
+    def __init__(self, strings: Iterable[str]):
+        encoded = [s.encode("utf-8", "surrogatepass") for s in strings]
+        self.rows = _Rows(np.frombuffer(bytearray().join(encoded), np.uint8), map(len, encoded))
+
+    def __getitem__(self, i: int) -> str:
+        return self.rows[i].tobytes().decode("utf-8", "surrogatepass")
+
+
+class _Targets:
+    def __init__(self, targets: list[list[int]]):
+        lengths = [len(t) for t in targets]
+        self.rows = _Rows(np.fromiter((t for target in targets for t in target), np.int32, sum(lengths)), lengths)
+
+    def __getitem__(self, i: int) -> list[int]:
+        return self.rows[i].tolist()
+
+
+class _SampleFields(NamedTuple):
+    image: str
+    text: str
+    language: str
+    id: str
+
+
+class _Records:
+    """What a training sample needs of its record, without an object per record."""
+
+    def __init__(self, records: list[LineRecord]):
+        self.columns = [_Strings(getattr(r, field) for r in records) for field in _SampleFields._fields]
+        self.count = len(records)
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __getitem__(self, i: int) -> _SampleFields:
+        return _SampleFields(*(column[i] for column in self.columns))
+
+
 class LineDataset(Dataset):
+    records: Any  # list[LineRecord], or _Records in a loader worker
+    targets: Any  # list[list[int]], or _Targets in a loader worker
+
     def __init__(
         self,
         manifest_path: str | Path,
@@ -79,7 +159,8 @@ class LineDataset(Dataset):
         augment_probability: float = 0.0,
         seed: int = 0,
     ):
-        self.root, self.records = load_line_records(manifest_path, split, max_samples)
+        with _gc_paused():
+            self.root, self.records = load_line_records(manifest_path, split, max_samples)
         self.tok = tokenizer
         self.height = height
         self.max_width = max_width
@@ -91,7 +172,27 @@ class LineDataset(Dataset):
         if bad:
             sample = dict(list(bad.items())[:5])
             raise ValidationFailed(f"{len(bad)} labels contain code points outside the vocabulary, e.g. {sample}")
-        self.targets = [self.tok.encode(r.text) for r in self.records]
+        with _gc_paused():
+            self.targets = [self.tok.encode(r.text) for r in self.records]
+
+    def for_workers(self) -> LineDataset:
+        """A copy that gives the same samples and is quick to send to loader workers. As objects, two million records
+        are pickled, unpickled and kept (3 GB) once per worker; here all workers read the same few arrays. The copy has
+        no widths, so it cannot order batches."""
+        if isinstance(self.records, _Records):
+            return self
+        ds = copy.copy(self)
+        with _gc_paused():
+            ds.records, ds.targets = _Records(self.records), _Targets(self.targets)
+        return ds
+
+    def leave_out_books(self, books: set[str]) -> list[str]:
+        """Drop the records of ``books`` (``meta.cluster``) and return the book of each dropped record."""
+        dropped = [r.meta["cluster"] for r in self.records if r.meta.get("cluster") in books]
+        if dropped:
+            keep = [i for i, r in enumerate(self.records) if r.meta.get("cluster") not in books]
+            self.records, self.targets = [self.records[i] for i in keep], [self.targets[i] for i in keep]
+        return dropped
 
     def __len__(self) -> int:
         return len(self.records)
@@ -151,8 +252,25 @@ class ConcatLineDataset(Dataset):
 
     def __init__(self, parts: list[LineDataset]):
         self.parts = parts
-        self.index: list[tuple[int, int]] = [(k, i) for k, p in enumerate(parts) for i in range(len(p))]
         self.targets = [t for p in parts for t in p.targets]
+
+    def for_workers(self) -> ConcatLineDataset:
+        """See ``LineDataset.for_workers``."""
+        ds = copy.copy(self)
+        ds.parts, ds.targets = [p.for_workers() for p in self.parts], []
+        return ds
+
+    @cached_property
+    def starts(self) -> list[int]:
+        """Number of the first sample of each part, and the number of samples."""
+        return list(itertools.accumulate(map(len, self.parts), initial=0))
+
+    def _locate(self, i: int) -> tuple[int, int]:
+        """(part, record in that part) of sample ``i``."""
+        if not 0 <= i < len(self):
+            raise IndexError(i)
+        k = bisect_right(self.starts, i) - 1
+        return k, i - self.starts[k]
 
     @property
     def epoch(self) -> int:
@@ -164,15 +282,15 @@ class ConcatLineDataset(Dataset):
             p.epoch = value
 
     def __len__(self) -> int:
-        return len(self.index)
+        return self.starts[-1]
 
     def scaled_width(self, i: int) -> int:
-        k, j = self.index[i]
+        k, j = self._locate(i)
         return self.parts[k].scaled_width(j)
 
     def __getitem__(self, key) -> LineSample:
         i, epoch = split_key(key)
-        k, j = self.index[i]
+        k, j = self._locate(i)
         return self.parts[k][j if epoch is None else (j, epoch)]
 
 
@@ -191,10 +309,17 @@ class Batch:
         return self
 
 
+def batch_width(width: int) -> int:
+    """Width a batch is padded to: multiples of 16 up to 256, of 32 up to 512, then of 64 (all multiples of the time
+    stride). The MPS backend compiles and keeps a program for every new width: about 50 MB and some seconds each. With
+    multiples of 4 a training process reached 17 GB within 700 steps (ADR-0046)."""
+    step = 16 if width <= 256 else 32 if width <= 512 else 64
+    return math.ceil(width / step) * step
+
+
 def collate_lines(samples: list[LineSample]) -> Batch:
     h = samples[0].image.shape[0]
-    wmax = max(s.image.shape[1] for s in samples)
-    wmax = int(math.ceil(wmax / TIME_STRIDE) * TIME_STRIDE)
+    wmax = batch_width(max(s.image.shape[1] for s in samples))
     images = np.full((len(samples), 1, h, wmax), PAD_VALUE, dtype=np.float32)
     for k, s in enumerate(samples):
         images[k, 0, :, : s.image.shape[1]] = s.image

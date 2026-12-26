@@ -12,7 +12,8 @@ Steps (each recorded in ``<rc_dir>/state.json``; a rerun resumes after the last 
   4. per model: train -> held-out evaluation(s) -> model card -> ONNX parity -> promote to *candidate*
   5. comparison: evaluate the currently active model on the same held-out split; the RC replaces it only if it
      is at least as good on the primary metric, or (``replacement_rule: prefer_traceable``) non-inferior within a
-     stated margin while replacing an untraceable model (no automatic *stable* promotion — a human decision)
+     stated margin while replacing an untraceable model (no automatic *stable* promotion — a human decision); a
+     partner recognizer that replaces none needs a significant gain on real validation
   6. pipeline evaluation with the RC models: E2E words + reading order, tables, fields, benchmark
   7. release-gate snapshot and a report (JSON + Markdown)
 """
@@ -41,11 +42,12 @@ PRIMARY_METRIC = {  # task -> (path into the evaluation report, higher_is_better
     "table": (("hybrid", "metrics", "cell_structure_f1"), True),  # the pipeline runs the hybrid reader
 }
 DET_FAMILY_NAME, REC_FAMILY_NAME = "strataocr-detection-seg", "strataocr-recognition-ctc"
-PARTNER_FAMILY_NAME = "strataocr-recognition-partner"
+PARTNER_FAMILY_NAMES = ("strataocr-recognition-partner", "strataocr-recognition-partner-2")
 FAMILY_TASK = {
     "strataocr-detection-seg": "detection",
     "strataocr-recognition-ctc": "recognition",
     "strataocr-recognition-partner": "recognition",
+    "strataocr-recognition-partner-2": "recognition",
     "strataocr-layout-seg": "layout",
     "strataocr-doc-classifier": "classification",
     "strataocr-table-split": "table",
@@ -170,7 +172,7 @@ def validate_replacement_settings(plan: dict) -> None:
 
 def replacement_decision(better: bool, evidence: dict | None, plan: dict, model: dict, *, higher: bool,
                          active_traceable: bool, rc_traceable: bool, real_verdict: str | None = None,
-                         point_change: float | None = None) -> dict:
+                         point_change: float | None = None, first_partner: bool = False) -> dict:
     """Decide whether an RC model replaces the active one (ADR-0019, amended 2026-11-30).
 
     - ``strict`` (default): the RC must be at least as good on the aggregate primary metric.
@@ -181,6 +183,9 @@ def replacement_decision(better: bool, evidence: dict | None, plan: dict, model:
     - ``real_first`` (ADR-0044): when the plan's real evaluation finds the RC significantly better, that decides,
       provided the synthetic primary metric loses at most ``non_inferiority_margin`` (paired worst case, else the
       point change). Significantly worse on real never activates. Otherwise ``prefer_traceable`` applies.
+    - ``first_partner``: a partner model (ADR-0041) whose family has no active model. It replaces nothing, so there is
+      no metric to compare, and the pipeline works without it but every page takes longer with it. Under every rule
+      only a significant gain on real validation activates it; without a real evaluation it stays off.
     A significant collapse of a breakdown group blocks every path (unless ``block_on_collapse: false``)."""
     rule = plan.get("replacement_rule", "strict")
     if rule not in REPLACEMENT_RULES:
@@ -189,7 +194,12 @@ def replacement_decision(better: bool, evidence: dict | None, plan: dict, model:
     margin = model.get("non_inferiority_margin")
     bound = worst_case_bound(evidence, higher)
     guard = bound if bound is not None else point_change
-    if rule == "real_first" and real_verdict == "worse":
+    if first_partner:
+        eligible = real_verdict == "better"
+        reason = ("significantly better on real validation" if eligible else
+                  f"not proven better on real validation ({real_verdict or 'no real evaluation'})")
+        reason += "; first model of an optional partner family"
+    elif rule == "real_first" and real_verdict == "worse":
         eligible, reason = False, "significantly worse on real validation"
     elif rule == "real_first" and real_verdict == "better":
         if better:
@@ -229,6 +239,11 @@ def replacement_decision(better: bool, evidence: dict | None, plan: dict, model:
             "active_traceable": active_traceable, "rc_traceable": rc_traceable}
 
 
+def _is_first_partner(family: str, active: dict | None) -> bool:
+    """A partner model that would add a recognizer to the pipeline instead of replacing one."""
+    return active is None and family in PARTNER_FAMILY_NAMES
+
+
 def redecide(rc_dir: Path, artifacts: Path, *, rule: str | None = None, margins: dict[str, float] | None = None,
              apply: bool = False, repo: Path | None = None) -> list[dict]:
     """Re-apply a replacement rule to an RC's recorded comparison evidence without retraining. A model whose active
@@ -264,8 +279,8 @@ def redecide(rc_dir: Path, artifacts: Path, *, rule: str | None = None, margins:
         rc_art = reg.get(d["family"], d["rc_version"])["artifact_dir"]
         rc_tr, rc_why = traceability(rc_art)
         cur_tr, cur_why = traceability(cur["artifact_dir"]) if cur else (False, "none active")
-        real = None
-        if plan.get("replacement_rule") == "real_first":
+        real, first = None, _is_first_partner(d["family"], cur)
+        if first or plan.get("replacement_rule") == "real_first":
             b = RCBuild(repo or Path.cwd(), rc_dir / "plan.yaml", artifacts)
             b.rc_dir, b.state = rc_dir, state
             b.plan = plan
@@ -274,7 +289,7 @@ def redecide(rc_dir: Path, artifacts: Path, *, rule: str | None = None, margins:
         dec = replacement_decision(better, d.get("evidence"), plan, models.get(d["model"], {}), higher=higher,
                                    active_traceable=cur_tr, rc_traceable=rc_tr,
                                    real_verdict=(real or {}).get("verdict"),
-                                   point_change=None if cur_val is None else rc_val - cur_val)
+                                   point_change=None if cur_val is None else rc_val - cur_val, first_partner=first)
         row |= dec | {"real_evaluation": real} | {"metric": d["metric"], "rc_value": rc_val, "active_value": cur_val,
                       "rc_provenance": rc_why, "active_provenance": cur_why, "applied": False}
         if apply and dec["activate"]:
@@ -340,7 +355,9 @@ def _dig(d: dict, path: tuple[str, ...]) -> Any:
     return d
 
 
-TRAIN_TIMEOUT_S = 24 * 3600.0  # RC8 trains for about 4 hours on a quiet host; the default step limit is 4 hours
+# A training step only stops here if it hangs: the wide recognizer needs 17 to 29 hours on a busy host (T-115), and a
+# stopped build resumes from its last checkpoint.
+TRAIN_TIMEOUT_S = 72 * 3600.0
 
 
 class RCBuild:
@@ -524,7 +541,8 @@ class RCBuild:
                 out = {"status": "completed", "artifact": str(reused),
                        "registered": f"{prov.model_family}@{prov.model_version} (reused)"}
             else:
-                args = ["--json", "train", "--config", str(path)]
+                # A release rests on a check of the bytes themselves, not on "unchanged since then" (ADR-0048).
+                args = ["--json", "train", "--config", str(path), "--full-validation"]
                 if resumed is not None:  # an interrupted stage continues from its checkpoint instead of restarting
                     self.log(f"{m['name']}: resuming interrupted training from {resumed.name}")
                     args += ["--resume", str(resumed)]
@@ -635,12 +653,13 @@ class RCBuild:
                     self.log(f"comparison evidence unavailable for {m['name']}: {type(exc).__name__}")
             rc_tr, rc_why = traceability(rc["artifact"])
             cur_tr, cur_why = traceability(cur["artifact_dir"]) if cur is not None else (False, "none active")
-            real_first = self.plan.get("replacement_rule") == "real_first"
+            first = _is_first_partner(rc["family"], cur)
+            real_first = first or self.plan.get("replacement_rule") == "real_first"  # it decides, so it runs first
             real = self.real_check(m["name"], rc, cur) if real_first else None
             point = None if cur_val is None else (rc_val - cur_val)
             dec = replacement_decision(better, evidence, self.plan, m, higher=higher, active_traceable=cur_tr,
                                        rc_traceable=rc_tr, real_verdict=(real or {}).get("verdict"),
-                                       point_change=point)
+                                       point_change=point, first_partner=first)
             activate, blocked, collapses = dec["activate"], dec["blocked_by_collapse"], dec["collapses"]
             if not real_first and activate:
                 real = self.real_check(m["name"], rc, cur)
@@ -679,20 +698,23 @@ class RCBuild:
     def real_check(self, name: str, rc: dict, cur: dict | None) -> dict | None:
         """Real-data non-regression check (ADR-0026): the served pipeline with the RC model swapped in vs the active
         pipeline on the plan's ``real_evaluation`` split (never a test split), paired over books. Detector, recognizer
-        and partner recognizer only; None when not configured or not applicable. A first partner (none active yet) is
+        and partner recognizers only; None when not configured or not applicable. A first partner (none active yet) is
         compared with the pipeline without one."""
         spec = self.plan.get("real_evaluation")
-        flags = {DET_FAMILY_NAME: "--detector", REC_FAMILY_NAME: "--recognizer", PARTNER_FAMILY_NAME: "--partner"}
-        if not spec or rc["family"] not in flags or (cur is None and rc["family"] != PARTNER_FAMILY_NAME):
+        flags = {DET_FAMILY_NAME: "--detector", REC_FAMILY_NAME: "--recognizer"}
+        partner = rc["family"] in PARTNER_FAMILY_NAMES
+        if not spec or not (partner or (rc["family"] in flags and cur is not None)):
             return None
         if spec.get("split", "validation") == "test":
             raise ValidationFailed("real_evaluation must not use a test split (it drives a decision)")
         manifest = str((self.repo / spec["manifest"]).resolve())
         out = self.rc_dir / "reports" / "real"
-        flag = flags[rc["family"]]
+        partners = self._partners_with(rc) if partner else []
+        swap = ([x for ref in partners for x in ("--partner", ref)] if partner
+                else [flags[rc["family"]], rc["artifact"]])
         split = spec.get("split", "validation")
         reports = {}
-        for arm, extra in (("active", []), ("rc", [flag, rc["artifact"]])):
+        for arm, extra in (("active", []), ("rc", swap)):
             label = f"{name}-{arm}"
             self.cli("--json", "evaluate-pages", "--manifest", manifest, "--split", split, "--label", label,
                      "--out-dir", str(out), *extra, log_name=f"real-{name}-{arm}")
@@ -700,6 +722,8 @@ class RCBuild:
             if not found:
                 raise ValidationFailed(f"real evaluation report for {label} not written")
             reports[arm] = json.loads(found[-1].read_text(encoding="utf-8"))
+        if partner:
+            self._require_partners(partners, reports["rc"], name)
         from strataocr.evaluation.pagetext_eval import compare_page_reports
 
         cmp = compare_page_reports(reports["active"], reports["rc"])
@@ -711,11 +735,41 @@ class RCBuild:
         self.log(f"{name}: real {split} CER {o['cer']['delta']:+.4f} CI95 {o['cer']['ci95']} ({o['verdict']})")
         return res
 
+    def _partners_with(self, *rcs: dict) -> list[str]:
+        """The active partners (versions) with the artifacts of ``rcs`` in their families' places. Partners given to
+        the pipeline or to evaluate-pages replace all active ones, so those that stay are named too."""
+        from strataocr.registry.registry import ModelRegistry
+
+        reg, new = ModelRegistry(self.artifacts), {rc["family"]: rc["artifact"] for rc in rcs}
+        active = {f: reg.active(f) for f in PARTNER_FAMILY_NAMES if f not in new}
+        refs = {f: new[f] if f in new else (active[f] or {}).get("version") for f in PARTNER_FAMILY_NAMES}
+        return [ref for ref in refs.values() if ref]
+
+    def _require_partners(self, refs: list[str], report: dict, name: str) -> None:
+        """Refuse a page report that was not read with exactly the partners ``refs`` (versions or artifacts). The
+        evaluation runs the code of the release candidate, and older code takes one ``--partner``: of several it
+        silently uses the last."""
+        from strataocr.registry.checkpoint import read_provenance
+        from strataocr.registry.registry import ModelRegistry
+
+        reg = ModelRegistry(self.artifacts)
+        wanted = sorted(read_provenance(ref).checkpoint_sha256 if Path(ref).is_dir()
+                        else reg.find_version(ref)["checkpoint_sha256"] for ref in refs)
+        used = sorted(m["checkpoint_sha256"] for key, m in report.get("models", {}).items()
+                      if key.startswith("recognizer_partner"))
+        if used != wanted:
+            raise ValidationFailed(f"the real evaluation of {name} did not read with the requested partners: "
+                                   f"requested {[s[:12] for s in wanted]}, used {[s[:12] for s in used]}; the code of "
+                                   "this release candidate may take only one partner")
+
     def pipeline_eval(self) -> None:
         if self.done("pipeline"):
             return
         pe = self.plan["pipeline_evaluation"]
         refs = {m["name"]: self.state["steps"][f"model:{m['name']}"]["version"] for m in self.plan["models"]}
+        built = [self.state["steps"][f"model:{m['name']}"] for m in self.plan["models"]]
+        new = [{**rc, "artifact": rc["version"]} for rc in built if rc["family"] in PARTNER_FAMILY_NAMES]
+        partners = self._partners_with(*new) if new else None  # None: all active ones
         out_dir = self.rc_dir / "reports"
         script = f"""
 import json
@@ -728,7 +782,7 @@ from strataocr.evaluation.benchmark import run_benchmark
 art = {str(self.artifacts)!r}
 out = Path({str(out_dir)!r}); out.mkdir(parents=True, exist_ok=True)
 p = OCRPipeline.from_registry(art, recognizer_ref={refs.get("recognizer")!r}, detector_ref={refs.get("detector")!r},
-                              layout_ref={refs.get("layout")!r}, partner_ref={refs.get("partner")!r},
+                              layout_ref={refs.get("layout")!r}, partner_ref={partners!r},
                               table_ref={refs.get("table")!r})
 lay = {str(self.dataset_dir(pe["layout_dataset"]) / "manifest.yaml")!r}
 pages = {str(self.dataset_dir(pe["pages_dataset"]) / "manifest.yaml")!r}

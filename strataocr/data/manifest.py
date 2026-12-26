@@ -7,15 +7,19 @@ records live in JSONL files referenced by the manifest.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from strataocr.core.errors import ValidationFailed
+from strataocr.core.errors import IntegrityError, ValidationFailed
+from strataocr.core.hashing import sha256_bytes
+from strataocr.core.io import safe_join
 from strataocr.core.unicode import LANGUAGE_SCRIPTS, SUPPORTED_SCRIPTS
 
 MANIFEST_VERSION = 1
@@ -104,6 +108,13 @@ class AnnotationFormat(_Strict):
     version: int = 1
 
 
+class PageScoring(_Strict):
+    """What page-level evaluation of a dataset version does in another way than for versions without this field."""
+
+    drop_drawn_rules: bool = Field(default=False, description="words made only of three or more rule characters "
+                                   "(such as ____ or ----) are left out of the reference and of the text read")
+
+
 class DatasetInfo(_Strict):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{2,79}$")
     name: str
@@ -126,6 +137,7 @@ class DatasetManifest(_Strict):
     split_policy: SplitPolicy
     root: str = Field(default=".", description="Data root, relative to the manifest file")
     splits: dict[str, SplitEntry] = Field(min_length=1)
+    scoring: PageScoring | None = None
     notes: str | None = None
     known_limitations: list[str] = Field(default_factory=list)
 
@@ -192,6 +204,22 @@ class Region(_Strict):
     order: int | None = Field(default=None, ge=0, description="reading order of block-level regions")
 
 
+class IgnoreRegion(_Strict):
+    """Print or writing on the scan that the reference does not have, for example the stamp of a library. Page-level
+    evaluation does not score a line that is read there (ADR-0049)."""
+
+    box: tuple[int, int, int, int] = Field(description="left, top, right, bottom in pixels of the page image")
+    kind: str = Field(pattern=r"^[a-z][a-z_]{2,39}$", description="for example stamp, handwriting, picture")
+    reason: str = Field(min_length=3, max_length=200)
+
+    @field_validator("box")
+    @classmethod
+    def _box(cls, v: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+        if not (0 <= v[0] < v[2] and 0 <= v[1] < v[3]):
+            raise ValueError(f"not a box (left, top, right, bottom): {v}")
+        return v
+
+
 class PageTextRecord(_Strict):
     """A page image with its full transcription and NO geometry (format strata-pagetext-jsonl v1).
 
@@ -206,7 +234,15 @@ class PageTextRecord(_Strict):
     height: int = Field(gt=0)
     language: str
     lines: list[str] = Field(min_length=1, description="transcription lines in reading order")
+    ignore: list[IgnoreRegion] = Field(default_factory=list)
     meta: dict = Field(default_factory=dict, description="source, attribution, license evidence, cluster key")
+
+    @model_validator(mode="after")
+    def _regions_on_page(self) -> PageTextRecord:
+        for r in self.ignore:
+            if r.box[2] > self.width or r.box[3] > self.height:
+                raise ValueError(f"ignore region {r.box} is not on the {self.width}x{self.height} page")
+        return self
 
 
 class PageRecord(_Strict):
@@ -239,5 +275,19 @@ def manifest_data_root(manifest_path: str | Path, manifest: DatasetManifest) -> 
     return (Path(manifest_path).resolve().parent / manifest.root).resolve()
 
 
+def annotation_rows(manifest_path: str | Path, split: str | None = None) -> Iterator[dict[str, Any]]:
+    """The annotation rows of one split, or of every split. A file that does not match the manifest is refused: a guard
+    that reads a damaged evaluation set would miss some of its books."""
+    manifest = load_manifest(manifest_path)
+    root = manifest_data_root(manifest_path, manifest)
+    for name in manifest.splits if split is None else (split,):
+        data = safe_join(root, manifest.splits[name].annotations).read_bytes()
+        if sha256_bytes(data) != manifest.splits[name].sha256:
+            raise IntegrityError(f"{manifest.dataset.id}: the {name} annotations do not match the manifest")
+        # not splitlines(): JSON may hold U+2028, U+2029 or U+0085 inside a string
+        yield from (json.loads(row) for row in data.decode("utf-8").split("\n") if row.strip())
+
+
 def dump_manifest(manifest: DatasetManifest) -> str:
-    return yaml.safe_dump(manifest.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
+    unset = {"scoring"} if manifest.scoring is None else None  # manifests without it stay as they were, byte for byte
+    return yaml.safe_dump(manifest.model_dump(mode="json", exclude=unset), sort_keys=False, allow_unicode=True)

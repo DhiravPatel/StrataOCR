@@ -82,6 +82,7 @@ class CropsConfig(BaseModel):
     long_s: float | None = Field(None, ge=0, le=1)  # T-089; see PagesConfig.long_s
     text: Literal["v2", "v3", "v4"] | None = None  # ADR-0037; see PagesConfig.text
     old_print: float | None = Field(None, ge=0, le=1)  # T-103; see PagesConfig.old_print
+    worn_print: float | None = Field(None, ge=0, le=1)  # see PagesConfig.worn_print
     # T-096 / ADR-0032: cut word boxes taller than wide upright, as the served pipeline reads them
     # (PipelineConfig.tall_words="upright"). False keeps every earlier dataset byte-identical; set it for new
     # recognizer training data.
@@ -113,6 +114,7 @@ def _page_config(cfg: CropsConfig) -> dict:
         **({"long_s": cfg.long_s} if cfg.long_s else {}),
         **({"text": cfg.text} if cfg.text else {}),
         **({"old_print": cfg.old_print} if cfg.old_print else {}),
+        **({"worn_print": cfg.worn_print} if cfg.worn_print else {}),
     }
 
 

@@ -76,6 +76,21 @@ def test_evaluate_pages_writes_reports_for_both_models(artifacts, pagetext, tmp_
     assert "en" in thin and "en" not in ok
 
 
+def test_line_separators_in_the_credits_do_not_end_a_row(artifacts, tmp_path):
+    """JSON may hold U+2028 inside a string, and the validator accepts it there."""
+    from strataocr.evaluation.calibration_eval import fit_calibration
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+
+    root = tmp_path / "ds"
+    rec = _rec(root, "en", "en:v", "v1", "hello world")
+    rec["meta"]["scan_author"] = "First\u2028Second\u0085Third"
+    manifest = write_dataset(root, {"validation": [rec]}, [ImportReport("en")], "strata-real-unit", "0.1.0")
+    rep = evaluate_pages(manifest, "validation", artifacts=artifacts, device="cpu", write_report=False)
+    assert rep["metrics"]["overall"]["pages"] == 1
+    with pytest.raises(ValidationFailed, match="too few words"):  # it read the page
+        fit_calibration(manifest, artifacts=artifacts, device="cpu", write=False)
+
+
 def test_unverified_license_is_refused(artifacts, pagetext, tmp_path):
     from strataocr.evaluation.pagetext_eval import evaluate_pages
 
@@ -216,3 +231,68 @@ def test_language_status_comes_from_served_real_test_evidence(artifacts, pagetex
     (repo / gates.QUALITY_TARGETS).write_text(f"max_page_cer:\n  en: {upper / 2}\n", encoding="utf-8")
     assert gates.language_status(reg, repo)["en"]["status"] == "experimental"
     assert gates.language_status(reg, repo)["hi"]["real_test"] is None  # not evaluated: no numbers invented
+
+
+def _another_reader(artifacts: Path, tmp_path: Path, name: str, family: str) -> Path:
+    """The active recognizer's artifact under another name and family, with weights of its own."""
+    import shutil
+
+    from safetensors.torch import load_file, save_file
+
+    from strataocr.core.hashing import sha256_file
+    from strataocr.registry.registry import ModelRegistry
+
+    out = tmp_path / name
+    shutil.copytree(ModelRegistry(artifacts).active("strataocr-recognition-ctc")["artifact_dir"], out)
+    weights = load_file(out / "model.safetensors")
+    save_file({k: v * (1 + len(name) / 100) if v.is_floating_point() else v for k, v in weights.items()},
+              out / "model.safetensors")
+    prov = json.loads((out / "provenance.json").read_text())
+    prov |= {"model_version": name, "model_family": family,
+             "checkpoint_sha256": sha256_file(out / "model.safetensors")}
+    (out / "provenance.json").write_text(json.dumps(prov))
+    return out
+
+
+def test_several_partners_are_read_with_and_named(artifacts, pagetext, tmp_path):
+    from strataocr.cli.main import build_parser
+    from strataocr.core.errors import NotFound, ProvenanceError
+    from strataocr.evaluation.pagetext_eval import evaluate_pages
+    from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.pipeline.profiles import profile_config
+    from strataocr.registry.registry import ModelRegistry
+
+    families = "strataocr-recognition-partner", "strataocr-recognition-partner-2"
+    a, bb = (_another_reader(artifacts, tmp_path, n, f) for n, f in zip(("0.1.0+a", "0.1.0+bb"), families, strict=True))
+    sha = {p.name: json.loads((p / "provenance.json").read_text())["checkpoint_sha256"] for p in (a, bb)}
+
+    def names(pipe) -> dict[str, str]:
+        return {k: ref.version for k, ref in pipe.partner_refs.items()}
+
+    args = build_parser().parse_args(["evaluate-pages", "--manifest", str(pagetext), "--partner", str(a),
+                                      "--partner", str(bb)])
+    assert args.partner == [str(a), str(bb)]
+    r = evaluate_pages(args.manifest, "test", artifacts=artifacts, device="cpu", out_dir=tmp_path / "out",
+                       partner_ref=args.partner)
+    assert {k: v["checkpoint_sha256"] for k, v in r["models"].items() if "partner" in k} == {
+        "recognizer_partner": sha[a.name], "recognizer_partner_2": sha[bb.name]}
+    assert r["model_refs"]["recognizer_partner"] == [str(a), str(bb)]
+    served = Path(ModelRegistry(artifacts).active("strataocr-recognition-ctc")["artifact_dir"])
+    assert not (served / "evaluations/e2e/strata-real-unit-0.1.0-test.json").exists()  # not the served pipeline
+
+    reg = ModelRegistry(artifacts)
+    assert names(OCRPipeline.from_registry(artifacts, device="cpu")) == {}  # no partner family is no error
+    for path, family in zip((bb, a), reversed(families), strict=True):  # each of the two may be the only one
+        reg.register(path)
+        reg.activate(family, path.name)
+        expected = {"recognizer_partner": bb.name} if path is bb else {"recognizer_partner": a.name,
+                                                                       "recognizer_partner_2": bb.name}
+        assert names(OCRPipeline.from_registry(artifacts, device="cpu")) == expected
+    assert names(OCRPipeline.from_registry(artifacts, device="cpu", partner_ref=str(bb))) == {
+        "recognizer_partner": bb.name}
+    assert names(OCRPipeline.from_registry(artifacts, device="cpu", config=profile_config("fast"))) == {}
+    with pytest.raises(NotFound):
+        OCRPipeline.from_registry(artifacts, device="cpu", partner_ref=[str(a), "not-there"])
+    (bb / "provenance.json").unlink()
+    with pytest.raises(ProvenanceError):
+        OCRPipeline.from_registry(artifacts, device="cpu")

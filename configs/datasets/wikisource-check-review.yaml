@@ -1,0 +1,46 @@
+# Human review of the second check set (scripts/build_check_set.py). Pages (by id) and scan files (whole books) that the
+# builder leaves out. Same criteria as wikisource-review.yaml (ADR-0026), plus those that proofread quality 3 needs.
+#
+# Method (2026-12-26): the first and last printed lines of every page of the set were compared with the first and last
+# words of its reference, without model scores. The pages that a stored reading flagged (half of the text or more
+# different) were looked at in full. One crop of every book was also compared letter by letter.
+# Criteria for leaving out:
+#   handwriting       - handwritten pages belong to the separate handwriting track (T-019)
+#   not_transcription - the "transcription" is not the text printed in the image (here: a translation)
+#   wrong_page        - the texts of the book are shifted against its scans
+#   unproofed_text    - raw OCR text with many wrong letters, saved as proofread
+#   spaces_not_printed - words are printed without spaces between them, the text has spaces: an old way of printing
+#                       that no reading can score well on
+#   missing_text      - printed text that is on every page of the scan is not in the reference (stamps of a digital
+#                       library over a seventh of the text, a strip of the neighbour page)
+# Verdicts that keep a page:
+#   text_matches_scan - the text is right, only the stored reading was bad (no selection on model error)
+#   header_missing    - the proofreaders left out the running header or footer; marked in the set (meta.header_missing)
+# Not excluded: turned tables, title pages, single page numbers or signature marks missing in the reference.
+# Pages that come in because of an exclusion must be reviewed the same way before the set is used.
+reviewed: "2026-12-26"
+exclude:
+  en:
+    "ws-en-fb3cd272a5a84f2f": text_matches_scan
+    "ws-en-a7cac0d95396d91e": text_matches_scan
+    "ws-en-fd221428ce9a2a5b": header_missing
+  hi:
+    "LorentzRelatieveBeweging.djvu": not_transcription
+  gu:
+    "Sanskar Kathao by Dhumketu.pdf": missing_text
+    "ws-gu-0ddb28a762ee7c39": text_matches_scan
+    "Sorathne Tire Tire.pdf": header_missing
+  kn:
+    "ಸಾವಿತ್ರಿಯ ಚರಿತ್ರೆ.djvu": unproofed_text
+    "ws-kn-12eb414db3780295": header_missing
+    "ws-kn-9aef2fe519306076": header_missing
+  ml:
+    "ws-ml-06460fc20d2885a7": handwriting
+    "ws-ml-01c17ab44acfffa6": handwriting
+  pa:
+    "ਪੰਜਾਬੀ ਦੀ ਚੌਥੀ ਪੋਥੀ.pdf": wrong_page
+    "ਦਸਮ ਪਾਤਸ਼ਾਹੀ ਕਾ ਗੁਰੂ ਗ੍ਰੰਥ ਸਾਹਿਬ.pdf": spaces_not_printed
+    "ws-pa-0291484c38e50346": text_matches_scan
+  te:
+    "ws-te-048fa0de3951de8d": text_matches_scan
+    "Ananthuni-chandamu.pdf": header_missing

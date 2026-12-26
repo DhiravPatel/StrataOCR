@@ -48,6 +48,12 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0042](ADR-0042-real-training-pages.md) | Real training words from public-domain books | Accepted; real validation 0.138 → 0.101, RC10 live (0.101) |
 | [0043](ADR-0043-orientation-margin.md) | A page is turned only when the turn clearly reads better | Accepted |
 | [0044](ADR-0044-real-validation-decides.md) | Real validation decides release activations | Accepted |
+| [0045](ADR-0045-rows-and-noise-lines.md) | Read lists row by row, drop noise lines, and finish column splits | Accepted |
+| [0046](ADR-0046-mps-fixed-shapes.md) | Fixed batch shapes and a length-aware LSTM on Apple GPUs | Accepted |
+| [0047](ADR-0047-word-counts.md) | Word counts from old books in the language model | Accepted |
+| [0048](ADR-0048-validation-memory.md) | A training start reuses a passed validation of unchanged files | Accepted |
+| [0049](ADR-0049-fairer-references.md) | Fairer references for the real evaluation set (version 0.3.0) | Accepted; both splits reviewed, no score yet |
+| [0050](ADR-0050-light-text-on-dark.md) | Read light text on a dark ground (dark headers, table heads, posters) | Proposed; built, off, no official run yet |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

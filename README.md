@@ -5,9 +5,9 @@ Self-hostable OCR and document intelligence built around **our own models**: the
 and trained from random initialization. No external OCR engine, cloud API, or pretrained OCR weights
 are used in the default path. See [ADR-0003](docs/decisions/ADR-0003-model-provenance.md).
 
-> **Status: research build, not production ready.** The models are trained only on synthetic data. They are
+> **Status: research build, not production ready.** The models are trained on synthetic data; the recognizers also learn from words in public-domain book scans. They are
 > evaluated on real scanned books: the Wikisource held-out set, ten languages, 120 books per split. Real page CER is
-> still high (0.38 on the test split; profiles `fast`/`balanced`/`accurate`, ADR-0028), so **no language is "supported"**. `GET /api/v1/capabilities` reports
+> still high (0.166 on the test split with RC11; profiles `fast`/`balanced`/`accurate`, ADR-0028), so **no language is "supported"**. `GET /api/v1/capabilities` reports
 > each language's evidence. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the measured numbers.
 
 ## Quick start (first vertical slice)

@@ -12,7 +12,8 @@ production readiness before release gates pass. Readiness must therefore be deci
 ## Decision
 - **Release gates as code** (`strataocr release check`). These are per active model (M1–M10) and product-wide (P1–P8).
   Required gates cannot be waived by configuration, and the command exits 5 unless all required gates pass.
-  Optional models (layout, classifier) must still pass safety and rights gates M1–M3.
+  Optional models (layout, classifier, table, both partner recognizers) must still pass safety and rights gates M1–M3 when
+  one is active. Without an active model, their gate M0 is shown as not run and does not count.
 - **Benchmark** (`strataocr benchmark`). Full-pipeline pages/s, latency percentiles, per-stage latency, peak RSS and
   model sizes, with hardware and runtime metadata and the machine load average. Decode time is excluded and
   documented.
@@ -35,3 +36,13 @@ evaluation, stable promotion, a clean training commit, and container build evide
 - Gates check that evidence exists, not how good it is (for example, real data could be unrepresentative). Human
   review of evaluation reports remains part of promotion.
 - The CI workflow has not run on GitHub yet.
+
+## Amendment (2026-12-26): the code version of a training run
+The trainers noted the git commit when a run **ended**. If the owner commits during a run, the checkout is clean by then and the model would name a
+commit whose code it was not trained with. Now the commit is taken when training starts or resumes (`run_commits`), `environment.json` lists all
+of them, and weights made with more than one version count as `-dirty`, so gate M6 refuses them. Release builds are not affected: they train
+in a worktree of one commit. `rec-v20-wide` was started before this change; its provenance must be compared with its `environment.json`
+(`af079a2...-dirty`) when it is done.
+
+A training step of a release build may now run 72 hours instead of 24: the wide recognizer needs 17 to 29 on a busy host. A stopped build
+resumes from its last checkpoint.

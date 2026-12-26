@@ -1,0 +1,42 @@
+# Release candidate 12 (prepared 2026-12-26, NOT built). Build only from a clean commit:
+#   nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc12.yaml > artifacts/logs/rc12-build.log 2>&1 &
+# Round 3 of real words and worn print (T-113, T-115, T-120): the wide recognizer (rec-v20-wide recipe) and a second
+# reader trained on the same words. If rec-v20-wide does not beat rec-v19-wide on REAL validation, change the base first.
+# Each model is compared with the served pipeline on REAL validation; a significantly worse one is never activated, and
+# the partner needs the owner's decision on its synthetic margin (NEXT_SESSION.md).
+# strata-synth-crops-v7-worn and the real training words are used as they are in the main checkout.
+# AFTER activation: activate the word counts, refit the calibration, time the pages on a quiet host, read test ONCE on both
+# versions of the references (ADR-0049).
+name: rc12
+smoke_test: false
+activate_if_better: true
+block_on_collapse: true
+replacement_rule: real_first
+real_evaluation: {manifest: datasets/real/strata-real-wikisource/manifest.yaml, split: validation}
+datasets:
+  - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
+  - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
+  - {base: configs/synthetic/crops-v1-vocab2.yaml, id: strata-synth-crops-v1-r9, version: 0.5.0}
+  - {base: configs/synthetic/crops-v2-vocab2.yaml, id: strata-synth-crops-v2-r9, version: 0.5.0}
+  - {base: configs/synthetic/crops-v3-vocab2.yaml, id: strata-synth-crops-v3-r9, version: 0.5.0}
+  - {base: configs/synthetic/crops-v4-vocab2.yaml, id: strata-synth-crops-v4-r9, version: 0.5.0}
+  - {base: configs/synthetic/tables-v3-heldout.yaml, id: strata-synth-tables-v3-heldout-rc3, version: 0.1.0,
+     overrides: {seed: 91347}}
+models:
+  - name: recognizer
+    base: configs/recognition/v20-wide.yaml
+    non_inferiority_margin: 0.01
+    evaluate: &held_out
+      - {dataset: strata-synth-crops-v2-r9, split: test}
+      - {dataset: strata-synth-crops-v1-r9, split: test}
+      - {dataset: strata-synth-crops-v3-r9, split: test}
+      - {dataset: strata-synth-crops-v4-r9, split: test}
+      - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
+  - name: partner
+    base: configs/recognition/v21-partner.yaml
+    non_inferiority_margin: 0.01
+    evaluate: *held_out
+pipeline_evaluation:
+  layout_dataset: strata-synth-layout-r2
+  pages_dataset: strata-synth-pages-r2
+  tables_dataset: strata-synth-tables-v3-heldout-rc3

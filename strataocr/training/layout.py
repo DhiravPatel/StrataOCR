@@ -17,11 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from torch.utils.data import Dataset
 
 from strataocr.core.device import detect_device
-from strataocr.core.env import git_commit, runtime_versions
+from strataocr.core.env import runtime_versions
 from strataocr.core.errors import ValidationFailed
 from strataocr.core.io import safe_join
 from strataocr.data.manifest import PageRecord, load_manifest
-from strataocr.data.validate import validate_dataset
 from strataocr.evaluation.detection_metrics import DetectionAccumulator
 from strataocr.layout.inference import prepare_layout_page, regions_from_probs
 from strataocr.layout.model import (
@@ -246,15 +245,11 @@ class LayoutTrainer(DetectionTrainer):
         if cfg.training.mixed_precision and self.device != "cuda":
             raise ValidationFailed("mixed_precision is only validated on CUDA")
         self.dataset_refs, self.reports = [], {}
-        for manifest, split in (
+        for manifest, split, rep in self._validated((
             (cfg.data.train_manifest, cfg.data.train_split),
             *((e.manifest, e.split) for e in cfg.data.extra_train),
             (cfg.data.validation_manifest, cfg.data.validation_split),
-        ):
-            rep = validate_dataset(
-                self._path(manifest), purpose=cfg.data.license_purpose, verify_images=cfg.data.verify_images
-            )
-            self.reports[f"{manifest}:{split}"] = rep.to_dict()
+        )):
             if not rep.passed:
                 raise ValidationFailed(
                     f"dataset {manifest} failed validation (fail closed): "
@@ -336,7 +331,7 @@ class LayoutTrainer(DetectionTrainer):
             "datasets": [r.model_dump() for r in self.dataset_refs],
             "training_config": self.config_dict,
             "training_config_sha256": self.config_sha,
-            "git_commit": git_commit(),
+            "git_commit": self.code_version,
             "seed": self.cfg.experiment.seed,
             "framework_versions": runtime_versions(),
             "device": self.device_info.to_dict(),

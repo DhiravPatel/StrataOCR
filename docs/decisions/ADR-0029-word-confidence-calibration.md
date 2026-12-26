@@ -34,9 +34,11 @@ A client that reads 0.98 as "98% likely right" is misled.
    - its slope is positive;
    - it lowers ECE on its fit split.
    Otherwise the report is kept and marked `accepted: false`, and the command exits 1.
-5. **Exact-configuration scope.** The report records the detector and recognizer checkpoint SHA-256 and a
+5. **Exact-configuration scope.** The report records the detector, recognizer, partner and layout checkpoint SHA-256 and a
    fingerprint of every pipeline setting that changes what is read or how it is scored (`config_fingerprint`;
-   limits, timeouts and batch size are ignored). The pipeline fills `calibrated_confidence` only when all three
+   limits, timeouts and batch size are ignored).
+  Optional stages that are switched off are left out, together with the settings that only concern them: `lm_letters` without
+  word counts, `second_look_max_score` without `second_look_pad`, and both second-look settings without the language model. The pipeline fills `calibrated_confidence` only when all of them
    match. A different model, profile or `--set` option gives `null`, never a stale number. `OCRResult.calibration`
    names the report (`report_id`, method, target).
 6. **Lines.** `Line.calibrated_confidence` is the mean calibrated word confidence: the expected share of correctly

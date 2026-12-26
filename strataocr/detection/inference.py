@@ -9,10 +9,11 @@ import cv2
 import numpy as np
 import torch
 
-from strataocr.core.device import detect_device
+from strataocr.core.device import KEEP_BYTES, detect_device, trim_device_cache
 from strataocr.core.errors import ProvenanceError
 from strataocr.detection.model import INPUT_MULTIPLE, OUTPUT_STRIDE, DetectorConfig, StrataDetNet
 from strataocr.detection.postprocess import DetectedBox, boxes_from_probability
+from strataocr.detection.split_lines import split_tall_components
 from strataocr.registry.checkpoint import load_artifact
 from strataocr.registry.provenance import ModelProvenance
 
@@ -40,6 +41,7 @@ class Detector:
         self.provenance = prov
         self.device = device
         self.cfg = model.cfg
+        self.keep_bytes = KEEP_BYTES  # the pipeline raises it when several recognizers read along
 
     @classmethod
     def from_artifact(cls, artifact_dir: str | Path, device: str = "auto") -> Detector:
@@ -54,13 +56,19 @@ class Detector:
     @torch.no_grad()
     def probability(self, page: np.ndarray) -> np.ndarray:
         x = torch.from_numpy(page)[None, None].to(self.device)
-        return torch.sigmoid(self.model(x))[0, 0].float().cpu().numpy()
+        out = torch.sigmoid(self.model(x))[0, 0].float().cpu().numpy()
+        trim_device_cache(self.device, self.keep_bytes)
+        return out
 
     def detect(
-        self, gray_u8: np.ndarray, *, max_side: int = 1280, threshold: float = 0.3, box_threshold: float = 0.5
+        self, gray_u8: np.ndarray, *, max_side: int = 1280, threshold: float = 0.3, box_threshold: float = 0.5,
+        split_tall: float | None = None,
     ) -> list[DetectedBox]:
+        """``split_tall``: cut components over this x the page's word height that join text lines (split_lines.py)."""
         page, scale = prepare_page(gray_u8, max_side)
         prob = self.probability(page)
+        if split_tall is not None:
+            prob, _ = split_tall_components(prob, threshold, split_tall)
         h, w = gray_u8.shape[:2]
         return boxes_from_probability(
             prob,

@@ -18,11 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from torch.utils.data import Dataset
 
 from strataocr.core.device import detect_device
-from strataocr.core.env import git_commit, runtime_versions
+from strataocr.core.env import runtime_versions
 from strataocr.core.errors import ValidationFailed
 from strataocr.core.io import safe_join
 from strataocr.data.manifest import load_manifest
-from strataocr.data.validate import validate_dataset
 from strataocr.document.classifier import (
     ARCHITECTURE_NAME,
     ARCHITECTURE_VERSION,
@@ -136,14 +135,10 @@ class ClassificationTrainer(DetectionTrainer):
         self.device_info = detect_device(cfg.training.device)
         self.device = self.device_info.selected
         self.dataset_refs, self.reports = [], {}
-        for manifest, split in (
+        for manifest, split, rep in self._validated((
             (cfg.data.train_manifest, cfg.data.train_split),
             (cfg.data.validation_manifest, cfg.data.validation_split),
-        ):
-            rep = validate_dataset(
-                self._path(manifest), purpose=cfg.data.license_purpose, verify_images=cfg.data.verify_images
-            )
-            self.reports[f"{manifest}:{split}"] = rep.to_dict()
+        )):
             if not rep.passed:
                 raise ValidationFailed(f"dataset {manifest} failed validation (fail closed)")
             m = load_manifest(self._path(manifest))
@@ -227,7 +222,7 @@ class ClassificationTrainer(DetectionTrainer):
             "datasets": [r.model_dump() for r in self.dataset_refs],
             "training_config": self.config_dict,
             "training_config_sha256": self.config_sha,
-            "git_commit": git_commit(),
+            "git_commit": self.code_version,
             "seed": self.cfg.experiment.seed,
             "framework_versions": runtime_versions(),
             "device": self.device_info.to_dict(),

@@ -5,9 +5,9 @@ probability that the word is read correctly, with logistic (Platt) scaling on th
 ``p = sigmoid(a * logit(score) + b)``. Plain temperature scaling is the special case ``b = 0``; the bias is needed
 because the scores are systematically over-confident on real pages (ADR-0029).
 
-A calibration is only valid for the exact served configuration it was fitted on: the detector and recognizer
-checkpoints and the pipeline settings (:func:`config_fingerprint`). The pipeline fills ``calibrated_confidence`` only
-when all of them match; otherwise the field stays ``null`` (never a guess).
+A calibration is only valid for the exact served configuration it was fitted on: the detector, recognizer, partners and
+layout checkpoints and the pipeline settings (:func:`config_fingerprint`). The pipeline fills ``calibrated_confidence``
+only when all of them match; otherwise the field stays ``null`` (never a guess).
 """
 
 from __future__ import annotations
@@ -25,24 +25,36 @@ CALIBRATION_FILE = "word-calibration.json"
 CALIBRATION_VERSION = "word-platt-v1"
 _EPS = 1e-4
 # Settings that do not change what is read or how it is scored: they never invalidate a calibration.
-# Layout post-processing and reading order (layout_min_area, ADR-0015 am. 2026-12-06; the column settings, ADR-0030)
-# only regroup and reorder the same words with the same scores. layout_min_area was first left out of this list,
-# which silently turned calibrated_confidence off in the served pipeline (found in session 29);
-# tests/unit/test_calibration.py now makes every new PipelineConfig field choose a side.
-_FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size", "layout_min_area", "gutter_split",
-                       "region_column_order", "column_gap", "topological_order",
-                       "region_merge_overlap", "region_merge_types", "region_merge_line_share",
-                       "use_partner")  # the partner that was used is compared by its checksum instead
+# The layout, column and region settings are not among them (they were until ADR-0045): they decide what a line and a
+# table is, and with it which noise lines and edge marks are dropped and which words get a danda.
+# tests/unit/test_calibration.py makes every new PipelineConfig field choose a side, because a forgotten one silently
+# turns calibrated_confidence off in the served pipeline.
+_FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size",
+                       "use_partner")  # the partners that were used are compared by their checksums instead
 
-# Optional stages added after a calibration was fitted: switched off (None) they read exactly as before, so they are
-# left out and the stored calibration stays valid. Switched on, they count.
-_FINGERPRINT_OMIT_UNSET = ("vertical_min_aspect", "lm_weight")
+# Optional stages added after a calibration was fitted: switched off (None or "") they read exactly as before, so they
+# are left out and the stored calibration stays valid. Switched on, they count. A running pipeline has replaced
+# word_counts "active" by the name of the set (or "" without one), so "active" only occurs in unused settings.
+_FINGERPRINT_OMIT_UNSET = ("vertical_min_aspect", "lm_weight", "word_counts", "lm_letters", "second_look_pad",
+                           "second_look_max_score", "dark_ground_area")
+
+
+def settings_in_use(settings: dict[str, Any]) -> dict[str, Any]:
+    """Pipeline settings (``asdict`` of a PipelineConfig) without the optional stages above that are switched off, and
+    without settings that only concern such a stage. What is left decides how pages are read."""
+    d = {k: v for k, v in settings.items() if not (k in _FINGERPRINT_OMIT_UNSET and v in (None, "", "active"))}
+    if "word_counts" not in d:
+        d.pop("lm_letters", None)  # it only concerns words that are looked up in the counts
+    if "lm_weight" not in d:
+        d.pop("second_look_pad", None)  # only words the language model decides get a second look
+    if "second_look_pad" not in d:
+        d.pop("second_look_max_score", None)
+    return d
 
 
 def config_fingerprint(cfg: Any) -> str:
     """SHA-256 of the pipeline settings that affect recognition output and scores."""
-    d = {k: v for k, v in asdict(cfg).items()
-         if k not in _FINGERPRINT_IGNORE and not (k in _FINGERPRINT_OMIT_UNSET and v is None)}
+    d = {k: v for k, v in settings_in_use(asdict(cfg)).items() if k not in _FINGERPRINT_IGNORE}
     return hashlib.sha256(json.dumps(d, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
@@ -151,9 +163,12 @@ def calibration_path(recognizer_dir: Path) -> Path:
 
 
 def load_calibration(recognizer_dir: Path | None, detector_sha256: str, recognizer_sha256: str,
-                     fingerprint: str, partner_sha256: str | None = None) -> Calibration | None:
+                     fingerprint: str, partner_sha256: str | None = None,
+                     layout_sha256: str | None = None) -> Calibration | None:
     """The recognizer's calibration if it was fitted on exactly this detector, recognizer, partner
-    recognizer (None: not used) and configuration."""
+    recognizer, layout model (None: not used) and configuration. ``partner_sha256``: ``OCRPipeline.partners_sha256``,
+    the checksum of the partner, or of all of them. Files written before the layout model was recorded
+    do not say which one they were fitted with, so they are never used."""
     if recognizer_dir is None:
         return None
     path = calibration_path(recognizer_dir)
@@ -164,7 +179,7 @@ def load_calibration(recognizer_dir: Path | None, detector_sha256: str, recogniz
         fit = rep["fitted_on"]
         if (rep.get("version") != CALIBRATION_VERSION or fit["detector_sha256"] != detector_sha256
                 or fit["recognizer_sha256"] != recognizer_sha256 or fit["config_fingerprint"] != fingerprint
-                or fit.get("partner_sha256") != partner_sha256):
+                or fit.get("partner_sha256") != partner_sha256 or fit["layout_sha256"] != layout_sha256):
             return None
         return Calibration(float(rep["params"]["a"]), float(rep["params"]["b"]), detector_sha256, recognizer_sha256,
                            fingerprint, str(rep["report_id"]))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 
 import torch
 
@@ -54,10 +55,17 @@ def greedy_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok: Tokenizer
 _NEUTRAL = ("Common", "Inherited")
 
 
-def _token_scripts(tok: Tokenizer) -> list[str]:
+@lru_cache(maxsize=8)
+def _token_scripts(tok: Tokenizer) -> tuple[str, ...]:
     from strataocr.core.unicode import char_script
 
-    return ["blank" if i == tok.blank_index else char_script(t[0]) for i, t in enumerate(tok.tokens)]
+    return tuple("blank" if i == tok.blank_index else char_script(t[0]) for i, t in enumerate(tok.tokens))
+
+
+@lru_cache(maxsize=64)
+def _others(tok: Tokenizer, scripts: frozenset[str]) -> torch.Tensor:
+    """True for every token that is not of these scripts (nor blank, Common or Inherited)."""
+    return torch.tensor([sc not in ("blank", *_NEUTRAL) and sc not in scripts for sc in _token_scripts(tok)])
 
 
 def _collapse(path: list[int], pp: list[float], tok: Tokenizer) -> Decoded:
@@ -87,26 +95,17 @@ def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok
     script found there, and the restriction with the highest best-path log-probability wins. Segments are split at
     time steps whose best token is a space, so code-mixed lines keep one script per word. Segments that are already
     single-script keep the plain greedy path exactly."""
-    lp = log_probs.detach().float().cpu()
+    lp = log_probs.detach().float().cpu()  # (T, B, C)
     scripts = _token_scripts(tok)
     if allowed_scripts is not None:
-        keep = torch.tensor([sc in ("blank", *_NEUTRAL) or sc in allowed_scripts for sc in scripts])
-        lp = lp.masked_fill(~keep, float("-inf"))
+        lp = lp.masked_fill(_others(tok, allowed_scripts), float("-inf"))
     space = tok._index.get(" ")  # type: ignore[union-attr]
-    masks: dict[str, torch.Tensor] = {}
-
-    def allowed(script: str) -> torch.Tensor:
-        if script not in masks:
-            masks[script] = torch.tensor([sc in ("blank", *_NEUTRAL, script) for sc in scripts])
-        return masks[script]
-
-    out: list[Decoded] = []
-    for b in range(lp.shape[1]):
-        n = int(lengths[b])
-        row = lp[:n, b]  # (n, C)
-        best_lp, best = row.max(dim=-1)
-        path = best.tolist()
-        t = 0
+    best_lp, best = lp.max(dim=-1)  # (T, B)
+    paths = [path[:n] for path, n in zip(best.T.tolist(), lengths.tolist(), strict=True)]
+    for b, path in enumerate(paths):
+        if len({scripts[k] for k in set(path)} - {"blank", *_NEUTRAL}) < 2:
+            continue
+        t, n = 0, len(path)
         while t < n:
             if path[t] == space:
                 t += 1
@@ -116,19 +115,18 @@ def script_consistent_decode(log_probs: torch.Tensor, lengths: torch.Tensor, tok
                 end += 1
             present = {scripts[k] for k in path[t:end]} - {"blank", *_NEUTRAL}
             if len(present) > 1:
-                seg = row[t:end]
+                seg = lp[t:end, b]
                 best_score, best_seg = None, None
                 for sc in sorted(present):
-                    masked = seg.masked_fill(~allowed(sc), float("-inf"))
-                    m_lp, m_idx = masked.max(dim=-1)
+                    m_lp, m_idx = seg.masked_fill(_others(tok, frozenset((sc,))), float("-inf")).max(dim=-1)
                     score = float(m_lp.sum())
                     if best_score is None or score > best_score:
-                        best_score, best_seg = score, m_idx.tolist()
-                path[t:end] = best_seg or path[t:end]
+                        best_score, best_seg = score, (m_lp, m_idx.tolist())
+                if best_seg is not None:
+                    best_lp[t:end, b], path[t:end] = best_seg
             t = end
-        pp = row.gather(1, torch.tensor(path).view(-1, 1)).squeeze(1).exp().tolist() if n else []
-        out.append(_collapse(path, pp, tok))
-    return out
+    scores = best_lp.exp().T.tolist()
+    return [_collapse(path, pp[:len(path)], tok) for path, pp in zip(paths, scores, strict=True)]
 
 
 def beam_decode(

@@ -11,6 +11,8 @@ checkpoint hashes, relative paths, active flags). The registry file itself is ch
 opening a writable bundle switches it to WAL, which rewrites the header without changing what it says.
 ``verify_bundle`` rejects missing, changed or extra files and registry rows that differ, and re-verifies each model.
 
+The active word counts of the language model (``word-counts/``, ADR-0047) are copied too, with their pointer.
+
 Experiments, RC worktrees, logs and non-active versions are never copied.
 """
 
@@ -27,6 +29,7 @@ from pathlib import Path
 from strataocr import __version__
 from strataocr.core.errors import IntegrityError, ValidationFailed
 from strataocr.core.hashing import sha256_file
+from strataocr.recognition.word_counts import WordCounts, activate_counts, active_counts, counts_dir
 from strataocr.registry.checkpoint import load_artifact
 from strataocr.registry.registry import SCHEMA, ModelRegistry
 
@@ -87,10 +90,15 @@ def create_bundle(artifacts: str | Path, out: str | Path, families: list[str] | 
                       (now, family, entry["version"], "bundle", "cli", json.dumps({"status": entry["status"]})))
             models.append({"family": family, "version": entry["version"], "task": entry["task"],
                            "status": entry["status"], "checkpoint_sha256": entry["checkpoint_sha256"]})
+    name = active_counts(artifacts)
+    if name:
+        shutil.copytree(counts_dir(artifacts, name), counts_dir(out, name), symlinks=False)
+        activate_counts(out, name)  # verifies the copy
     from strataocr.core.env import git_commit
 
     manifest = {"format": FORMAT, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "strataocr": __version__, "source_commit": git_commit(), "models": models, "files": _files(out),
+                "strataocr": __version__, "source_commit": git_commit(), "models": models,
+                "word_counts": name or None, "files": _files(out),
                 "registry": _registry_rows(out)}
     (out / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return manifest
@@ -134,6 +142,11 @@ def verify_bundle(root: str | Path, trusted_keys: str | Path | None = None) -> d
         load_artifact(entry["artifact_dir"])
         if (reg.active(m["family"]) or {}).get("version") != m["version"]:
             raise IntegrityError(f"{m['family']}: active version does not match the manifest")
+    name = active_counts(root)
+    if (name or None) != manifest.get("word_counts"):
+        raise IntegrityError("active word counts do not match the manifest")
+    if name:
+        WordCounts(counts_dir(root, name))
     signed_by = None
     if trusted_keys is not None:
         from strataocr.registry.signing import verify_signature

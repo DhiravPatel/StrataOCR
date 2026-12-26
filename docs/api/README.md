@@ -326,9 +326,9 @@ additive, and older stored results still validate.
   - `Line.calibrated_confidence`: the mean over the line's words;
   - `OCRResult.calibration`: `{report_id, method, target}`.
   These are filled only when a calibration fitted on real validation pages (`strataocr calibrate`) exists for
-  exactly the detector, recognizer and settings that produced the result. Otherwise they are `null`. The current
-  calibration covers the default `balanced` profile: ECE on the real test split went from 0.36 (raw) to 0.04
-  (RC8 recognizer, 2026-12-09).
+  exactly the models (detector, recognizer, partner, layout) and settings that produced the result. Otherwise they are
+  `null`. Measured for the default `balanced` profile with the RC8 recognizer (2026-12-09): ECE on the real test split
+  went from 0.36 (raw) to 0.04. Calibrations fitted before schema 1.6 do not name their layout model and are not used.
 - **1.4** (2026-12-08, ADR-0035): `Line.rotation`, the clockwise turn that makes the line horizontal on the upright
   page: `0` for normal text, `90` for vertical text running up the page, `270` for text running down.
 - **1.5** (2026-12-08, ADR-0036): `Page.pdf_text_layer`, the text stored in the PDF page itself:
@@ -337,9 +337,24 @@ additive, and older stored results still validate.
   - `null` for images and for pages without stored text;
   - it never changes the OCR text. It is no protection against forged PDFs: a few stored words can differ from the
     visible ones.
+- **1.6** (2026-12-25): `OCRResult.word_counts`, `{name, sha256}` of the word counts from real pages the language model
+  used (`sha256`: checksum of the set's `counts.json`, which holds those of its other files). It is `null` when no set
+  is in use and in older results. `/capabilities`, jobs and all other responses are unchanged.
 
-Page warning `noise_words_dropped` (2026-12-09, ADR-0037): low-scoring words in a script the page is not written in were
-left out. They are usually ornaments or page borders.
+Page warnings about marks that were left out of the text. Each names their number. The rules are settings of the
+pipeline (`PipelineConfig` in Python, `--set` of `strataocr evaluate-pages`), not of an API request:
+
+| Code | Left out | Setting that switches the rule off |
+|---|---|---|
+| `noise_words_dropped` (2026-12-09, ADR-0037) | low-scoring words in a script the page is not written in, usually ornaments or page borders | `noise_script_score: null` |
+| `outside_page_ignored` (2026-12-25, ADR-0045) | marks on a dark area that reaches the edge of the image (scanner background, but also a dark header bar or sidebar of the page itself), and the cut-off lines of a facing page at the side of the scan | `skip_outside_page: false` |
+| `noise_lines_dropped` (2026-12-25, ADR-0045) | lines whose mean word score is below 0.5, usually drawings, borders or stains | `min_line_score: null` |
+| `edge_marks_dropped` (2026-12-25, ADR-0045) | marks without a letter or digit, scored below 0.7, at the start or end of a line: usually specks and rules read as punctuation, but also a lone `-` in the first or last column of a table | `edge_mark_score: null` |
+
+`dark_areas_inverted` (ADR-0050) leaves nothing out: it says how many dark areas with light text were inverted to read
+them. It is only given when `dark_ground_area` is set, which is not the default.
+
+`no_text_detected` is also given when everything found on the page was left out this way.
 
 Words (2026-12-09, ADR-0037): in Devanagari and Bengali lines, a danda printed after a space is now part of the word
 before it (`थी।`, one word with one polygon), as in standard spelling. The schema is unchanged.
@@ -351,6 +366,10 @@ change needs a note.
 - `f3d47df6f9ae` (2026-12-04): first committed document. Since the previous release: `profile` on `POST /ocr/jobs`
   and `POST /ocr/preview`; `POST /ocr/jobs/{id}/retry`; job statuses `partial`; job fields `profile` and `attempts`;
   `/capabilities` `profiles`.
+- Result schema 1.6 (2026-12-25, `word_counts`): run `make openapi` after merging. The document does not describe the
+  body of a result, so its hash stays the same unless another change comes with it.
+- `models` in a result can hold `recognizer_partner_2` (and further numbers) when more than one recognizer reads along
+  (2026-12-26, ADR-0041 amendment). Nothing changes while only one partner is active; the document's hash is unchanged.
 
 ## Operational notes and known limitations
 

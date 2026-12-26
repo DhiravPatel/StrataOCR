@@ -12,8 +12,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 # 1.1: per-character confidence; 1.2: profile; 1.3 (2026-12-04): calibrated_confidence; 1.4 (2026-12-08): line rotation;
-# 1.5 (2026-12-08): pdf_text_layer
-RESULT_SCHEMA_VERSION = "1.5"
+# 1.5 (2026-12-08): pdf_text_layer; 1.6 (2026-12-25): word_counts
+RESULT_SCHEMA_VERSION = "1.6"
 
 Point = tuple[float, float]
 
@@ -193,6 +193,11 @@ class DocumentAnalysis(BaseModel):
     fields: DocumentFields
 
 
+class WordCountsRef(BaseModel):
+    name: str
+    sha256: str = Field(description="SHA-256 of the set's counts.json, which holds the checksums of its other files")
+
+
 class OCRResult(BaseModel):
     schema_version: str = RESULT_SCHEMA_VERSION
     request_id: str
@@ -204,6 +209,8 @@ class OCRResult(BaseModel):
     profile: str | None = Field(None, description="pipeline profile (fast, balanced, accurate); schema 1.2")
     calibration: dict | None = Field(None, description="the calibration report behind calibrated_confidence values "
                                      "(report_id, method, target); null when none applies (schema 1.3)")
+    word_counts: WordCountsRef | None = Field(None, description="the word counts from real pages the language model "
+                                              "used; null when none are in use and in older results (schema 1.6)")
     pages: list[Page]
     warnings: list[Warning_]
     timings_ms: dict[str, float]

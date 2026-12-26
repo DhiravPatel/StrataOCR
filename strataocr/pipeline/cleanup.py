@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from strataocr.core.unicode import script_histogram
 
@@ -19,6 +19,11 @@ DANDA_SCRIPTS = frozenset(("Devanagari", "Bengali", "Gurmukhi"))
 # rest lowered Punjabi word recall on real validation (-0.031 [-0.084, +0.003]).
 ATTACH_SCRIPTS = frozenset(("Devanagari", "Bengali"))
 NOISE_MAX_SHARE = 0.05
+# The detector cuts the long words of these scripts in two. In the others joining helped no page and hurt a few.
+CUT_SCRIPTS = frozenset(("Tamil", "Telugu", "Kannada", "Malayalam"))
+# Two pieces of one word are closer than this x the word height (the median gap is near 0); joining words that stand
+# further apart did more harm than good on real pages, whatever the word counts say.
+CUT_GAP = 0.2
 _END = r"(?=[\"'”’)]*$)"
 # "II" is left alone (Roman numeral); "I" alone is far more often a danda in these scripts.
 _DANDA = (
@@ -53,7 +58,7 @@ def clean_word(text: str, scores: Sequence[float], line_script: str | None) -> t
 _LONE_DANDA = re.compile(r"[।॥]+[\"'”’)]*")
 
 
-def _ends_in_letter(text: str) -> bool:
+def ends_in_letter(text: str) -> bool:
     """True when ``text`` ends with a letter or sign of the danda scripts (not a digit, danda or other mark)."""
     c = text[-1:] if text else ""
     return "\u0900" <= c <= "\u0a7f" and unicodedata.category(c)[0] in "LM"
@@ -70,8 +75,28 @@ def danda_attachments(texts: Sequence[str], line_script: str | None) -> list[int
         return []
     out = []
     for n in range(1, len(texts)):
-        if _LONE_DANDA.fullmatch(texts[n]) and n - 1 not in out and _ends_in_letter(texts[n - 1]):
+        if _LONE_DANDA.fullmatch(texts[n]) and n - 1 not in out and ends_in_letter(texts[n - 1]):
             out.append(n)
+    return out
+
+
+def cut_words(texts: Sequence[str], gaps: Sequence[float], line_script: str | None,
+              join_gain: Callable[[str, str], float | None], min_gain: float) -> list[int]:
+    """Indexes of words to be joined to the word before them in the line: pieces of one word the detector cut in two.
+
+    ``gaps``: the space before each word, in word heights (the first one is not looked at). ``join_gain`` says how much
+    likelier two neighbours are as one word than as two (``WordLanguageModel.join_gain``)."""
+    if line_script not in CUT_SCRIPTS:
+        return []
+    out = []
+    before = texts[0] if texts else ""
+    for n in range(1, len(texts)):
+        gain = join_gain(before, texts[n]) if gaps[n] < CUT_GAP else None
+        if gain is not None and gain > min_gain:
+            out.append(n)
+            before += texts[n]
+        else:
+            before = texts[n]
     return out
 
 

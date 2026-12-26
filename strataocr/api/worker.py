@@ -118,14 +118,20 @@ class _ChildState:
         self.active_fingerprint: tuple | None = None
 
     def _active_fingerprint(self) -> tuple | None:
-        """Active (family, version) pairs from the registry: one small SQLite read per job."""
+        """Active (family, version) pairs from the registry and the active word counts (ADR-0047): one small SQLite read
+        and one small file per job."""
         db = Path(self.cfg.artifacts) / "registry.sqlite"
         if not db.is_file():
             return None
         import sqlite3
 
         with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)) as c:
-            return tuple(sorted(c.execute("SELECT family, version FROM active_models").fetchall()))
+            models = tuple(sorted(c.execute("SELECT family, version FROM active_models").fetchall()))
+        try:
+            counts = (Path(self.cfg.artifacts) / "word-counts" / "active.json").read_bytes()
+        except FileNotFoundError:
+            counts = b""
+        return models, counts
 
     def get_pipeline(self, profile: str = "balanced"):
         """The pipeline for ``profile`` (spec v2 §14.2). Models are loaded once; each profile is the same models
@@ -146,7 +152,8 @@ class _ChildState:
         return self.profiled[profile]
 
     def _base_pipeline(self):
-        # Hot reload after `models activate|promote|rollback`: the next job uses the newly active models.
+        # Hot reload after `models activate|promote|rollback` or a change of the active word counts: the next job uses
+        # what is active now.
         if (not self.cfg.pipeline_factory and self.pipeline is not None
                 and self._active_fingerprint() != self.active_fingerprint):
             self.pipeline = None
@@ -159,9 +166,11 @@ class _ChildState:
                 from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig
 
                 pc = PipelineConfig(limits=self.cfg.limits, document_timeout_s=self.cfg.document_timeout_s)
+                # read before loading: an activation while the models load must cause another reload
+                active = self._active_fingerprint()
                 self.pipeline = OCRPipeline.from_registry(Path(self.cfg.artifacts), device=self.cfg.device,
                                                           config=pc)
-                self.active_fingerprint = self._active_fingerprint()
+                self.active_fingerprint = active
         return self.pipeline
 
     def process(self, payload: dict, cancel: threading.Event) -> str | bytes:

@@ -15,7 +15,9 @@ any dataset that fails `strataocr dataset validate` for the configured license p
 
 Each run writes the following to `artifacts/experiments/<name>/<run_id>/`:
 
-- `config.json`, `environment.json` (device, versions, commit), and `dataset_validation.json`
+- `config.json`, `environment.json` (device, versions, commit), and `dataset_validation.json`, whose `check` entries say
+  whether a dataset was validated in full for this start or had not changed since its last full validation (ADR-0048;
+  `--full-validation` forces a full one)
 - `metrics.jsonl` (train and validation curves) and `events.jsonl` (setup, NaN events, resume)
 - `samples/step-*.json`: validation predictions next to their references
 - `checkpoints/last.pt` (resume state: model, optimizer, scheduler, and RNG; loaded with `weights_only=True`)

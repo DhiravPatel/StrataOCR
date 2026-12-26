@@ -618,6 +618,8 @@ export interface OCRResult {
   profile?: ProfileName | null;
   /** The calibration report behind `calibrated_confidence` values (schema 1.3); null when none applies. */
   calibration?: { report_id: string; method: string; target: string } | null;
+  /** The word counts the language model used (schema 1.6); null when none are in use. */
+  word_counts?: { name: string; sha256: string } | null;
   pages: Page[];
   warnings: OcrWarning[];
   timings_ms: Record<string, number>;

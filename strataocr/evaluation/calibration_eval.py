@@ -100,7 +100,7 @@ def fit_calibration(manifest_path: str | Path, split: str = "validation", *, che
 
     def records(sp: str):
         text = safe_join(root, manifest.splits[sp].annotations).read_text(encoding="utf-8")
-        return [PageTextRecord.model_validate(json.loads(ln)) for ln in text.splitlines() if ln.strip()]
+        return [PageTextRecord.model_validate(json.loads(ln)) for ln in text.split("\n") if ln.strip()]
 
     pipe = OCRPipeline.from_registry(artifacts, device=device)
     scores, labels, langs = _word_samples(pipe, root, records(split))
@@ -114,8 +114,9 @@ def fit_calibration(manifest_path: str | Path, split: str = "validation", *, che
         "detector": pipe.det_ref.version, "detector_sha256": pipe.det_ref.checkpoint_sha256,
         "recognizer": pipe.rec_ref.version, "recognizer_sha256": pipe.rec_ref.checkpoint_sha256,
         "profile": pipe.cfg.profile, "config_fingerprint": config_fingerprint(pipe.cfg),
-        **({"partner": pipe.partner_ref.version, "partner_sha256": pipe.partner_ref.checkpoint_sha256}
-           if pipe.partner_ref else {}),
+        **({"partner": ", ".join(ref.version for ref in pipe.partner_refs.values()),
+            "partner_sha256": pipe.partners_sha256} if pipe.partner_refs else {}),
+        "layout_sha256": pipe.layout_sha256,  # always written: null = no layout model
     }
     report_id = hashlib.sha256(json.dumps({"fitted_on": fitted_on, "a": a, "b": b}, sort_keys=True)
                                .encode()).hexdigest()[:16]

@@ -34,6 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
@@ -53,8 +54,10 @@ THUMB_WIDTHS = (960, 1280, 1920)
 MIN_PIXELS_PER_CHAR = 200
 _THUMB_RE = re.compile(r"^((?:page\d+-)?)\d+px-")
 INVISIBLE = dict.fromkeys(map(ord, "­​‎‏﻿⁠"))  # soft hyphen, ZWSP, LRM/RLM, BOM, WJ
-SKIP_CLASSES = ("prp-page-qualityheader", "mw-editsection", "reference", "noprint", "mw-cite-backlink",
-                "error", "ws-noexport", "pagenum")
+FONT_SIZE_CODE = re.compile(r"^fs\d{2,3}(?!\d)\s*")  # "fs125" before a heading: a Telugu template used wrongly
+# Whole class names: "reference" is a note mark in the text; "references" is the printed list of footnotes and stays.
+SKIP_CLASSES = {"prp-page-qualityheader", "mw-editsection", "reference", "noprint", "mw-cite-backlink", "error",
+                "ws-noexport", "pagenum"}
 TRAINING_EVIDENCE = (
     "Scans: each record's meta.scan_license was read from the file's extmetadata at import; only scans marked public "
     "domain (License=pd, Copyrighted=False) were accepted. Transcriptions: Wikimedia Terms of Use (CC BY-SA 4.0; older "
@@ -102,9 +105,9 @@ class _TextExtractor(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        cls = a.get("class") or ""
+        classes = (a.get("class") or "").split()
         style = (a.get("style") or "").replace(" ", "").lower()
-        skip = (tag in ("style", "script", "sup", "math", "annotation") or any(c in cls for c in SKIP_CLASSES)
+        skip = (tag in ("style", "script", "sup", "math", "annotation") or not SKIP_CLASSES.isdisjoint(classes)
                 or "display:none" in style)
         if tag in BLOCK_TAGS:
             self._flush()
@@ -149,10 +152,25 @@ def page_lines(rendered_html: str, editorial_prefixes: tuple[str, ...] = EDITORI
         if table is not None and table in ex.editorial:
             continue
         t = normalize(html.unescape(line).translate(INVISIBLE).replace(" ", " "))
-        t = re.sub(r"\s+", " ", t).strip()
+        t = FONT_SIZE_CODE.sub("", re.sub(r"\s+", " ", t).strip())
         if t:
             out.append(t)
     return out
+
+
+def site_info(client: WikiClient) -> dict:
+    return client.api(action="query", meta="siteinfo|proofreadinfo", siprop="namespaces")["query"]
+
+
+def editorial_names(namespaces: dict) -> tuple[str, ...]:
+    """``EDITORIAL_NAMESPACES`` and the names the wiki itself uses for them."""
+    return EDITORIAL_NAMESPACES + tuple(str(namespaces[k]["name"]) for k in ("2", "3", "4", "5") if k in namespaces)
+
+
+def rendered_page(client: WikiClient, title: str, editorial: tuple[str, ...]) -> tuple[list[str], int]:
+    """(``page_lines``, revision id) of one Page."""
+    parsed = client.api(action="parse", page=title, prop="text|revid", disablelimitreport="1")["parse"]
+    return page_lines(str(parsed["text"]), editorial), int(parsed.get("revid") or 0)
 
 
 def parse_page_number(suffix: str) -> int | None:
@@ -168,10 +186,11 @@ class ImportReport:
     rejected: Counter = field(default_factory=Counter)
     files_seen: int = 0
     pages: dict[str, int] = field(default_factory=dict)
+    note: str | None = None
 
     def to_dict(self) -> dict:
         return {"language": self.language, "files_seen": self.files_seen, "pages": self.pages,
-                "rejected": dict(sorted(self.rejected.items()))}
+                "rejected": dict(sorted(self.rejected.items())), **({"note": self.note} if self.note else {})}
 
 
 class WikiClient:
@@ -255,15 +274,11 @@ def book_key(scan_file: str) -> str:
 
 
 def blocked_books(evaluation_manifest: Path) -> set[str]:
-    """``book_key`` of every book in any split of the evaluation set. Fails when there is none."""
-    from strataocr.core.io import safe_join
-    from strataocr.data.manifest import load_manifest, manifest_data_root
+    """``book_key`` of every book in any split of the evaluation set. Fails when there is none, and when a
+    file of the set is damaged: some of its books would be missing here."""
+    from strataocr.data.manifest import annotation_rows
 
-    manifest = load_manifest(evaluation_manifest)
-    root = manifest_data_root(evaluation_manifest, manifest)
-    keys = {book_key(json.loads(line)["meta"]["scan_file"])
-            for split in manifest.splits.values()
-            for line in safe_join(root, split.annotations).read_text(encoding="utf-8").splitlines() if line.strip()}
+    keys = {book_key(row["meta"]["scan_file"]) for row in annotation_rows(evaluation_manifest)}
     if not keys:
         raise ValidationFailed("the evaluation set names no books: training data cannot be kept apart from it")
     return keys
@@ -293,12 +308,11 @@ def import_language(lang: str, out_root: Path, cache_dir: Path, books_per_split:
         raise ValidationFailed(f"no Wikisource configured for {lang}")
     client = WikiClient(WIKIS[lang], cache_dir / WIKIS[lang], offline=offline)
     rep = ImportReport(lang)
-    info = client.api(action="query", meta="siteinfo|proofreadinfo", siprop="namespaces")["query"]
+    info = site_info(client)
     page_ns = int(info["proofreadnamespaces"]["page"]["id"])
     validated = next(q["category"] for q in info["proofreadqualitylevels"] if int(q["id"]) == 4)
     ns_name = info["namespaces"][str(page_ns)]["name"]
-    editorial = EDITORIAL_NAMESPACES + tuple(
-        str(info["namespaces"][k]["name"]) for k in ("2", "3", "4", "5") if k in info["namespaces"])
+    editorial = editorial_names(info["namespaces"])
 
     # 1. validated Page titles grouped by their scan file
     by_file: dict[str, list[tuple[int | None, str]]] = {}
@@ -352,9 +366,7 @@ def import_language(lang: str, out_root: Path, cache_dir: Path, books_per_split:
                 rep.rejected["page_number_unparsable"] += 1
                 continue
             try:
-                parsed = client.api(action="parse", page=title, prop="text|revid", disablelimitreport="1")["parse"]
-                lines = page_lines(str(parsed["text"]), editorial)
-                revid = int(parsed.get("revid") or 0)
+                lines, revid = rendered_page(client, title, editorial)
             except (KeyError, TypeError, ValueError, ValidationFailed):
                 rep.rejected["page_text_unavailable"] += 1
                 continue
@@ -425,7 +437,9 @@ def import_language(lang: str, out_root: Path, cache_dir: Path, books_per_split:
 
 
 def write_dataset(out_root: Path, records: dict[str, list[dict]], reports: list[ImportReport], dataset_id: str,
-                  version: str, review_sha256: str | None = None, training: bool = False) -> Path:
+                  version: str, review_sha256: str | None = None, training: bool = False,
+                  splits_kept_from: Sequence[str] = ()) -> Path:
+    """``splits_kept_from``: SHA-256 of the earlier manifests that decided the split of known books, for the notes."""
     from strataocr.data.manifest import DatasetManifest, dump_manifest
 
     langs = sorted({r["language"] for recs in records.values() for r in recs})
@@ -476,7 +490,8 @@ def write_dataset(out_root: Path, records: dict[str, list[dict]], reports: list[
                                         "split. At most a few pages per book. Evaluation only: never train on it.",
                          "isolate_by": ["source_document"]},
         "splits": splits,
-        "notes": json.dumps({"import": [r.to_dict() for r in reports], "review_sha256": review_sha256},
+        "notes": json.dumps({"import": [r.to_dict() for r in reports], "review_sha256": review_sha256,
+                             **({"splits_kept_from": list(splits_kept_from)} if splits_kept_from else {})},
                             ensure_ascii=False),
         "known_limitations": [
             "Ground truth is page text without geometry: only page-level end-to-end metrics are possible.",

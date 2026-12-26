@@ -32,7 +32,8 @@ def test_image_ocr_returns_schema_and_honest_warnings(pipe, tiny_pages_dataset):
     for fmt in ("json", "txt", "best_txt", "md", "csv", "alto", "hocr"):
         content, media = export_result(res, fmt)
         assert content and media
-    assert res.schema_version == "1.5" and res.profile == "balanced" and res.calibration is None
+    assert res.schema_version == "1.6" and res.profile == "balanced" and res.calibration is None
+    assert res.word_counts is None  # no active set
 
 
 def test_multipage_pdf(pipe, tiny_pages_dataset):

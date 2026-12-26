@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import yaml
 
@@ -247,3 +249,153 @@ def test_real_evaluation_setting_never_uses_a_test_split():
     for bad in ({"manifest": "m.yaml", "split": "test"}, {"split": "validation"}, "m.yaml"):
         with pytest.raises(ValidationFailed):
             validate_replacement_settings({"real_evaluation": bad, "models": []})
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_release_trainings_validate_their_data_in_full(tmp_path, resumed):
+    """Plain trainings may reuse a passed check of unchanged files (ADR-0048); a release must not."""
+    from strataocr.cli.main import build_parser
+
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(yaml.safe_dump({"name": "rc0", "datasets": [], "models": [
+        {"name": "rec", "base": "base.yaml", "evaluate": []}]}))
+    rc = RCBuild(tmp_path, plan, tmp_path / "art")
+    rc.rc_dir = tmp_path / "rc"
+    rc.src.mkdir(parents=True)
+    (rc.src / "base.yaml").write_text(yaml.safe_dump({"experiment": {"name": "x"}}))
+    if resumed:
+        last = rc.rc_dir / "experiments" / "rc0-rec" / "run-1" / "checkpoints" / "last.pt"
+        last.parent.mkdir(parents=True)
+        last.write_bytes(b"x")
+    calls = []
+
+    def cli(*args, **kwargs):
+        calls.append(args)
+        return json.dumps({"status": "interrupted"})
+
+    rc.cli = cli
+    with pytest.raises(ValidationFailed, match="did not complete"):
+        rc.train_models()
+    args = build_parser().parse_args(list(calls[0]))
+    assert args.full_validation and bool(args.resume) is resumed
+
+
+def test_a_new_partner_is_judged_beside_the_other_active_partner(monkeypatch, tmp_path):
+    """Naming one partner replaces every active one, so the one that stays must be named too."""
+    from types import SimpleNamespace
+
+    from strataocr.registry import registry
+
+    first, second = "strataocr-recognition-partner", "strataocr-recognition-partner-2"
+    active, ran = {}, []
+    monkeypatch.setattr(registry, "ModelRegistry", lambda root: SimpleNamespace(
+        active=active.get, find_version=lambda version: {"checkpoint_sha256": f"sha of {version}"}))
+    build = RCBuild.__new__(RCBuild)
+    build.artifacts, build.rc_dir, build.repo, build.state = "unused", tmp_path, tmp_path, {"steps": {}}
+    assert build._partners_with({"family": first, "artifact": "new"}) == ["new"]
+    active.update({first: {"version": "a"}, second: {"version": "b"}})
+    assert build._partners_with({"family": first, "artifact": "new"}) == ["new", "b"]
+    assert build._partners_with({"family": second, "artifact": "new"}) == ["a", "new"]
+    both = {"family": first, "artifact": "x"}, {"family": second, "artifact": "y"}
+    assert build._partners_with(*both) == ["x", "y"]
+
+    # the comparison on real pages
+    build.plan = {"real_evaluation": {"manifest": "m.yaml"}}
+    build.cli = lambda *args, log_name: ran.append(args)
+    (tmp_path / "reports/real").mkdir(parents=True)
+    models = {"recognizer_partner": {"checkpoint_sha256": "sha of new"},
+              "recognizer_partner_2": {"checkpoint_sha256": "sha of a"}}  # their order does not matter
+    for arm in ("active", "rc"):
+        (tmp_path / f"reports/real/x-validation-p-{arm}.json").write_text(json.dumps({"models": models}), "utf-8")
+    with pytest.raises(KeyError):  # reports without pages cannot be compared
+        build.real_check("p", {"family": second, "artifact": "new"}, None)
+    assert "--partner" not in ran[0] and ran[1][-4:] == ("--partner", "a", "--partner", "new")
+
+    # the evaluation of the finished candidate
+    build.plan = {"models": [{"name": "partner"}], "pipeline_evaluation": dict.fromkeys(
+        ("layout_dataset", "pages_dataset", "tables_dataset"), "d")}
+    build.dataset_dir = lambda name: tmp_path / name
+    build.run = lambda args, log_name: ran.append(args[1]) or "{}"
+    build.mark = lambda *_: None
+    for family, version, expected in ((first, "new", "['new', 'b']"), ("strataocr-layout-seg", "l", "None")):
+        build.state["steps"] = {"model:partner": {"family": family, "version": version, "artifact": "dir"}}
+        build.pipeline_eval()
+        assert f"partner_ref={expected}" in ran[-1]
+
+
+@pytest.mark.parametrize("used", [["new"], ["b"], ["new", "b", "b"], ["old", "b"], []])
+def test_a_verdict_about_other_partners_than_the_requested_ones_is_refused(monkeypatch, tmp_path, used):
+    """The evaluation runs the candidate's own code. Older code takes one --partner and silently uses the last."""
+    from types import SimpleNamespace
+
+    from strataocr.evaluation import pagetext_eval
+    from strataocr.registry import checkpoint, registry
+
+    first, second = "strataocr-recognition-partner", "strataocr-recognition-partner-2"
+    active = {first: {"version": "old"}, second: {"version": "b"}}
+    monkeypatch.setattr(registry, "ModelRegistry", lambda root: SimpleNamespace(
+        active=active.get, find_version=lambda version: {"checkpoint_sha256": version}))
+    monkeypatch.setattr(checkpoint, "read_provenance", lambda d: SimpleNamespace(checkpoint_sha256=d.split("/")[-1]))
+    group = {"books": 1, "cer": {"delta": -0.1, "ci95": [-0.2, -0.1]}, "word_recall": {}, "verdict": "better"}
+    monkeypatch.setattr(pagetext_eval, "compare_page_reports",
+                        lambda a, b: {"dataset": "d", "groups": {"overall": group}})
+    artifact = tmp_path / "new"
+    artifact.mkdir()
+    build = RCBuild.__new__(RCBuild)
+    build.artifacts, build.rc_dir, build.repo, build.log = "unused", tmp_path, tmp_path, lambda _: None
+    build.plan = {"real_evaluation": {"manifest": "m.yaml"}}
+    read_by = {"real-p-active": ["old", "b"], "real-p-rc": used}
+
+    def cli(*args, log_name):
+        names = ["recognizer_partner", *(f"recognizer_partner_{n}" for n in range(2, 9))]
+        report = {"models": {"recognizer": {"checkpoint_sha256": "r"}} | {
+            name: {"checkpoint_sha256": sha} for name, sha in zip(names, read_by[log_name], strict=False)}}
+        path = tmp_path / f"reports/real/x-validation-{log_name.removeprefix('real-')}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report), encoding="utf-8")
+
+    build.cli = cli
+    rc = {"family": first, "artifact": str(artifact)}
+    with pytest.raises(ValidationFailed, match="requested partners"):
+        build.real_check("p", rc, active[first])
+    read_by["real-p-rc"] = ["b", "new"]
+    assert build.real_check("p", rc, active[first])["verdict"] == "better"
+
+
+@pytest.mark.parametrize("verdict", ["better", "within_noise", "worse", None])
+@pytest.mark.parametrize("rule", ["strict", "prefer_traceable", "real_first"])
+@pytest.mark.parametrize("family", ["strataocr-recognition-partner", "strataocr-recognition-partner-2",
+                                    "strataocr-doc-classifier"])
+def test_a_first_partner_needs_a_proven_gain_on_real_pages(monkeypatch, tmp_path, family, rule, verdict):
+    """The pipeline works without it and every page takes longer with it. Other first models have nothing to beat."""
+    from types import SimpleNamespace
+
+    from strataocr.registry import registry
+    from strataocr.release.candidate import redecide
+
+    partner, activated = "partner" in family, []
+    if not partner:
+        verdict = None  # no page evaluation for the other models
+    real = verdict and {"verdict": verdict, "split": "d:validation", "cer": {"delta": 0.0, "ci95": [0.0, 0.0]}}
+    monkeypatch.setattr(RCBuild, "real_check", lambda *_: real)  # None: no real evaluation in the plan
+    monkeypatch.setattr(registry, "ModelRegistry", lambda root: SimpleNamespace(
+        active=lambda family: None, get=lambda *_: {"artifact_dir": str(tmp_path)},
+        activate=lambda family, version, actor: activated.append(version)))
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(yaml.safe_dump({"name": "rc0", "replacement_rule": rule, "models": [
+        {"name": "m", "evaluate": [{"manifest": "m.yaml"}], "non_inferiority_margin": 0.01}]}))
+    build = RCBuild(tmp_path, plan, tmp_path)
+    build.rc_dir, build.state = tmp_path, {"steps": {"model:m": {"family": family, "version": "v", "artifact": "a"}}}
+
+    def cli(*args, log_name):
+        if args[:2] == ("models", "activate"):
+            activated.append(args[2])
+        return json.dumps({"metrics": {"accuracy": 0.9, "strict": {"overall": {"cer": 0.04}}}})
+
+    build.cli = cli
+    build.compare_and_activate()
+    expected = ["v"] if verdict == "better" or not partner else []
+    assert activated == expected and build.state["steps"]["compare"][0]["activated"] is bool(expected)
+    activated.clear()
+    [row] = redecide(tmp_path, tmp_path, apply=True)  # the same from the recorded comparison
+    assert activated == expected and row["applied"] is bool(expected), row

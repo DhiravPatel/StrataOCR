@@ -934,6 +934,47 @@ def test_worker_hot_reloads_after_activation(tiny_models, tmp_path):
     assert state.get_pipeline() is not first  # activation changed: reloaded
 
 
+def test_worker_reloads_when_the_active_word_counts_change(tiny_models, tmp_path, monkeypatch):
+    """Two workers of one server must not read with different language models (ADR-0047), and an activation while the
+    models load must not be missed."""
+    import shutil
+
+    from strataocr.api.worker import WorkerConfig, _ChildState
+    from strataocr.core.hashing import sha256_file
+    from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.preprocessing.input import InputLimits
+    from strataocr.recognition.word_counts import FORMAT, activate_counts, counts_dir
+
+    art = tmp_path / "art"
+    art.mkdir()
+    shutil.copy(tiny_models["artifacts"] / "registry.sqlite", art)
+    for name in ("old-v1", "old-v2"):
+        out = counts_dir(art, name)
+        out.mkdir(parents=True)
+        (out / "en.tsv").write_text(f"{name[:3]}\t2\n", encoding="utf-8")
+        (out / "counts.json").write_text(json.dumps({"format": FORMAT, "files": {
+            "en": {"sha256": sha256_file(out / "en.tsv")}}}), encoding="utf-8")
+    state = _ChildState(WorkerConfig(artifacts=str(art), device="cpu", limits=InputLimits(), document_timeout_s=60))
+    first = state.get_pipeline()
+    assert first.cfg.word_counts == "" and state.get_pipeline() is first
+    activate_counts(art, "old-v1")
+    second = state.get_pipeline()
+    assert second.cfg.word_counts == "old-v1" and state.get_pipeline() is second
+
+    load = OCRPipeline.from_registry
+
+    def slow_load(*args, **kwargs):
+        pipe = load(*args, **kwargs)
+        activate_counts(art, "old-v2")  # someone activates another set before this worker is ready
+        return pipe
+
+    activate_counts(art, None)
+    with monkeypatch.context() as m:
+        m.setattr(OCRPipeline, "from_registry", slow_load)
+        assert state.get_pipeline().cfg.word_counts == ""
+    assert state.get_pipeline().cfg.word_counts == "old-v2"
+
+
 # ----------------------------------------------------------------------------- profiles, partial jobs, retry
 FINAL = ("succeeded", "partial", "failed", "cancelled")
 
@@ -1015,7 +1056,7 @@ def test_profiles_with_real_models(api, done_job, tiny_pages_dataset):
         final = wait_job(c, h, r.json()["data"]["id"])
         assert final["status"] == "succeeded", final
         res = c.get(f"/api/v1/ocr/jobs/{final['id']}/result", headers=h).json()["data"]
-        assert res["profile"] == name and res["schema_version"] == "1.5"
+        assert res["profile"] == name and res["schema_version"] == "1.6"
     r = c.post("/api/v1/ocr/preview?profile=fast", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
     assert r.status_code == 200 and r.json()["data"]["profile"] == "fast"
     assert c.post("/api/v1/ocr/preview?profile=x", headers=h,

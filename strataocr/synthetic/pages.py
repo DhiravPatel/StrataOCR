@@ -56,6 +56,7 @@ from strataocr.synthetic.degrade import (
 from strataocr.synthetic.fonts import DEFAULT_FONT_DIR, DEFAULT_INVENTORY, FontRegistry, require_complex_shaping
 from strataocr.synthetic.render import render_mask_with_baseline, segment_runs, shear_mask, to_uint8
 from strataocr.synthetic.words import WordSampler
+from strataocr.synthetic.worn import worn_page
 
 GENERATOR_ID = f"strataocr.synthetic.pages {__version__} r2"  # r2: hash-seed-independent font draws
 SPLIT_ORDER = ("test", "validation", "train")
@@ -157,6 +158,10 @@ class PagesConfig(_Cfg):
     # (synthetic/oldprint.py): old spellings (Telugu arasunna, Malayalam dot reph and u endings) and old letter forms
     # (Hindi old a, Gujarati two-piece o). Own RNG stream; unset leaves every earlier dataset byte-identical.
     old_print: float | None = Field(None, ge=0, le=1)
+    # Per-page probability of worn letterpress and book-scan tones (synthetic/worn.py). On such a page they replace
+    # ``print_realism`` and the photometric degradations; rotation and perspective stay. Own RNG stream; unset leaves
+    # every earlier dataset byte-identical.
+    worn_print: float | None = Field(None, ge=0, le=1)
     workers: int = Field(4, ge=1, le=32)
 
     @field_validator("layouts")
@@ -173,7 +178,7 @@ class PagesConfig(_Cfg):
 # Optional fields added after datasets were published: omitted from the recorded/hashed config while unset, so those
 # datasets keep their generator_config_sha256 (the RC builder compares it) and their bytes.
 _ADDED_OPTIONAL = ("font_inventory", "print_realism", "letter_spacing", "oblique", "syllables", "layout_classes",
-                   "long_s", "vertical_text", "text", "old_print")
+                   "long_s", "vertical_text", "text", "old_print", "worn_print")
 
 
 def config_dict(cfg: BaseModel) -> dict:
@@ -1560,12 +1565,16 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
     bg = rng.uniform(0.82, 1.0)
     ink_level = rng.uniform(0.0, 0.35)
     print_ops: list[str] = []
-    if cfg.print_realism:
+    wrng = np.random.default_rng([cfg.seed, split_idx, index, 37])  # own stream: main draws unchanged
+    worn = bool(cfg.worn_print) and bool(wrng.random() < (cfg.worn_print or 0.0))
+    if cfg.print_realism and not worn:
         prng = np.random.default_rng([cfg.seed, split_idx, index, 11])  # own stream: main draws unchanged
         if prng.random() < cfg.print_realism:
             comp.ink, print_ops = print_realism(comp.ink, prng)
     img = bg + (ink_level - bg) * comp.ink
-    if cfg.print_realism:
+    if worn:
+        img, print_ops = worn_page(comp.ink, wrng)
+    elif cfg.print_realism:
         if prng.random() < 0.5 * cfg.print_realism:
             img, print_ops = paper_texture(img, prng), [*print_ops, "paper_texture"]
         if prng.random() < 0.3 * cfg.print_realism:
@@ -1576,6 +1585,8 @@ def render_page(cfg_dict: dict, split_idx: int, index: int) -> tuple[np.ndarray,
         deg.weights = {**deg.weights, "rotate": 3.0, "perspective": 1.0, "shear": 0.0}
     else:
         deg.weights = {k: v for k, v in deg.weights.items() if k not in ("rotate", "perspective", "shear")}
+    if worn:  # the scan is already degraded: only turn or tilt the page
+        deg.weights = {k: v for k, v in deg.weights.items() if k in ("rotate", "perspective")}
     img, ops, matrix = degrade(img, rng, deg, allow_geometric=allow_geo)
     h, w = img.shape
     regions = []

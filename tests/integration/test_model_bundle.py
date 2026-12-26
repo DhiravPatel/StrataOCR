@@ -91,3 +91,31 @@ def test_corrupt_registry_or_manifest_is_an_integrity_error(tiny_models, tmp_pat
         (tmp_path / "b" / MANIFEST).write_text(bad)
         with pytest.raises(IntegrityError):
             verify_bundle(tmp_path / "b")
+
+
+def test_the_active_word_counts_are_shipped_and_checked(tiny_models, tmp_path):
+    import json
+
+    from strataocr.core.hashing import sha256_file
+    from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.recognition.word_counts import FORMAT, activate_counts, active_counts, counts_dir
+
+    src = tmp_path / "artifacts"
+    shutil.copytree(tiny_models["artifacts"], src)
+    counts = counts_dir(src, "tiny-v1")
+    counts.mkdir(parents=True)
+    (counts / "en.tsv").write_text("the\t5\ncat\t1\n", encoding="utf-8")
+    (counts / "counts.json").write_text(json.dumps(
+        {"format": FORMAT, "files": {"en": {"sha256": sha256_file(counts / "en.tsv")}}}), encoding="utf-8")
+    assert create_bundle(src, tmp_path / "without")["word_counts"] is None  # not active: not shipped
+    assert not (tmp_path / "without/word-counts").exists()
+
+    activate_counts(src, "tiny-v1")
+    out = tmp_path / "with"
+    assert create_bundle(src, out)["word_counts"] == "tiny-v1" == active_counts(out)
+    assert verify_bundle(out)["ok"]
+    assert OCRPipeline.from_registry(out, device="cpu").cfg.word_counts == "tiny-v1"
+
+    (out / "word-counts/active.json").unlink()
+    with pytest.raises(IntegrityError, match="missing"):
+        verify_bundle(out)

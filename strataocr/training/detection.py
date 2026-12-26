@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -18,12 +19,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from torch.utils.data import DataLoader, Dataset
 
 from strataocr.core.device import detect_device
-from strataocr.core.env import git_commit, runtime_versions
+from strataocr.core.env import one_commit, run_commits, runtime_versions
 from strataocr.core.errors import ValidationFailed
 from strataocr.core.hashing import sha256_json
 from strataocr.core.io import atomic_write_json, safe_join
 from strataocr.data.manifest import PageRecord, load_manifest, manifest_data_root
-from strataocr.data.validate import validate_dataset
+from strataocr.data.validate import ValidationReport
+from strataocr.data.validation_memory import StartChecks
 from strataocr.detection.geometry import polygon_area, rect_of, shrink_distance
 from strataocr.detection.inference import prepare_page
 from strataocr.detection.model import (
@@ -43,7 +45,7 @@ from strataocr.registry.checkpoint import export_artifact, load_training_state, 
 from strataocr.registry.provenance import DatasetRef
 from strataocr.training.config import ExperimentCfg, TrainingCfg
 from strataocr.training.data import EpochKeyedBatches, split_key
-from strataocr.training.recognition import _lr_lambda, _StopFlag, seed_everything
+from strataocr.training.recognition import _lr_lambda, _StopFlag, best_validation_of, seed_everything
 from strataocr.training.tracker import ExperimentTracker
 
 
@@ -82,6 +84,10 @@ class DetDataCfg(_Cfg):
     # Share of training crops turned by 90 degrees (half each way), so the detector learns sideways words (T-097). 0 =
     # off, no RNG draw, and left out of the recorded config.
     rotate90_probability: float = Field(default=0.0, ge=0.0, le=1.0)
+    # Pages with a longer side are first brought to this size, as the detector sees them at inference
+    # (evaluation.max_side); scale_range comes on top. Needed for real scans, whose letters are about twice as large
+    # as those of the synthetic pages. None = off, left out of the recorded config.
+    page_max_side: int | None = Field(default=None, ge=256)
 
 
 class DetEvalCfg(_Cfg):
@@ -173,13 +179,16 @@ class DetPageDataset(Dataset):
             raise ValidationFailed(f"cannot decode page {r.id}")
         rng = np.random.default_rng([self.seed, epoch, i])
         s = rng.uniform(*self.cfg.data.scale_range)
+        if self.cfg.data.page_max_side:
+            s *= min(1.0, self.cfg.data.page_max_side / max(gray.shape))
         img = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
         polys = [np.array(reg.polygon, np.float64) * s for reg in r.regions if reg.level == "word"]
         ign = [reg.ignore for reg in r.regions if reg.level == "word"]
         c = self.cfg.data.crop_size
         h, w = img.shape
-        if polys and rng.random() < 0.8:
-            cx, cy = polys[int(rng.integers(0, len(polys)))].mean(axis=0)
+        words = [p for p, g in zip(polys, ign, strict=True) if not g]  # ignore regions teach nothing
+        if words and rng.random() < 0.8:
+            cx, cy = words[int(rng.integers(0, len(words)))].mean(axis=0)
             x0 = int(np.clip(cx - rng.uniform(0, c), 0, max(0, w - c)))
             y0 = int(np.clip(cy - rng.uniform(0, c), 0, max(0, h - c)))
         else:
@@ -223,18 +232,24 @@ class DetectionTrainer:
     model: Any
     model_cfg: Any
     train_ds: Any
+    reports: dict[str, dict[str, Any]]
 
     def _loss(self, logits: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         return detection_loss(logits, target, mask)
 
-    def __init__(self, cfg: DetectionTrainConfig, *, repo_root: Path | None = None, run_dir: Path | None = None):
+    def __init__(self, cfg: DetectionTrainConfig, *, repo_root: Path | None = None, run_dir: Path | None = None,
+                 full_validation: bool = False):
+        """``full_validation``: see ``RecognitionTrainer``."""
         self.cfg = cfg
+        self.full_validation = full_validation
         self.root = repo_root or Path.cwd()
         self.config_dict = cfg.model_dump(mode="json")
         if not self.config_dict.get("data", {}).get("extra_train_manifests", True):
             del self.config_dict["data"]["extra_train_manifests"]  # unset: keep earlier recipes' config hash
         if not self.config_dict.get("data", {}).get("rotate90_probability", True):
             del self.config_dict["data"]["rotate90_probability"]
+        if self.config_dict.get("data", {}).get("page_max_side", 0) is None:
+            del self.config_dict["data"]["page_max_side"]
         self.config_sha = sha256_json(self.config_dict)
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         self.run_id = run_dir.name if run_dir else f"{cfg.experiment.name}-{stamp}"
@@ -242,6 +257,18 @@ class DetectionTrainer:
 
     def _path(self, p: str) -> Path:
         return (self.root / p).resolve()
+
+    def _validated(self, sources: Iterable[tuple[str, str]]) -> Iterator[tuple[str, str, ValidationReport]]:
+        """Check the dataset of each (manifest, split) and record its report. The caller refuses one that failed."""
+        sources = list(sources)
+        d = self.cfg.data
+        checks = StartChecks([self._path(m) for m, _ in sources], purpose=d.license_purpose,
+                             verify_images=d.verify_images, full=self.full_validation,
+                             artifacts=self._path(self.cfg.experiment.artifact_root))
+        for manifest, split in sources:
+            report, check = checks.check(self._path(manifest))
+            self.reports[f"{manifest}:{split}"] = {**report.to_dict(), "check": check}
+            yield manifest, split, report
 
     def build(self) -> None:
         cfg = self.cfg
@@ -252,15 +279,11 @@ class DetectionTrainer:
             raise ValidationFailed("mixed_precision is only validated on CUDA")
         self.dataset_refs, self.reports = [], {}
         extra = list(getattr(cfg.data, "extra_train_manifests", []))
-        for manifest, split in (
+        for manifest, split, rep in self._validated((
             (cfg.data.train_manifest, cfg.data.train_split),
             *((m, cfg.data.train_split) for m in extra),
             (cfg.data.validation_manifest, cfg.data.validation_split),
-        ):
-            rep = validate_dataset(
-                self._path(manifest), purpose=cfg.data.license_purpose, verify_images=cfg.data.verify_images
-            )
-            self.reports[f"{manifest}:{split}"] = rep.to_dict()
+        )):
             if not rep.passed:
                 raise ValidationFailed(
                     f"dataset {manifest} failed validation (fail closed): "
@@ -339,6 +362,8 @@ class DetectionTrainer:
         self.sched.load_state_dict(s["scheduler"])
         self.step, self.epoch, self.batch_in_epoch = int(s["step"]), int(s["epoch"]), int(s["batch_in_epoch"])
         self.best_metric = None if float(s["best_metric"]) < 0 else float(s["best_metric"])
+        if self.best_metric is not None:
+            self.best_validation = best_validation_of(path)
         torch.set_rng_state(s["torch_rng"])
         self.elapsed_before = float(s.get("elapsed_seconds", 0.0))
 
@@ -386,6 +411,7 @@ class DetectionTrainer:
             self.best_metric = val["f_score"]
             self.best_validation = {**val, "step": self.step}
             save_weights(self.run_dir / "checkpoints" / "best.safetensors", self.model.state_dict())
+            atomic_write_json(self.run_dir / "checkpoints" / "best_validation.json", self.best_validation)
 
     def train(self, *, resume: bool = False, dry_run: bool = False):
         from strataocr.training.recognition import TrainResult
@@ -398,10 +424,13 @@ class DetectionTrainer:
             self.load_state(self.run_dir / "checkpoints" / "last.pt")
         atomic_write_json(self.run_dir / "config.json", self.config_dict)
         atomic_write_json(self.run_dir / "dataset_validation.json", self.reports)
+        commits = run_commits(self.run_dir)
+        self.code_version = one_commit(commits)
         env: dict[str, Any] = {
             "device": self.device_info.to_dict(),
             "versions": runtime_versions(),
-            "git_commit": git_commit(),
+            "git_commit": self.code_version,
+            "git_commits": commits,
         }
         atomic_write_json(self.run_dir / "environment.json", env)
         tracker.start(self.cfg.experiment.name, self.task_name, self.config_sha, self.device, env["git_commit"])
@@ -509,7 +538,7 @@ class DetectionTrainer:
             "datasets": [r.model_dump() for r in self.dataset_refs],
             "training_config": self.config_dict,
             "training_config_sha256": self.config_sha,
-            "git_commit": git_commit(),
+            "git_commit": self.code_version,
             "seed": self.cfg.experiment.seed,
             "framework_versions": runtime_versions(),
             "device": self.device_info.to_dict(),

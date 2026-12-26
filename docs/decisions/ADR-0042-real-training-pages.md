@@ -20,7 +20,10 @@ Widening this needs a new owner decision.
 
 ## Decision
 1. **Pages** (`strataocr dataset import-wikisource --training`, `data/wikisource_training.py`): pages proofread once or
-   twice, up to 100 books per language and 6 pages per book; one book in 20 is held out to watch the training. The site
+   twice, up to 100 books per language and 6 pages per book; about one title in 20 is held out to watch the training (since
+   2026-12-26 chosen by a hash of the title, so a new book does not move another one; later rounds pass `--keep-splits-from`
+   for every earlier set, and "train" wins when rounds disagree; a title whose new volumes are more than a tenth of a
+   language's books stays in training). The recognizer trainer leaves out of validation every book it trains on. The site
    allows about ten API requests a minute, so texts and scan details are asked for 50 at a time and cached. A word touched
    by wiki markup whose printed form is uncertain becomes `*` and is never a label.
 2. **Words** (`strataocr dataset align-pages`, `data/page_alignment.py`): our own pipeline places the words; the
@@ -31,7 +34,7 @@ Widening this needs a new owner decision.
    No other OCR software is involved.
 3. **Two guards against leaking the evaluation set:** books are blocked by title without digits and punctuation, in any
    volume or file type; and a page is dropped when more than 5 % of its four-word sequences occur in the evaluation set,
-   whatever its book is called.
+   whatever its book is called. Both guards check the evaluation files against the manifest and stop when they do not match.
 4. The word set passes `dataset validate --purpose training-commercial` and carries `attribution.jsonl` with page, history,
    scan and author for every page used.
 
@@ -69,8 +72,8 @@ te 0.196. Malayalam and Telugu remain far behind.
 Next (T-109): more pages per book, words placed by the better reader (fewer skipped pages), and a partner trained the same way.
 
 ## Round 2 (T-109, session 42, 2026-12-22/23)
-12,108 pages (12 per book, up to 160 books per language), placed by the RC10 reader: 10,128 training pages, about 785,000
-word crops. `rec-v18-real2` (109,398 steps) against RC10 on real validation, both with the page-direction margin
+10,685 pages (12 per book, up to 160 books per language; 10,128 for training), placed by the RC10 reader: 795,420 word
+crops (759,027 for training). 1,789 of these pages gave no crops; they were cut in round 3 (`strata-train-words-r3b-*`). `rec-v18-real2` (109,398 steps) against RC10 on real validation, both with the page-direction margin
 (ADR-0043): 0.1011 → **0.0959**, −0.0051 [−0.0071, −0.0032], word recall 0.762 → 0.775, eight languages better, none worse.
 1,360 pages were skipped as "turned" only because of the small deskew angle; from now on only quarter turns are skipped.
 RC11 (`configs/release/rc11.yaml`) builds it together with a partner trained the same way.

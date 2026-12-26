@@ -167,13 +167,43 @@ class StrataRecNet(nn.Module):
             t = x.shape[1]
             if widths is not None:
                 lengths = torch.clamp(self.output_lengths(widths), max=t).cpu()
-                packed = nn.utils.rnn.pack_padded_sequence(x, lengths, batch_first=True, enforce_sorted=False)
-                out, _ = self.seq(packed)
-                x, _ = nn.utils.rnn.pad_packed_sequence(out, batch_first=True, total_length=t)
+                if x.device.type == "mps":
+                    x = bilstm_by_length(self.seq, x, lengths)
+                else:
+                    packed = nn.utils.rnn.pack_padded_sequence(x, lengths, batch_first=True, enforce_sorted=False)
+                    out, _ = self.seq(packed)
+                    x, _ = nn.utils.rnn.pad_packed_sequence(out, batch_first=True, total_length=t)
             else:
                 x, _ = self.seq(x)
         logits = self.head(self.dropout(x))
         return logits.log_softmax(-1).transpose(0, 1)
+
+
+def bilstm_by_length(lstm: nn.LSTM, x: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
+    """What a bidirectional ``lstm`` gives for sequences of these ``lengths`` packed together, zeros after each end.
+
+    MPS runs a packed batch one time step at a time, in many small operations. Here each direction is one whole-batch
+    call: the backward direction reads every sequence reversed within its own length, so trailing padding never
+    reaches a real position. Same weights and same mathematics as the packed call."""
+    b, t, _ = x.shape
+    ends = lengths.clone().to(x.device, non_blocking=True).unsqueeze(1)  # a blocking copy waits for all queued work
+    steps = torch.arange(t, device=x.device).expand(b, t)
+    inside = steps < ends
+    turned = torch.where(inside, ends - 1 - steps, steps).unsqueeze(-1)
+    mask = inside.unsqueeze(-1)
+    zero = x.new_zeros(1, b, lstm.hidden_size)
+    for layer in range(lstm.num_layers):
+        if layer and lstm.dropout:
+            x = nn.functional.dropout(x, lstm.dropout, lstm.training)
+        halves = []
+        for suffix in ("", "_reverse"):
+            names = ("weight_ih", "weight_hh", "bias_ih", "bias_hh")
+            weights = [getattr(lstm, f"{n}_l{layer}{suffix}") for n in names]
+            y = x if not suffix else x.gather(1, turned.expand(-1, -1, x.shape[2]))
+            y = torch._VF.lstm(y, (zero, zero), weights, True, 1, 0.0, lstm.training, False, True)[0]
+            halves.append(y if not suffix else y.gather(1, turned.expand(-1, -1, y.shape[2])))
+        x = torch.cat(halves, dim=2) * mask
+    return x
 
 
 def count_parameters(model: nn.Module) -> int:

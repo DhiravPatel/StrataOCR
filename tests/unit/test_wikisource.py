@@ -23,7 +23,10 @@ from strataocr.data.wikisource import (
     write_dataset,
 )
 from strataocr.data.wikisource_training import (
+    MIN_BOOKS,
+    assign_splits,
     import_training_language,
+    kept_splits,
     page_image_url,
     title_batches,
     wikitext_lines,
@@ -40,6 +43,21 @@ HTML = (
 
 def test_page_lines_extracts_visible_body_text_only():
     assert page_lines(HTML) == ["(८८)", "सकता। जो निंदक अविचारसे", "दूसरी पंक्ति"]
+
+
+def test_font_size_codes_of_a_template_are_not_text():
+    assert page_lines("<p>fs125కూచిపూడి వారి</p><p>fs100 (1922)</p><p>fs150</p><p>a fs125 b</p>") == [
+        "కూచిపూడి వారి", "(1922)", "a fs125 b"]
+
+
+def test_printed_footnotes_stay_and_their_marks_go():
+    """The list is class "references", its texts "reference-text"; "reference" alone is the mark in the running text."""
+    body = ('<div class="pagetext"><p>The density of population<sup id="cite_ref-1" class="reference"><a href="#n">[1]'
+            '</a></sup> varies.<span class="reference plainlinks">[2]</span></p><div class="mw-references-wrap">'
+            '<ol class="references"><li id="n"><span class="mw-cite-backlink"><a href="#cite_ref-1">↑</a></span> '
+            '<span class="reference-text">Gilman, <i>Socialism</i>, p. 30.</span></li></ol></div>'
+            '<p class="noprint">hidden</p></div>')
+    assert page_lines(body) == ["The density of population varies.", "Gilman, Socialism, p. 30."]
 
 
 def test_editorial_boxes_linking_to_user_or_project_pages_are_dropped():
@@ -162,6 +180,76 @@ def test_evaluation_books_are_blocked_by_title(tmp_path):
         import_training_language("hi", tmp_path, tmp_path / "c", 1, 1, set())
 
 
+BOOKS = [f"Book of {a}{b}ing.pdf" for a in "bcdfghklm" for b in ("ann", "ell", "ill", "oon", "umm")]
+
+
+def test_new_books_do_not_move_the_others_to_another_split():
+    """The old rule was the position of a book: one book more moved every later one."""
+    sides, note = assign_splits("en", BOOKS, {})
+    assert note is None and 1 <= list(sides.values()).count("validation") <= 6
+    for k in range(len(BOOKS)):
+        fewer, _ = assign_splits("en", BOOKS[:k] + BOOKS[k + 1:], {})
+        moved = {f for f in fewer if fewer[f] != sides[f]}
+        assert not moved or sides[BOOKS[k]] == "validation"  # only a language left without one takes another book
+
+
+def test_earlier_splits_are_carried_forward(tmp_path):
+    sides, _ = assign_splits("en", BOOKS, {})
+    turned = {f"en:{f}": "train" if s == "validation" else "validation" for f, s in sides.items()}
+    assert assign_splits("en", BOOKS, turned)[0] == {f: turned[f"en:{f}"] for f in BOOKS}
+    assert assign_splits("en", BOOKS, {k.replace("en:", "hi:"): v for k, v in turned.items()})[0] == sides
+
+    def earlier(name, **books):
+        root = tmp_path / name
+        root.mkdir()
+        recs = {split: [_record(root, "hi", "यह एक पुरानी किताब है", f"hi:{b}.pdf", f"{name}{b}") for b in names]
+                for split, names in books.items()}
+        return write_dataset(root, recs, [], "train-set", "0.1.0", training="test" not in books)
+
+    one, two = earlier("one", train=["A"], validation=["B", "C"]), earlier("two", train=["B"], validation=["A", "D"])
+    want = {"hi:A.pdf": "train", "hi:B.pdf": "train", "hi:C.pdf": "validation", "hi:D.pdf": "validation"}
+    assert kept_splits([one, two]) == want == kept_splits([two, one])  # "train" wins in either order
+    assert kept_splits([]) == {}
+    with pytest.raises(ValidationFailed, match="test split"):
+        kept_splits([earlier("evaluation", validation=["E"], test=["F"])])
+
+
+def test_volumes_of_one_title_stay_together():
+    volumes = [f"Session Laws, vol. {k}.pdf" for k in range(1, 5)]
+    sides, _ = assign_splits("en", [*BOOKS, *volumes], {})
+    assert len({sides[v] for v in volumes}) == 1
+    for split in ("train", "validation"):  # a new volume goes where the known ones are
+        sides, _ = assign_splits("en", [*BOOKS, *volumes], {f"en:{volumes[0]}": split})
+        assert {sides[v] for v in volumes} == {split}
+    known = {f"en:{volumes[0]}": "validation", f"en:{volumes[1]}": "train"}
+    assert assign_splits("en", volumes, known)[0] == {volumes[0]: "validation", **dict.fromkeys(volumes[1:], "train")}
+    digits = [f"33A1{k:03d}.pdf" for k in range(400)]  # the letters of a catalogue number are no title
+    assert set(assign_splits("en", digits, {})[0].values()) == {"train", "validation"}
+
+
+def test_a_language_with_enough_books_gets_a_validation_book():
+    train = [f for f, s in assign_splits("en", BOOKS, {})[0].items() if s == "train"]
+    for n in range(MIN_BOOKS, len(train)):  # the hash alone holds none of these out
+        sides, note = assign_splits("en", train[:n], {})
+        assert note is None and list(sides.values()).count("validation") == 1
+    sides, note = assign_splits("en", train[:MIN_BOOKS - 1], {})
+    assert set(sides.values()) == {"train"} and "only 10 books" in note
+    sides, note = assign_splits("en", train, {f"en:{f}": "train" for f in train})
+    assert set(sides.values()) == {"train"} and "already in training" in note
+    laws = [f"Session Laws, vol. {k}.pdf" for k in range(30)]
+    sides, _ = assign_splits("en", [*train, *laws], {})
+    assert {sides[f] for f in laws} == {"train"}  # too much of the language to be held out
+    sides, _ = assign_splits("en", [*train, *laws], {f"en:{laws[0]}": "validation"})  # also after one volume was
+    assert sides[laws[0]] == "validation" and {sides[f] for f in laws[1:]} == {"train"}
+
+
+def test_kept_splits_are_only_for_training_sets(tmp_path, capsys):
+    from strataocr.cli.main import main
+
+    assert main(["dataset", "import-wikisource", "--out", str(tmp_path / "o"), "--keep-splits-from", "m.yaml"]) != 0
+    assert "--training" in capsys.readouterr().err and not (tmp_path / "o").exists()
+
+
 def test_wikitext_keeps_printed_words_and_marks_doubtful_ones():
     src = ("<noinclude><pagequality level='3' user='X' />{{rh|4|Title|}}</noinclude>{{c|{{larger|'''Chapter I'''}}}}\n"
            ":It was {{SIC|teh|the}} [[w:Dog|dog]] of&nbsp;Mr. [[Smith]].<ref>A ''note''.</ref> {{gap}}So lo{{ls}}t, "
@@ -217,4 +305,9 @@ def test_training_import_filters_books(tmp_path, monkeypatch):
     assert all("/page7-960px-" in u for u in urls)
     assert rep.rejected["evaluation_book"] == 1 and rep.rejected["not_public_domain"] == 2
     assert rep.rejected["not_proofread_now"] == 1
-    assert len(calls) == 5  # one for the wiki, one per quality level, one for all scans, one for all texts
+    assert rep.note and "only 2 books" in rep.to_dict()["note"]
+    kept, _ = import_training_language("hi", tmp_path, tmp_path / "c", 10, 5, {"godan"},
+                                       earlier={"hi:Once.pdf": "validation"})
+    assert {k: {r["meta"]["scan_file"] for r in v} for k, v in kept.items()} == {
+        "train": {"Free.pdf"}, "validation": {"Once.pdf"}}
+    assert len(calls) == 10  # per import: one for the wiki, one per quality level, one for all scans, one for all texts
