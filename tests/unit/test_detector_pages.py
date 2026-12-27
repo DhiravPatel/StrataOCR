@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -11,10 +12,17 @@ import cv2
 import numpy as np
 import pytest
 
+from strataocr.cli.main import build_parser
 from strataocr.core.errors import IntegrityError, ValidationFailed
 from strataocr.core.hashing import sha256_file
 from strataocr.data import detector_pages
-from strataocr.data.detector_pages import build_detector_pages, clean_region, labelled_pages, pick_pages
+from strataocr.data.detector_pages import (
+    build_detector_pages,
+    clean_region,
+    labelled_pages,
+    pick_pages,
+    reader_config,
+)
 from strataocr.data.manifest import DatasetManifest, Region, dump_manifest, load_manifest
 from strataocr.data.validate import validate_dataset
 from strataocr.pipeline.ocr import PipelineConfig
@@ -158,7 +166,7 @@ def test_a_run_from_before_a_new_optional_stage_continues_while_the_stage_is_off
         _build(source, _Reader(source.pages, stop_after=1))
     path = source.tmp / ".out.partial/settings.json"
     stored = json.loads(path.read_text("utf-8"))
-    for name in ("second_look_pad", "second_look_max_score", "vertical_min_aspect", "lm_letters"):
+    for name in ("second_look_pad", "second_look_max_score", "vertical_min_aspect", "lm_letters", "join_line_ends"):
         del stored["pipeline"][name]  # the version that started the run did not know them; word counts are off
     without = {k: v for k, v in stored["pipeline"].items() if k != "gutter_short_side"}  # this one is on now
     cut = PipelineConfig(second_look_pad=0.3)
@@ -281,6 +289,12 @@ def test_ignore_regions_are_left_out_of_the_training_loss(source):
     assert detection_loss(other, target[None], mask[None]).item() > a
 
 
+def test_loader_workers_get_arrays_not_record_objects(source):
+    ds = DetPageDataset(_build(source, _Reader(source.pages)), "train", _config("m"), 0)
+    assert all(p.polys.shape == (len(p.ignore), 4, 2) for _, p in ds.items)
+    assert len(pickle.dumps(ds.items)) < 200 * sum(len(p.ignore) for _, p in ds.items)
+
+
 def test_crops_are_centred_on_words_not_on_ignored_areas(tmp_path, source, monkeypatch):
     """A page with a drawing has far more ignore regions than words."""
     word = Region(polygon=[(700, 300), (760, 300), (760, 330), (700, 330)], level="word")
@@ -307,8 +321,55 @@ def test_large_scans_are_trained_at_the_size_the_detector_sees(source):
     assert word_height(page_max_side=2000) == word_height()
 
 
-def test_an_unset_page_size_keeps_the_config_hash(source, tmp_path):
+def test_unset_options_keep_the_config_hash(source, tmp_path):
     plain = DetectionTrainer(_config("m"), repo_root=tmp_path).config_dict["data"]
-    assert "page_max_side" not in plain
+    assert not {"page_max_side", "extra_validation_manifests"} & set(plain)
     assert DetectionTrainer(_config("m", page_max_side=1280), repo_root=tmp_path).config_dict["data"][
         "page_max_side"] == 1280
+
+
+def test_the_checkpoint_is_chosen_by_all_validation_sets(source, tmp_path, monkeypatch):
+    """Generated pages come first, real ones second: a later step that is only better on the first set loses."""
+    manifest = _build(source, _Reader(source.pages))
+    cfg = _config(manifest, crop_size=128, batch_size=1, extra_validation_manifests=[str(manifest)])
+    cfg.experiment.output_dir = cfg.experiment.artifact_root = str(tmp_path / "exp")
+    cfg.experiment.smoke_test = True
+    cfg.model.channels, cfg.model.fpn_channels = [8, 8, 8, 8, 8], 8
+    t = cfg.training
+    t.device, t.max_steps, t.eval_interval_steps, t.checkpoint_interval_steps, t.warmup_steps = "cpu", 2, 1, 1, 1
+    real, seen = DetectionTrainer._validate_pages, []
+    scores = iter([0.6, 0.8, 0.9, 0.2])
+
+    def pages(self, root, records):
+        seen.append(real(self, root, records)["pages"])
+        return {**real(self, root, records), "f_score": next(scores)}
+
+    monkeypatch.setattr(DetectionTrainer, "_validate_pages", pages)
+    result = DetectionTrainer(cfg, repo_root=tmp_path).train()
+    assert seen == [1, 1, 1, 1] and result.best_metric == pytest.approx(0.7) and result.validation["step"] == 1
+    assert [r["f_score"] for r in result.validation["by_set"]] == [0.6, 0.8]
+    assert "true_positives" not in result.validation  # the counts of one set beside the mean of all would mislead
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_only_recipes_with_several_validation_sets_pad_their_pages(source, tmp_path, extra):
+    """Older recipes must choose the same checkpoint as before, so they see their pages as they are."""
+    manifest = str(_build(source, _Reader(source.pages)))
+    cfg = _config(manifest, extra_validation_manifests=[manifest] if extra else [])
+    cfg.model.channels, cfg.model.fpn_channels, cfg.training.device = [8, 8, 8, 8, 8], 8, "cpu"
+    trainer = DetectionTrainer(cfg, repo_root=tmp_path)
+    trainer.build()
+    sizes = []
+    trainer.model.register_forward_pre_hook(lambda _, x: sizes.append(tuple(x[0].shape[-2:])))
+    trainer.validate()
+    assert sizes == ([(1280, 1280)] * 2 if extra else [(416, 928)])
+
+
+def test_other_readers_and_options_for_labelling():
+    cfg = reader_config(word_counts="old-books-v2")
+    assert cfg.word_counts == "old-books-v2" and cfg.attach_dandas is False
+    with pytest.raises(ValidationFailed, match="no_such_option"):
+        reader_config(no_such_option=1)
+    args = build_parser().parse_args(["dataset", "label-pages", "--manifest", "m", "--out", "o", "--id", "i",
+                                      "--recognizer", "9", "--partner", "a", "--partner", "b", "--set", "lm_scale=2"])
+    assert (args.recognizer, args.partner, args.set) == ("9", ["a", "b"], ["lm_scale=2"])

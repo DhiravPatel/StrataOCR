@@ -42,6 +42,9 @@ The product contract is `docs/StrataOCR_Master_Engineering_Specification.md`. Re
 - Release candidates are built with `strataocr release build-rc --plan configs/release/<rc>.yaml`. It trains in a clean
   `git worktree` of HEAD under `artifacts/rc/<name>-<commit>/`, so edits in the main checkout never touch an RC.
   Long builds run detached: `nohup ... &`, log in `artifacts/logs/`. The build is resumable (`state.json`).
+- RC12: write `COMMIT=<commit>` into `artifacts/logs/rc12.env`, then `python3 artifacts/logs/start.py artifacts/logs/rc12.log bash artifacts/logs/run-rc12.sh`
+  (`CHECK=1 bash artifacts/logs/run-rc12.sh` only looks). Stop it once with `pkill -TERM -f 'strataocr release build-rc --plan .*rc12'`. After newer commits
+  a build goes on only with `release build-rc --commit <its commit>`, which also takes the plan from that commit.
 - The RC replaces an active model only if it is at least as good on the same held-out split. Stable promotion stays a human decision.
 - Synthetic datasets must be byte-reproducible across processes: never iterate sets/dicts in an order that feeds RNG
   draws (see ADR-0008 amendment and `tests/unit/test_hashseed_reproducibility.py`).
@@ -52,6 +55,7 @@ The product contract is `docs/StrataOCR_Master_Engineering_Specification.md`. Re
 `make synthetic-pages-smoke | train-detection-smoke`; CLI: `.venv/bin/strataocr --help`.
 `make benchmark | onnx-export | lock | audit | sbom | release-check | release-rc | studio-e2e | docker-build | openapi` (`openapi` after any API change; add a note to the changelog in `docs/api/README.md`).
 Real evaluation (ADR-0026, evaluation-only data): `strataocr dataset import-wikisource [--offline]`, then `strataocr evaluate-pages --manifest datasets/real/strata-real-wikisource/manifest.yaml --split validation|test`. Analyse and tune on `validation` only; `test` is for the final number. Candidates: `evaluate-pages --recognizer <dir> --label x --out-dir benchmarks/reports/real/candidates`, then `strataocr compare-pages A.json B.json` (paired over books).
+`evaluate-pages --variants FILE.yaml` reads several variants in one go (ADR-0052); its reports carry no speed figures. `bash artifacts/logs/gpu-check.sh` checks on 4 pages that sharing changes nothing.
 References (ADR-0049): `strataocr dataset repair-references --version 0.3.0` builds a new version from 0.2.0, the cache and
 `configs/datasets/wikisource-reference-review.yaml` (offline). `evaluate-pages` keeps its readings in `artifacts/page-texts/`;
 `strataocr rescore-pages FILE --manifest M` scores them against another version without a model. Never compare numbers of different dataset versions.

@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import subprocess  # noqa: S404 - fixed argv, no shell
 import sys
 from pathlib import Path
 
 from strataocr import __version__
+from strataocr.core.errors import ValidationFailed
+
+# Set by a release build for its trainings: the commit their code must be (ADR-0019).
+EXPECTED_COMMIT = "STRATAOCR_EXPECTED_COMMIT"
+GIT_TIMEOUT_S = 60  # on a busy host a status takes seconds, and "unknown" would make a finished training unreleasable
 
 
 def git_commit(repo: str | Path | None = None) -> str:
@@ -16,14 +22,14 @@ def git_commit(repo: str | Path | None = None) -> str:
     cwd = str(repo) if repo else str(Path(__file__).resolve().parents[2])
     try:
         sha = subprocess.run(  # noqa: S603,S607
-            ["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True, timeout=5, check=True
+            ["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=True
         ).stdout.strip()
         dirty = subprocess.run(  # noqa: S603,S607
             ["git", "status", "--porcelain", "--untracked-files=no"],
             cwd=cwd,
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=GIT_TIMEOUT_S,
             check=True,
         ).stdout.strip()
         return f"{sha}-dirty" if dirty else sha
@@ -43,6 +49,9 @@ def run_commits(run_dir: Path) -> list[str]:
     except (OSError, ValueError, KeyError):
         pass  # a new run
     now = git_commit()
+    wanted = os.environ.get(EXPECTED_COMMIT)
+    if wanted and {*seen, now} != {wanted}:
+        raise ValidationFailed(f"a release needs one clean commit: expected {wanted}, found {', '.join([*seen, now])}")
     return seen if now in seen else [*seen, now]
 
 

@@ -17,12 +17,15 @@ from pathlib import Path
 
 from strataocr.core.errors import Cancelled, InputRejected
 
+HANG_S = 600  # far longer than any test waits, also on an overloaded computer
+KILLED_WITHIN_S = 150  # so a job that ended by then was killed, not finished
+
 
 class _Blocking:
     """Cooperative: waits until the job's cancel event is set (never returns a result)."""
 
     def process_bytes(self, data, *, cancel, **kw):
-        cancel.wait(60)
+        cancel.wait(HANG_S)
         raise Cancelled("job cancelled")
 
 
@@ -30,7 +33,7 @@ class _Stubborn:
     """Ignores cancellation (simulates a long uninterruptible model call)."""
 
     def process_bytes(self, data, *, cancel, **kw):
-        time.sleep(60)
+        time.sleep(HANG_S)
         raise Cancelled("unreachable")
 
 
@@ -55,7 +58,7 @@ class _Spinning:
     """Burns CPU without checking cancellation (exercises RLIMIT_CPU)."""
 
     def process_bytes(self, data, *, cancel, **kw):
-        end = time.monotonic() + 60
+        end = time.monotonic() + HANG_S
         x = 0
         while time.monotonic() < end:
             x += 1
@@ -96,9 +99,9 @@ class _SpawnsGrandchild:
     """Starts a long-lived grandchild (like the PDF rasterizer) and then hangs."""
 
     def process_bytes(self, data, *, cancel, **kw):
-        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        p = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({HANG_S})"])
         grandchild_pid_file(os.getppid()).write_text(str(p.pid))
-        time.sleep(60)
+        time.sleep(HANG_S)
         raise Cancelled("unreachable")
 
 

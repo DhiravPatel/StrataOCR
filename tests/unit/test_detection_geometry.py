@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 import torch
 
-from strataocr.detection.geometry import order_clockwise, polygon_area, polygon_iou, shrink_distance, unshrink
+from strataocr.detection.geometry import (
+    covered_share,
+    order_clockwise,
+    polygon_area,
+    polygon_iou,
+    shrink_distance,
+    unshrink,
+)
 from strataocr.detection.model import DetectorConfig, StrataDetNet
 from strataocr.detection.postprocess import boxes_from_probability
 from strataocr.evaluation.detection_metrics import DetectionAccumulator
@@ -62,6 +69,21 @@ def test_detection_metrics_matching():
     acc.add(gt, pred)
     r = acc.result()
     assert (r["true_positives"], r["false_positives"], r["false_negatives"]) == (1, 2, 1)
+
+
+def test_a_box_over_several_ignore_regions_is_not_a_false_positive():
+    """page_boxes covers one unsure word with several rectangles."""
+    def box(x0, x1):
+        return np.array([[x0, 0], [x1, 0], [x1, 20], [x0, 20]], float)
+
+    parts = [box(100, 140), box(140, 160), box(160, 200)]
+    assert covered_share(box(100, 200), parts) == pytest.approx(1.0)
+    assert covered_share(box(80, 180), parts) == pytest.approx(0.8)
+    assert covered_share(box(0, 50), parts) == 0.0 and covered_share(box(0, 50), []) == 0.0
+    acc = DetectionAccumulator()
+    acc.add([box(0, 60)], [box(0, 60), box(100, 200), box(30, 130)], parts)
+    r = acc.result()
+    assert (r["true_positives"], r["false_positives"], r["false_negatives"]) == (1, 1, 0)
 
 
 def test_detector_forward_and_loss_gradients():

@@ -59,7 +59,7 @@ def export_result(result: OCRResult, fmt: str, table_index: int = 0) -> tuple[by
             if p.error:
                 parts.append(f"> page failed: {p.error.code}")
             for b in p.blocks:
-                parts.append("\n".join(ln.text for ln in b.lines))
+                parts.append(b.text)
         return ("\n\n".join(parts) + "\n").encode("utf-8"), "text/markdown; charset=utf-8"
     if fmt == "csv":
         buf = io.StringIO()
@@ -116,7 +116,7 @@ def export_result(result: OCRResult, fmt: str, table_index: int = 0) -> tuple[by
                     attrs = f' class="{_html.escape(_ID_UNSAFE.sub("_", b.type))}"'
                     if b.type == "footnote":
                         attrs += ' role="note"'
-                    parts.append(f"<{tag}{attrs}>" + "<br>".join(_html.escape(ln.text) for ln in b.lines) + f"</{tag}>")
+                    parts.append(f"<{tag}{attrs}>" + _html.escape(b.text).replace("\n", "<br>") + f"</{tag}>")
             parts.append("</section>")
         return ("\n".join(parts) + "\n").encode("utf-8"), "text/html; charset=utf-8"
     if fmt == "table_csv":

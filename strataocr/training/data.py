@@ -23,6 +23,7 @@ from torch.utils.data import Dataset, Sampler
 from strataocr.core.errors import ValidationFailed
 from strataocr.core.io import safe_join
 from strataocr.data.manifest import LineRecord, load_manifest, manifest_data_root
+from strataocr.preprocessing.input import read_gray
 from strataocr.recognition.model import TIME_STRIDE
 from strataocr.recognition.tokenizer import Tokenizer
 from strataocr.synthetic.degrade import DegradationConfig, degrade
@@ -205,10 +206,7 @@ class LineDataset(Dataset):
         i, epoch = split_key(key)
         epoch = self.epoch if epoch is None else epoch
         r = self.records[i]
-        path = safe_join(self.root, r.image)
-        gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-        if gray is None:
-            raise ValidationFailed(f"cannot decode image for record {r.id}")
+        gray = read_gray(safe_join(self.root, r.image))
         img = gray.astype(np.float32) / 255.0
         if self.augment is not None:
             rng = np.random.default_rng([self.seed, epoch, i])

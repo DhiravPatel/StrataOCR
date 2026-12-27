@@ -45,3 +45,8 @@ rule. First models of other families are activated as before.
 The real check runs the code of the release candidate's own worktree. Worktrees made before the third reader was added take
 one `--partner` and silently use the last of several. After the evaluation, the partner checksums in the report must therefore
 be exactly the requested ones; otherwise the decision stops with an error.
+
+## Amendment 2 (2026-12-27): settings of the real evaluation, and the collapse rule per model
+
+`real_evaluation.options` (e.g. `{word_counts: old-books-v2}`) are pipeline settings that both sides are read with; the decision records them. RC12 is judged with the word counts that will be served.
+`block_on_collapse` can also be set for one model and must be true or false. Reason: RC11's partner reads real pages better, but Malayalam went from 5 to 11 wrong characters of 1,102 on generated words. Replayed, a margin of 0.02 alone does not activate it, because the collapse rule still blocks. The default stays `true`; changing it is an owner decision.

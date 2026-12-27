@@ -71,7 +71,7 @@ FINGERPRINTED = {
     "attach_dandas", "min_line_score", "edge_mark_score", "orientation_min_letters", "danda_strokes",
     "det_split_tall", "skip_outside_page", "layout_min_area", "gutter_split", "row_merge_width",
     "region_merge_overlap", "region_merge_types", "region_merge_line_share", "region_column_order", "column_gap",
-    "topological_order", "second_look_pad", "second_look_max_score", "dark_ground_area",
+    "topological_order", "second_look_pad", "second_look_max_score", "dark_ground_area", "strip_words",
 }
 
 

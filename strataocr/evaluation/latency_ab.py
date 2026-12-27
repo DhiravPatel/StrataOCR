@@ -111,11 +111,11 @@ def recognizer_latency_ab(
     max_batches: int = 20,
     out_file: Path | None = None,
 ) -> dict:
-    import cv2
     import torch
 
     from strataocr.core.io import atomic_write_json, safe_join
     from strataocr.data.validate import validate_dataset
+    from strataocr.preprocessing.input import read_gray
     from strataocr.recognition.inference import Recognizer
     from strataocr.training.data import load_line_records
 
@@ -124,12 +124,7 @@ def recognizer_latency_ab(
     if not validate_dataset(Path(manifest), purpose="evaluation").passed:
         raise ValidationFailed("benchmark dataset failed validation")
     root, records = load_line_records(Path(manifest), split, batch_size * max_batches)
-    images = []
-    for r in records:
-        img = cv2.imread(str(safe_join(root, r.image)), cv2.IMREAD_GRAYSCALE)
-        if img is None:
-            raise ValidationFailed(f"cannot decode {r.id}")
-        images.append(img)
+    images = [read_gray(safe_join(root, r.image)) for r in records]
     batches = [images[i : i + batch_size] for i in range(0, len(images), batch_size)]
     batches = [b for b in batches if len(b) == batch_size] or batches  # equal-sized batches when possible
     rec_a, rec_b = Recognizer.from_artifact(art_a, device), Recognizer.from_artifact(art_b, device)

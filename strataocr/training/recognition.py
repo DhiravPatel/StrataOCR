@@ -65,6 +65,7 @@ from strataocr.training.tracker import ExperimentTracker
 # Steps on MPS that may be under way while the next one is prepared. Two cover a slow batch or a busy CPU.
 STEPS_IN_FLIGHT = 2
 TRIM_EVERY_STEPS = 2000  # least distance between two emptyings of the GPU cache
+SAME_STOP_S = 5.0  # signals this close together are one stop; a later one ends the training without saving
 
 
 def seed_everything(seed: int) -> None:
@@ -86,6 +87,7 @@ class TrainResult:
 class _StopFlag:
     def __init__(self) -> None:
         self.stop = False
+        self.asked_at = 0.0
         self._prev: dict[int, object] = {}
 
     def __enter__(self) -> _StopFlag:
@@ -95,9 +97,11 @@ class _StopFlag:
         return self
 
     def _handle(self, signum, frame) -> None:  # noqa: ARG002
-        if self.stop:
+        # One stop can arrive twice: from the terminal or session itself, and passed on by a release build.
+        if self.stop and time.monotonic() - self.asked_at > SAME_STOP_S:
             raise KeyboardInterrupt
-        self.stop = True
+        if not self.stop:
+            self.stop, self.asked_at = True, time.monotonic()
 
     def __exit__(self, *exc) -> None:
         for sig, handler in self._prev.items():

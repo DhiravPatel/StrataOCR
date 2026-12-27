@@ -54,6 +54,8 @@ Each ADR has sections: Status, Context, Alternatives, Decision, Rationale, Conse
 | [0048](ADR-0048-validation-memory.md) | A training start reuses a passed validation of unchanged files | Accepted |
 | [0049](ADR-0049-fairer-references.md) | Fairer references for the real evaluation set (version 0.3.0) | Accepted; both splits reviewed, no score yet |
 | [0050](ADR-0050-light-text-on-dark.md) | Read light text on a dark ground (dark headers, table heads, posters) | Proposed; built, off, no official run yet |
+| [0051](ADR-0051-strip-reading.md) | Read strips of neighbouring words as one more vote | Proposed; built and checked, off, no official run yet |
+| [0052](ADR-0052-evaluate-variants.md) | Several variants are evaluated at once and share model results | Proposed; no official run yet |
 
 ## Process
 1. Copy the section layout from an existing ADR; use the next number.

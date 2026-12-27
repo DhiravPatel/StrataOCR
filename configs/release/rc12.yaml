@@ -1,9 +1,16 @@
-# Release candidate 12 (prepared 2026-12-26, NOT built). Build only from a clean commit:
-#   nohup caffeinate -i .venv/bin/strataocr release build-rc --plan configs/release/rc12.yaml > artifacts/logs/rc12-build.log 2>&1 &
+# Release candidate 12 (prepared 2026-12-26, NOT built). Build only from a clean commit, with artifacts/logs/run-rc12.sh: it
+# waits for the results the plan rests on, checks what can be known before, and goes on after a stop. By hand:
+#   strataocr release build-rc --plan configs/release/rc12.yaml [--commit <commit, to go on after newer commits>]
+# With --commit this plan is read from that commit, not from the checkout.
 # Round 3 of real words and worn print (T-113, T-115, T-120): the wide recognizer (rec-v20-wide recipe) and a second
 # reader trained on the same words. If rec-v20-wide does not beat rec-v19-wide on REAL validation, change the base first.
-# Each model is compared with the served pipeline on REAL validation; a significantly worse one is never activated, and
-# the partner needs the owner's decision on its synthetic margin (NEXT_SESSION.md).
+# The partner is trained first: it is shorter, no experiment has shown yet what it gains, and it can be tried beside
+# rec-v20-wide (evaluate-pages --recognizer --partner) while the recognizer trains. It is judged last, beside the new one.
+# Both sides of each REAL validation are read with the word counts that will be served (ADR-0047). A significantly worse
+# model is never activated.
+# OWNER, partner: against the served RC9 partner (0.030 on generated words) RC11's was +0.0150 worse at most, and Malayalam
+# went from 5 to 11 wrong characters of 1,102. Either one keeps a partner back although it reads real pages better. To let
+# real pages decide, set BOTH below: non_inferiority_margin: 0.02 and block_on_collapse: false.
 # strata-synth-crops-v7-worn and the real training words are used as they are in the main checkout.
 # AFTER activation: activate the word counts, refit the calibration, time the pages on a quiet host, read test ONCE on both
 # versions of the references (ADR-0049).
@@ -12,7 +19,10 @@ smoke_test: false
 activate_if_better: true
 block_on_collapse: true
 replacement_rule: real_first
-real_evaluation: {manifest: datasets/real/strata-real-wikisource/manifest.yaml, split: validation}
+real_evaluation:
+  manifest: datasets/real/strata-real-wikisource/manifest.yaml
+  split: validation
+  options: {word_counts: old-books-v2}
 datasets:
   - {base: configs/synthetic/pages-smoke.yaml, id: strata-synth-pages-r2, version: 0.2.0}
   - {base: configs/synthetic/layout-smoke.yaml, id: strata-synth-layout-r2, version: 0.2.0}
@@ -23,8 +33,15 @@ datasets:
   - {base: configs/synthetic/tables-v3-heldout.yaml, id: strata-synth-tables-v3-heldout-rc3, version: 0.1.0,
      overrides: {seed: 91347}}
 models:
-  - name: recognizer
-    base: configs/recognition/v20-wide.yaml
+  # T-116, only if det-v6-real wins on REAL validation:
+  # - name: detector
+  #   base: configs/detection/v6-real.yaml
+  #   non_inferiority_margin: 0.02
+  #   evaluate:
+  #     - {dataset: strata-synth-pages-r2, split: test}
+  #     - {manifest: datasets/synthetic/strata-synth-pages-v3-book/manifest.yaml, split: test}
+  - name: partner
+    base: configs/recognition/v21-partner.yaml
     non_inferiority_margin: 0.01
     evaluate: &held_out
       - {dataset: strata-synth-crops-v2-r9, split: test}
@@ -32,8 +49,8 @@ models:
       - {dataset: strata-synth-crops-v3-r9, split: test}
       - {dataset: strata-synth-crops-v4-r9, split: test}
       - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
-  - name: partner
-    base: configs/recognition/v21-partner.yaml
+  - name: recognizer
+    base: configs/recognition/v20-wide.yaml
     non_inferiority_margin: 0.01
     evaluate: *held_out
 pipeline_evaluation:

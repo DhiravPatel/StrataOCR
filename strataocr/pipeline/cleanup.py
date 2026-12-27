@@ -11,8 +11,12 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
-from strataocr.core.unicode import script_histogram
+from strataocr.core.unicode import dominant_script, normalize, script_histogram
+
+if TYPE_CHECKING:
+    from strataocr.pipeline.reading_order import Box
 
 DANDA_SCRIPTS = frozenset(("Devanagari", "Bengali", "Gurmukhi"))
 # Gurmukhi is left out of danda_attachments: its books here mostly print the danda attached already, and joining the
@@ -24,6 +28,13 @@ CUT_SCRIPTS = frozenset(("Tamil", "Telugu", "Kannada", "Malayalam"))
 # Two pieces of one word are closer than this x the word height (the median gap is near 0); joining words that stand
 # further apart did more harm than good on real pages, whatever the word counts say.
 CUT_GAP = 0.2
+# Words printed over a line end (chosen on half of the books of 60 held-out pages, ADR-0045). Without a hyphen only
+# books in ``CUT_SCRIPTS`` cut them.
+HYPHENS = "-\u2010\u2011"
+HYPHEN_LIKE = ".:;?\u2013\u2014"  # dashes, and what the reader takes a hyphen for now and then
+HYPHEN_GAIN = 0.0  # a printed hyphen goes when the word counts find the word without it likelier than its two parts
+# A cut word stands at the right margin. A line that ends further from it, in line heights, just ends there (verse).
+LINE_END_GAP = 1.0
 _END = r"(?=[\"'”’)]*$)"
 # "II" is left alone (Roman numeral); "I" alone is far more often a danda in these scripts.
 _DANDA = (
@@ -97,6 +108,50 @@ def cut_words(texts: Sequence[str], gaps: Sequence[float], line_script: str | No
             before += texts[n]
         else:
             before = texts[n]
+    return out
+
+
+def _own_words(first: str, second: str) -> bool:
+    """True for a word that is said twice ("ghar-ghar") and for a capital inside a word ("Anglo-Saxon")."""
+    a, b = ("".join(c for c in x.lower() if unicodedata.category(c)[0] in "LM") for x in (first, second))
+    return a == b or (second[0].isupper() and not (first + second).isupper())
+
+
+def _over_line_end(left: str, right: str, join_gain: Callable[[str, str], float | None],
+                   min_gain: float) -> str | None:
+    """The whole word when ``left``, the last of a line, goes on as ``right`` in the next one, else None."""
+    mark = left[-1] if left[-1] in HYPHENS + HYPHEN_LIKE else ""
+    start = left.removesuffix(mark)
+    gain = join_gain(start, right)
+    if gain is None:
+        return None
+    own = _own_words(start, right)
+    whole = normalize(start + right)  # the two halves of one vowel sign can meet at the cut
+    if mark and mark in HYPHENS:
+        return whole if gain > HYPHEN_GAIN and not own else left + right
+    if gain <= min_gain or own:
+        return None
+    cut = mark not in right if mark else dominant_script(left) in CUT_SCRIPTS  # not initials: "i." "e."
+    return whole if cut else None
+
+
+def line_end_words(lines: Sequence[Sequence[str]], boxes: Sequence[Box],
+                   join_gain: Callable[[str, str], float | None], min_gain: float) -> dict[int, str]:
+    """The words of a block that are printed over a line end: {line: the whole word} for every line whose last word goes
+    on in the next one. ``lines``: their words, ``boxes``: where they are; ``join_gain`` as in ``cut_words``.
+
+    A printed hyphen joins the two parts and stays, as in "well-known", unless the word is known better without it.
+    Without a hyphen, or with a mark that may be one, the word counts decide (``min_gain``)."""
+    out: dict[int, str] = {}
+    margin = max((b.x1 for b in boxes), default=0.0)
+    for n in range(len(lines) - 1):
+        box, below = boxes[n], boxes[n + 1]
+        if (box.x1 < margin - LINE_END_GAP * box.h or below.cy < box.y1 or below.x1 <= box.x0  # beside it, not below
+                or (n - 1 in out and len(lines[n]) == 1)):  # it already is the end of a word
+            continue
+        whole = _over_line_end(lines[n][-1], lines[n + 1][0], join_gain, min_gain)
+        if whole is not None:
+            out[n] = whole
     return out
 
 

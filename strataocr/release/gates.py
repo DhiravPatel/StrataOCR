@@ -24,6 +24,7 @@ REQUIRED_FAMILIES = ("strataocr-recognition-ctc", "strataocr-detection-seg")
 OPTIONAL_FAMILIES = ("strataocr-layout-seg", "strataocr-doc-classifier", "strataocr-table-split",
                      *PARTNER_FAMILY_NAMES)
 MAX_EVIDENCE_AGE_DAYS = 30
+TESTS_TIMEOUT_S = 5400  # below the two hours a release build waits for the whole check
 
 
 @dataclass
@@ -156,13 +157,16 @@ def _run_tests(repo: Path) -> Gate:
         "tests/security",
         "tests/integration",
     ]
-    proc = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=3600)  # noqa: S603
-    tail = (proc.stdout.strip().splitlines() or ["(no output)"])[-1]
+    try:
+        proc = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=TESTS_TIMEOUT_S)  # noqa: S603
+        passed, tail = proc.returncode == 0, (proc.stdout.strip().splitlines() or ["(no output)"])[-1]
+    except subprocess.TimeoutExpired:  # a busy host: the other gates still count
+        passed, tail = False, f"not finished after {TESTS_TIMEOUT_S / 60:.0f} minutes; run it on a quiet host"
     return Gate(
         "P1",
         "product",
         "unit, property, security and integration test suites pass",
-        "pass" if proc.returncode == 0 else "fail",
+        "pass" if passed else "fail",
         detail=tail,
     )
 

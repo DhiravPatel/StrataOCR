@@ -56,6 +56,15 @@ def test_the_gain_is_the_log_ratio_of_the_chances(lm):
     assert lm.join_gain("gaber", "lunzie") == pytest.approx(math.log(ratio))
 
 
+def test_a_very_long_unknown_word_has_a_gain_too(lm):
+    model = lm._script_model("Latin")
+    left, right = "xq" * 100, "qx" * 100  # e to the log of its chance is 0 as a float
+    assert math.exp(model.log_p(left + right)) == 0
+    share = math.log(len(model.seen) / (model.running + len(model.seen)))
+    assert lm.join_gain(left, right) == pytest.approx(
+        model.log_p(left + right) - model.log_p(left) - model.log_p(right) - share)
+
+
 @pytest.mark.parametrize(("left", "right"), [
     ("gaber-", "lunzie"), ("gaber", "-lunzie"), ("gaber.", "lunzie"), ("gaber", "“lunzie"),  # a mark at the cut
     ("gaber", "12"), ("gaber1", "lunzie"), ("గ్రంథా", "౧౨"), ("గ్రంథా౧", "లయో"), ("gaber", "ద్యమము"),

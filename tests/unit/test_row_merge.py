@@ -145,7 +145,7 @@ def test_settings_are_checked():
     cfg = pipeline_config_with({"row_merge_width": None, "min_line_score": None})
     assert cfg.row_merge_width is None and cfg.min_line_score is None
     for bad in ({"min_line_score": 1.0}, {"min_line_score": 0.0}, {"row_merge_width": 0.0}, {"gutter_short_side": 0.0},
-                {"join_cut_words": 0.0}):
+                {"join_cut_words": 0.0}, {"join_line_ends": 0.0}):
         with pytest.raises(ValueError):
             _check_config(pipeline_config_with(bad))
     assert PipelineConfig().min_line_score == 0.5

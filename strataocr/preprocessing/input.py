@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import io
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -138,11 +140,37 @@ def decode_document_with_text(data: bytes, limits: InputLimits) -> tuple[list[np
     return pages, [None] * len(pages)
 
 
+# The computer has too many files open: true for a moment, and no fault of the file. It once ended a training of days.
+_BUSY = frozenset({errno.EMFILE, errno.ENFILE})
+_BUSY_WAITS_S = (0.5, 1, 2, 5, 10, 20, 30, 60)
+
+
+def _read_when_free(path) -> bytes:
+    for wait in _BUSY_WAITS_S:
+        try:
+            with open(path, "rb") as fh:
+                return fh.read()
+        except OSError as exc:
+            if exc.errno not in _BUSY:
+                raise
+        time.sleep(wait)
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
 def read_gray(path) -> np.ndarray:
-    """Read a trusted local dataset image as grayscale uint8; raise instead of returning None."""
+    """Read a trusted local dataset image as grayscale uint8; raise instead of returning None. While the computer has
+    no open files left it waits, at most about two minutes; a missing or damaged image fails at once."""
     import cv2
 
     img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-    if img is None:
-        raise InputRejected(f"cannot decode image {getattr(path, 'name', path)}")
+    if img is None:  # OpenCV does not say why
+        name = getattr(path, "name", path)
+        try:
+            data = _read_when_free(path)
+        except OSError as exc:
+            raise InputRejected(f"cannot read image {name}: {exc.strerror}") from exc
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE) if data else None
+        if img is None:
+            raise InputRejected(f"cannot decode image {name}")
     return img

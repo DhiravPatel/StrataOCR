@@ -97,3 +97,20 @@ evidence):
 
 Activating the detector is left to the owner: running it from an automated session was refused by the environment's
 permission policy, and choosing the serving model is an owner decision.
+
+## Amendment (2026-12-27): a build that lasts longer than a day
+
+**Problem.** RC12 trains for about a day. A stop of the build did not reach the running training, a new commit in the main checkout silently started all trainings again, a slow `git status` (limit 5 s) could mark a finished model as `unknown`, and missing inputs showed up only after hours.
+
+**Decision.**
+- SIGINT and SIGTERM are passed on to the running step, and the build waits until it has saved itself. Signals within 5 s count as one stop. A step over its time limit gets 15 minutes to save itself before it is killed.
+- One build per RC directory (`build.lock`). Every step inherits the lock, so a training that outlived its build blocks the next one. The system frees the lock when the last holder ends, also after a crash.
+- `release build-rc --commit <commit>` builds that commit with the plan of that commit, also after newer commits. Without it, an unfinished RC of the same name with trainings is refused; `--commit HEAD` starts again.
+- `artifacts/logs/run-rc12.sh` also runs the build code itself from the checkout of the commit. A fault in the build code can still be repaired: the same command by hand uses the code of the main checkout.
+- Before the first training the build checks all manifests of the plan, its recipes and its pipeline evaluation, the real-evaluation settings, the word count set and 5 GB of free disk space (the script asks for 20 GB for a new build).
+- Trainings get the expected commit (`STRATAOCR_EXPECTED_COMMIT`) and refuse any other. Git may take 60 s, a checkout 600 s.
+- A decision and its pending activation are saved before the model is activated. Partners are always judged last, beside the recognizer that is active by then, whatever the training order.
+- A release test run longer than 90 minutes fails gate P1 instead of ending the build.
+- The report names the reason and the real validation of each decision.
+
+**Checked** with a complete small build on the CPU (builder) and a second one by an independent check: stopped in a training and in the comparisons, build and training killed hard, a model really activated. 2,244 replayed decisions of RC1 to RC11 are the same as before.

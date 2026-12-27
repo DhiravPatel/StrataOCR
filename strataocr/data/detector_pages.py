@@ -37,15 +37,18 @@ if TYPE_CHECKING:
     from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig
 
 PUBLIC_DOMAIN = "public domain"
-VALIDATION_SHARE = 10  # validation gets one tenth of the pages per language
+VALIDATION_SHARE = 50  # one validation page per 50 training pages: the detector trainer looks at 40 of them
 
 
-def reader_config() -> PipelineConfig:
+def reader_config(**options: Any) -> PipelineConfig:
     """Pipeline settings for labelling: dandas keep the box the detector gave them. The served pipeline joins a danda
     to the word before it, across a gap as wide as a word space, and the detector should not learn that."""
-    from strataocr.pipeline.ocr import PipelineConfig
+    from strataocr.pipeline.ocr import pipeline_config_with
 
-    return PipelineConfig(attach_dandas=False)
+    try:
+        return pipeline_config_with({"attach_dandas": False, **options})
+    except ValueError as exc:
+        raise ValidationFailed(str(exc)) from exc
 
 
 def _key(text: str) -> str:
@@ -150,7 +153,7 @@ def build_detector_pages(pages_manifest: Path, out: Path, pipe: OCRPipeline, dat
     """Write a ``strata-pages-jsonl`` set of word boxes from a training page-text set. Rerun to continue a stopped run.
 
     ``pipe``: a pipeline with ``reader_config()``. ``pages_per_language``: training pages read per language (validation:
-    a tenth); pages without good labels are left out afterwards. Pages that share running text with
+    one per 50); pages without good labels are left out afterwards. Pages that share running text with
     ``evaluation_manifest`` are dropped; a book of it is an error. ``skip_manifests``: earlier sets made by this
     function; the pages they kept are left out."""
     from strataocr.data.manifest import DatasetManifest, dump_manifest, load_manifest, manifest_data_root

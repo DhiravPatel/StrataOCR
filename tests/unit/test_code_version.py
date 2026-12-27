@@ -7,6 +7,7 @@ import json
 import pytest
 
 from strataocr.core import env
+from strataocr.core.errors import ValidationFailed
 
 A, B = "a" * 40, "b" * 40
 
@@ -32,3 +33,18 @@ def test_a_run_keeps_the_versions_it_was_worked_on_with(tmp_path, monkeypatch):
     text = json.dumps({"git_commit": env.one_commit(commits), "git_commits": commits})
     (tmp_path / "environment.json").write_text(text, encoding="utf-8")
     assert env.run_commits(tmp_path) == commits
+
+
+def test_a_release_training_stops_at_the_start_when_its_commit_is_not_the_expected_one(tmp_path, monkeypatch):
+    now = {"commit": A}
+    monkeypatch.setattr(env, "git_commit", lambda: now["commit"])
+    monkeypatch.setenv(env.EXPECTED_COMMIT, A)
+    assert env.run_commits(tmp_path) == [A]
+    for other in ("unknown", f"{A}-dirty", B):
+        now["commit"] = other
+        with pytest.raises(ValidationFailed, match="one clean commit"):
+            env.run_commits(tmp_path)
+    now["commit"] = A
+    (tmp_path / "environment.json").write_text(json.dumps({"git_commit": "unknown"}), encoding="utf-8")
+    with pytest.raises(ValidationFailed, match="one clean commit"):  # a resumed run that began without a known commit
+        env.run_commits(tmp_path)

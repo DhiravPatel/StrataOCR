@@ -2,8 +2,9 @@
 
 Protocol (docs/evaluation/detection-metrics.md): a prediction matches a ground-truth word if their
 convex-polygon IoU >= threshold (default 0.5); pairs are matched greedily by descending IoU, each GT and
-prediction at most once. Ground-truth regions marked ``ignore`` neither count as misses nor penalize
-predictions that match them. A "small" breakdown uses GT words with shorter side < 16 px.
+prediction at most once. Ground-truth regions marked ``ignore`` do not count as misses, and a prediction that lies
+mostly (>= the same threshold) in them is not counted as wrong: one word may be covered by several ignore regions
+(data/page_boxes.py). A "small" breakdown uses GT words with shorter side < 16 px.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from strataocr.detection.geometry import polygon_iou, rect_of
+from strataocr.detection.geometry import covered_share, polygon_iou, rect_of
 
 SMALL_SIDE_PX = 16
 
@@ -51,9 +52,10 @@ class DetectionAccumulator:
             self.ious.append(iou)
         unmatched_preds = [j for j in range(len(preds)) if j not in used_p]
         if ignore:
-            unmatched_preds = [
-                j for j in unmatched_preds if not any(polygon_iou(preds[j], ig) >= self.iou_threshold for ig in ignore)
-            ]
+            low, high = np.array([g.min(axis=0) for g in ignore]), np.array([g.max(axis=0) for g in ignore])
+            unmatched_preds = [j for j in unmatched_preds if covered_share(preds[j], [
+                ignore[k] for k in np.flatnonzero((low < preds[j].max(axis=0)).all(axis=1)
+                                                  & (high > preds[j].min(axis=0)).all(axis=1))]) < self.iou_threshold]
         tp, fn, fp = len(used_g), len(gts) - len(used_g), len(unmatched_preds)
         small_gt = small_tp = 0
         for i, g in enumerate(gts):

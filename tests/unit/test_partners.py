@@ -284,7 +284,7 @@ def test_the_pipeline_asks_for_the_second_look_of_the_right_words():
     pipe = _pipeline(main, PipelineConfig(word_counts="", second_look_pad=0.5, page_script_min_share=0.5))
     boxes = [SimpleNamespace(polygon=np.array([[5, 5], [5 + w, 5], [5 + w, 25], [5, 25]], float)) for w in (40, 50, 60)]
     page = np.full((60, 90), 255, np.uint8)
-    crops, recs = pipe._read(page, boxes)
+    crops, recs, _ = pipe._read(page, boxes)
     assert asked == [[(40, 40), (40, 50), (40, 60)]] and [c.shape for c in crops] == [(26, 40), (26, 50), (26, 60)]
     pipe.page_script = lambda texts: "Bengali"  # type: ignore[method-assign]
     recs[1].text = "কখ"

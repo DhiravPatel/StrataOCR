@@ -6,7 +6,6 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-import cv2
 import numpy as np
 import torch
 
@@ -18,6 +17,7 @@ from strataocr.core.io import atomic_write_json, safe_join
 from strataocr.data.manifest import load_manifest
 from strataocr.data.validate import validate_dataset
 from strataocr.evaluation.metrics import evaluate_pairs
+from strataocr.preprocessing.input import read_gray
 from strataocr.recognition.inference import PREPROCESSING_VERSION, Recognizer
 from strataocr.training.data import load_line_records
 
@@ -80,12 +80,7 @@ def evaluate_recognizer(
         if ds.id == manifest.dataset.id and split in ds.splits_used:
             raise ValidationFailed(f"split {split!r} of {ds.id} was used for training/validation of this model")
     root, records = load_line_records(manifest_path, split, max_samples)
-    images = []
-    for r in records:
-        img = cv2.imread(str(safe_join(root, r.image)), cv2.IMREAD_GRAYSCALE)
-        if img is None:
-            raise ValidationFailed(f"cannot decode {r.id}")
-        images.append(img)
+    images = [read_gray(safe_join(root, r.image)) for r in records]
 
     # Warm-up (excluded from timing), then timed batched inference.
     rec.recognize(images[: min(len(images), batch_size)], batch_size=batch_size, beam_width=beam_width,

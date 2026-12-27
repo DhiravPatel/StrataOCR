@@ -13,24 +13,33 @@ Steps (each recorded in ``<rc_dir>/state.json``; a rerun resumes after the last 
   5. comparison: evaluate the currently active model on the same held-out split; the RC replaces it only if it
      is at least as good on the primary metric, or (``replacement_rule: prefer_traceable``) non-inferior within a
      stated margin while replacing an untraceable model (no automatic *stable* promotion — a human decision); a
-     partner recognizer that replaces none needs a significant gain on real validation
+     partner recognizer that replaces none needs a significant gain on real validation. Partners come last, whatever
+     was trained first: they are judged beside the recognizer that is active by then
   6. pipeline evaluation with the RC models: E2E words + reading order, tables, fields, benchmark
   7. release-gate snapshot and a report (JSON + Markdown)
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import hashlib
 import json
+import os
 import shutil
+import signal
 import subprocess  # noqa: S404 - fixed argv, no shell
 import sys
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from strataocr.core.env import EXPECTED_COMMIT
 from strataocr.core.errors import ValidationFailed
 from strataocr.core.io import atomic_write_json, atomic_write_text
 
@@ -155,11 +164,15 @@ def validate_replacement_settings(plan: dict) -> None:
     if real is not None:
         if not isinstance(real, dict) or not real.get("manifest"):
             raise ValidationFailed("real_evaluation needs a manifest")
+        if not isinstance(real.get("options") or {}, dict):
+            raise ValidationFailed("real_evaluation: options must be pipeline settings, e.g. {word_counts: <name>}")
         if real.get("split", "validation") == "test":
             raise ValidationFailed("real_evaluation must not use a test split: it drives an activation decision")
     rule = plan.get("replacement_rule", "strict")
     if rule not in REPLACEMENT_RULES:
         raise ValidationFailed(f"replacement_rule must be one of {', '.join(REPLACEMENT_RULES)}")
+    if not all(isinstance(x.get("block_on_collapse", True), bool) for x in (plan, *plan.get("models", []))):
+        raise ValidationFailed("block_on_collapse must be true or false")  # an empty value would switch the rule off
     for m in plan.get("models", []):
         margin = m.get("non_inferiority_margin")
         if margin is None:
@@ -186,7 +199,8 @@ def replacement_decision(better: bool, evidence: dict | None, plan: dict, model:
     - ``first_partner``: a partner model (ADR-0041) whose family has no active model. It replaces nothing, so there is
       no metric to compare, and the pipeline works without it but every page takes longer with it. Under every rule
       only a significant gain on real validation activates it; without a real evaluation it stays off.
-    A significant collapse of a breakdown group blocks every path (unless ``block_on_collapse: false``)."""
+    A significant collapse of a breakdown group blocks every path (unless the plan or the model's own entry in it says
+    ``block_on_collapse: false``)."""
     rule = plan.get("replacement_rule", "strict")
     if rule not in REPLACEMENT_RULES:
         raise ValidationFailed(f"replacement_rule must be one of {', '.join(REPLACEMENT_RULES)}")
@@ -230,7 +244,7 @@ def replacement_decision(better: bool, evidence: dict | None, plan: dict, model:
     else:
         eligible = False
         reason = f"not non-inferior: paired CI95 worst-case change {bound:+.6f} exceeds margin {margin}"
-    blocked = bool(eligible and collapses and plan.get("block_on_collapse", True))
+    blocked = bool(eligible and collapses and model.get("block_on_collapse", plan.get("block_on_collapse", True)))
     if blocked:
         reason += "; blocked by a breakdown-group collapse"
     activate = bool(eligible and not blocked and plan.get("activate_if_better", True))
@@ -312,7 +326,7 @@ def _git(repo: Path, *args: str) -> str:
         capture_output=True,
         text=True,
         check=True,  # noqa: S603,S607
-        timeout=60,
+        timeout=600,  # a checkout on a busy host; one that breaks off leaves an RC directory that never builds
     ).stdout.strip()
 
 
@@ -355,16 +369,55 @@ def _dig(d: dict, path: tuple[str, ...]) -> Any:
     return d
 
 
+def _strings(node: Any) -> Iterator[str]:
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, (dict, list)):
+        for value in node.values() if isinstance(node, dict) else node:
+            yield from _strings(value)
+
+
+@contextlib.contextmanager
+def _stops_passed_to(proc: subprocess.Popen) -> Iterator[list[int]]:
+    """Pass a stop on to the running step instead of ending before it: a training saves its state first, and one that
+    outlives its build would be trained twice by the next one. Yields the signals received."""
+    stops: list[int] = []
+
+    def forward(signum: int, frame: object) -> None:  # noqa: ARG001
+        stops.append(signum)
+        proc.terminate()
+
+    previous: dict[signal.Signals, Any] = {}
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(ValueError):  # not in the main thread
+            previous[sig] = signal.signal(sig, forward)
+    try:
+        yield stops
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
 # A training step only stops here if it hangs: the wide recognizer needs 17 to 29 hours on a busy host (T-115), and a
 # stopped build resumes from its last checkpoint.
 TRAIN_TIMEOUT_S = 72 * 3600.0
+SAVE_TIMEOUT_S = 900.0  # what a step gets to save itself when its time is over; a validation may have to end first
+MIN_FREE_BYTES = 5 * 10**9  # an RC needs about 1 GB; swap files of a busy host can take the rest
+# Used after hours of training. Loaded at the start, so that edits of this checkout cannot mix two versions of the code.
+LATER_MODULES = ("registry.registry", "registry.checkpoint", "evaluation.compare", "evaluation.samples",
+                 "evaluation.pagetext_eval")
 
 
 class RCBuild:
-    def __init__(self, repo: Path, plan_path: Path, artifacts: Path, python: str | None = None):
+    def __init__(self, repo: Path, plan_path: Path, artifacts: Path, python: str | None = None,
+                 commit: str | None = None):
+        """``commit``: build this commit instead of HEAD, e.g. to go on with a build after new commits."""
         self.repo = repo.resolve()
+        self.wanted_commit = commit
+        self.lock: int | None = None
         self.plan_path = plan_path.resolve()
-        self.plan = yaml.safe_load(self.plan_path.read_text(encoding="utf-8"))
+        self.plan_text = self.plan_path.read_text(encoding="utf-8")
+        self.plan = yaml.safe_load(self.plan_text)
         self.artifacts = artifacts.resolve()
         self.python = python or sys.executable
         self.commit = ""
@@ -388,7 +441,8 @@ class RCBuild:
         self.state.setdefault("steps", {})[key] = value
         self.save()
 
-    def run(self, args: list[str], log_name: str, timeout: float = 4 * 3600, ok: tuple[int, ...] = (0,)) -> str:
+    def run(self, args: list[str], log_name: str, timeout: float = 4 * 3600, ok: tuple[int, ...] = (0,),
+            env: dict[str, str] | None = None) -> str:
         """Run ``python -m strataocr.cli.main ...`` (or ``python -c``) inside the clean worktree."""
         out = self.rc_dir / "logs" / f"{log_name}.log"
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -396,22 +450,33 @@ class RCBuild:
         stdout_path = self.rc_dir / "logs" / f"{log_name}.stdout"
         # stdout is streamed to a file (live progress for long trainings), then read back for the JSON result.
         with open(out, "w", encoding="utf-8") as fh, open(stdout_path, "w", encoding="utf-8") as so:
-            proc = subprocess.run(
-                [self.python, *args],
-                cwd=self.src,
-                stdout=so,
-                stderr=fh,  # noqa: S603
-                text=True,
-                timeout=timeout,
-            )
-        stdout = stdout_path.read_text(encoding="utf-8")
+            proc = subprocess.Popen(  # noqa: S603
+                [self.python, *args], cwd=self.src, stdout=so, stderr=fh, env=env and {**os.environ, **env},
+                pass_fds=() if self.lock is None else (self.lock,))
+            with _stops_passed_to(proc) as stops:
+                try:
+                    proc.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    proc.terminate()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=SAVE_TIMEOUT_S)
+                    proc.kill()
+                    proc.wait()
+                    raise ValidationFailed(f"step {log_name} did not end within {timeout / 3600:g} hours; "
+                                           f"see {out}") from None
         self.log(f"{log_name}: exit {proc.returncode} in {time.time() - t0:.0f}s")
+        if stops:
+            self.log(f"stopped during {log_name}; the same command goes on from here")
+            raise KeyboardInterrupt
+        stdout = stdout_path.read_text(encoding="utf-8")
         if proc.returncode not in ok:
             raise ValidationFailed(f"step {log_name} failed (exit {proc.returncode}); see {out}")
         return stdout
 
-    def cli(self, *args: str, log_name: str, timeout: float = 4 * 3600, ok: tuple[int, ...] = (0,)) -> str:
-        return self.run(["-m", "strataocr.cli.main", "--artifacts", str(self.artifacts), *args], log_name, timeout, ok)
+    def cli(self, *args: str, log_name: str, timeout: float = 4 * 3600, ok: tuple[int, ...] = (0,),
+            env: dict[str, str] | None = None) -> str:
+        return self.run(["-m", "strataocr.cli.main", "--artifacts", str(self.artifacts), *args], log_name, timeout, ok,
+                        env)
 
     @property
     def src(self) -> Path:
@@ -422,9 +487,14 @@ class RCBuild:
         # Everything that trains, evaluates or configures the RC comes from HEAD via a clean worktree. Local edits
         # in this checkout cannot affect it; they are recorded (orchestrator provenance) rather than blocking.
         dirty = _git(self.repo, "status", "--porcelain")
-        self.commit = _git(self.repo, "rev-parse", "HEAD")
+        self.commit = self._find_commit(self.wanted_commit or "HEAD")
+        if self.wanted_commit is not None:
+            self._use_plan_of_commit()
         self.rc_dir = self.artifacts / "rc" / f"{self.plan['name']}-{self.commit[:8]}"
+        if self.wanted_commit is None:
+            self._refuse_second_start()
         self.rc_dir.mkdir(parents=True, exist_ok=True)
+        self._take_lock()
         state_file = self.rc_dir / "state.json"
         self.state = (
             json.loads(state_file.read_text())
@@ -433,13 +503,76 @@ class RCBuild:
                 "name": self.plan["name"],
                 "commit": self.commit,
                 "started_at": datetime.now(UTC).isoformat(),
-                "plan_sha256": __import__("hashlib").sha256(self.plan_path.read_bytes()).hexdigest(),
+                "plan_sha256": hashlib.sha256(self.plan_text.encode("utf-8")).hexdigest(),
                 "orchestrator_checkout_dirty_files": dirty.splitlines()[:200],
             }
         )
-        shutil.copy2(self.plan_path, self.rc_dir / "plan.yaml")
+        atomic_write_text(self.rc_dir / "plan.yaml", self.plan_text)
         self.save()
         self.log(f"RC {self.plan['name']} at commit {self.commit}")
+
+    def _find_commit(self, name: str) -> str:
+        try:
+            return _git(self.repo, "rev-parse", "--verify", f"{name}^{{commit}}")
+        except subprocess.CalledProcessError as exc:
+            raise ValidationFailed(f"{name} is not a commit of {self.repo}") from exc
+
+    def _use_plan_of_commit(self) -> None:
+        """``--commit`` means the plan of that commit as well: the file in this checkout may belong to newer ones."""
+        try:
+            name = self.plan_path.relative_to(self.repo).as_posix()
+            self.plan_text = _git(self.repo, "show", f"{self.commit}:{name}") + "\n"
+        except (ValueError, subprocess.CalledProcessError):
+            return  # not a committed plan: the file counts
+        self.plan = yaml.safe_load(self.plan_text)
+        validate_replacement_settings(self.plan)
+
+    def _refuse_second_start(self) -> None:
+        """A new commit gives a new RC directory, and hours of training in the old one would silently start again."""
+        for other in sorted((self.artifacts / "rc").glob(f"{self.plan['name']}-*")):
+            if other == self.rc_dir or not (other / "experiments").is_dir():
+                continue
+            state = json.loads((other / "state.json").read_text(encoding="utf-8"))
+            if "finished_at" not in state:
+                commit = state["commit"][:8]
+                raise ValidationFailed(f"{other.name} has trainings and is not finished. Go on with it: --commit "
+                                       f"{commit}. Start again from the newest commit: --commit HEAD")
+
+    def _take_lock(self) -> None:
+        """One build per RC directory. Every step inherits the lock: a training that outlived its build holds it."""
+        self.lock = os.open(self.rc_dir / "build.lock", os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValidationFailed(f"{self.rc_dir.name} is being built already, or a step of it still runs. Find it: "
+                                   f"pgrep -fl {self.rc_dir.name}; it saves itself after pkill -TERM") from None
+
+    def check_inputs(self) -> None:
+        """What the build reads after hours of training must be there now."""
+        made = {self.dataset_dir(spec["id"]) / "manifest.yaml" for spec in self.plan["datasets"]}
+        needed = {self._manifest(ev) for m in self.plan["models"] for ev in m["evaluate"]}
+        for m in self.plan["models"]:
+            needed |= {text for text in _strings(self._recipe(m)) if text.endswith("/manifest.yaml")}
+        for name in (self.plan.get("pipeline_evaluation") or {}).values():
+            needed.add(str(self.dataset_dir(name) / "manifest.yaml"))
+        if real := self.plan.get("real_evaluation"):
+            needed.add(str((self.repo / real["manifest"]).resolve()))
+            self._check_real_options(real.get("options") or {})
+        if missing := sorted(p for p in needed if Path(p).resolve() not in made and not Path(p).is_file()):
+            raise ValidationFailed("the build needs datasets that are missing: " + ", ".join(missing))
+        if (free := shutil.disk_usage(self.artifacts).free) < MIN_FREE_BYTES:
+            raise ValidationFailed(f"{free / 1e9:.0f} GB of disk space are free, {MIN_FREE_BYTES / 1e9:.0f} are needed")
+
+    def _check_real_options(self, options: dict[str, Any]) -> None:
+        from strataocr.pipeline.ocr import pipeline_config_with
+        from strataocr.recognition.word_counts import ACTIVE, WordCounts, counts_dir
+
+        try:
+            pipeline_config_with(options)
+        except ValueError as exc:
+            raise ValidationFailed(f"real_evaluation: {exc}") from exc
+        if (name := options.get("word_counts")) and name != ACTIVE:
+            WordCounts(counts_dir(self.artifacts, name))
 
     def worktree(self) -> None:
         if not self.src.exists():
@@ -455,7 +588,8 @@ class RCBuild:
         head = _git(self.src, "rev-parse", "HEAD")
         status = _git(self.src, "status", "--porcelain", "--untracked-files=no")
         if head != self.commit or status:
-            raise ValidationFailed("RC worktree is not a clean checkout of the RC commit")
+            raise ValidationFailed("RC worktree is not a clean checkout of the RC commit. If its checkout broke off: "
+                                   f"git worktree remove --force {self.src}, then start again (trainings are kept)")
 
     def dataset_dir(self, ds_id: str) -> Path:
         root = (
@@ -506,6 +640,14 @@ class RCBuild:
 
         return re.sub(r"(?<![\w/.-])datasets/(synthetic|real)/", lambda m: f"{self.repo / 'datasets' / m[1]}/", text)
 
+    def _recipe(self, m: dict) -> dict:
+        """The training config of a model with the plan's datasets and overrides."""
+        cfg = yaml.safe_load(self._rewrite((self.src / m["base"]).read_text(encoding="utf-8")))
+        for k, v in (m.get("overrides") or {}).items():
+            sec, field = k.split(".", 1)
+            cfg[sec][field] = v
+        return cfg
+
     def _manifest(self, ev: dict) -> str:
         if "dataset" in ev:
             return str(self.dataset_dir(ev["dataset"]) / "manifest.yaml")
@@ -516,14 +658,11 @@ class RCBuild:
             key = f"model:{m['name']}"
             if self.done(key):
                 continue
-            cfg = yaml.safe_load(self._rewrite((self.src / m["base"]).read_text(encoding="utf-8")))
+            cfg = self._recipe(m)
             cfg["experiment"]["name"] = f"{self.plan['name']}-{m['name']}"
             cfg["experiment"]["output_dir"] = str(self.rc_dir / "experiments")
             cfg["experiment"]["artifact_root"] = str(self.artifacts)
             cfg["experiment"]["smoke_test"] = bool(self.plan.get("smoke_test", False))
-            for k, v in (m.get("overrides") or {}).items():
-                sec, field = k.split(".", 1)
-                cfg[sec][field] = v
             path = self.rc_dir / "configs" / "models" / f"{m['name']}.yaml"
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(path, yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
@@ -546,7 +685,8 @@ class RCBuild:
                 if resumed is not None:  # an interrupted stage continues from its checkpoint instead of restarting
                     self.log(f"{m['name']}: resuming interrupted training from {resumed.name}")
                     args += ["--resume", str(resumed)]
-                out = _last_json(self.cli(*args, log_name=f"train-{m['name']}", timeout=TRAIN_TIMEOUT_S))
+                out = _last_json(self.cli(*args, log_name=f"train-{m['name']}", timeout=TRAIN_TIMEOUT_S,
+                                          env={EXPECTED_COMMIT: self.commit}))
             if out.get("status") != "completed" or not out.get("artifact"):
                 raise ValidationFailed(f"training {m['name']} did not complete: {out}")
             version = out["registered"].split("@", 1)[1].split(" ", 1)[0]
@@ -593,9 +733,15 @@ class RCBuild:
         from strataocr.registry.registry import ModelRegistry
 
         reg = ModelRegistry(self.artifacts)
-        decisions = []
-        for m in self.plan["models"]:
-            rc = self.state["steps"][f"model:{m['name']}"]
+        self._activate()  # a stop may have come between the last decision and its activation
+        # Kept after every model, before it is activated: a decision cannot be made again once its model is active.
+        decisions = self.state.setdefault("decisions", [])
+        decided = {d["model"] for d in decisions}
+        built = {m["name"]: self.state["steps"][f"model:{m['name']}"] for m in self.plan["models"]}
+        for m in sorted(self.plan["models"], key=lambda m: built[m["name"]]["family"] in PARTNER_FAMILY_NAMES):
+            if m["name"] in decided:
+                continue
+            rc = built[m["name"]]
             task = FAMILY_TASK[rc["family"]]
             path, higher = PRIMARY_METRIC[task]
             ev = m["evaluate"][0]
@@ -670,8 +816,6 @@ class RCBuild:
             self.log(f"{m['name']}: {'activate' if activate else 'keep active'} ({dec['reason']})")
             if blocked:
                 self.log(f"{m['name']}: not activated despite the aggregate rule: {'; '.join(collapses)}")
-            if activate:
-                self.cli("models", "activate", rc["version"], log_name=f"activate-{m['name']}")
             decisions.append(
                 {
                     "model": m["name"],
@@ -693,7 +837,18 @@ class RCBuild:
                     "real_evaluation": real,
                 }
             )
-        self.mark("compare", decisions)
+            if activate:
+                self.state["to_activate"] = rc["version"]
+            self.save()
+            self._activate()
+        self.mark("compare", self.state.pop("decisions"))
+
+    def _activate(self) -> None:
+        """Activate the model that the last decision chose, if that is still to be done."""
+        if version := self.state.get("to_activate"):
+            self.cli("models", "activate", version, log_name=f"activate-{version}")
+            del self.state["to_activate"]
+            self.save()
 
     def real_check(self, name: str, rc: dict, cur: dict | None) -> dict | None:
         """Real-data non-regression check (ADR-0026): the served pipeline with the RC model swapped in vs the active
@@ -712,12 +867,14 @@ class RCBuild:
         partners = self._partners_with(rc) if partner else []
         swap = ([x for ref in partners for x in ("--partner", ref)] if partner
                 else [flags[rc["family"]], rc["artifact"]])
+        options = spec.get("options") or {}  # settings both sides are read with, e.g. word counts that will be served
+        settings = [x for k, v in options.items() for x in ("--set", f"{k}={json.dumps(v)}")]
         split = spec.get("split", "validation")
         reports = {}
         for arm, extra in (("active", []), ("rc", swap)):
             label = f"{name}-{arm}"
             self.cli("--json", "evaluate-pages", "--manifest", manifest, "--split", split, "--label", label,
-                     "--out-dir", str(out), *extra, log_name=f"real-{name}-{arm}")
+                     "--out-dir", str(out), *settings, *extra, log_name=f"real-{name}-{arm}")
             found = sorted(out.glob(f"*-{split}-{label}.json"))
             if not found:
                 raise ValidationFailed(f"real evaluation report for {label} not written")
@@ -728,7 +885,7 @@ class RCBuild:
 
         cmp = compare_page_reports(reports["active"], reports["rc"])
         o = cmp["groups"]["overall"]
-        res = {"split": f"{cmp['dataset']}:{split}", "books": o["books"], "cer": o["cer"],
+        res = {"split": f"{cmp['dataset']}:{split}", "options": options, "books": o["books"], "cer": o["cer"],
                "word_recall": o["word_recall"], "verdict": o["verdict"],
                "per_language": {g: v["verdict"] for g, v in cmp["groups"].items() if g != "overall"}}
         atomic_write_json(out / f"compare-{name}.json", cmp)
@@ -822,7 +979,8 @@ print(json.dumps(res))
             f"# Release candidate {self.plan['name']} @ `{self.commit[:12]}`",
             "",
             f"Built {self.state['started_at']} → {datetime.now(UTC).isoformat(timespec='seconds')}. "
-            "All data is synthetic; this report makes no claim about real documents.",
+            "The comparison table, the pipeline numbers and the benchmark are on generated pages and say nothing about "
+            "real documents; only the real validation under each decision does.",
             "",
             "## Models",
             "| model | version | ONNX parity |",
@@ -848,6 +1006,15 @@ print(json.dumps(res))
                 f"| {d['model']} | {d['metric']} ({'higher' if d['higher_is_better'] else 'lower'} better, "
                 f"{d['split']}) | {d['rc_value']} | {d['active_value']} | {d['activated']} | {evtxt} |"
             )
+        lines += ["", "## Decisions"]
+        for d in s.get("compare", []):
+            lines.append(f"- **{d['model']}** {'activated' if d['activated'] else 'not activated'}: "
+                         f"{d.get('reason', 'no reason recorded')}")
+            if real := d.get("real_evaluation"):
+                ci = real["cer"]["ci95"]
+                lines.append(f"  - real validation ({real['split']}, {real['books']} books, options "
+                             f"{real.get('options') or 'none'}): CER {real['cer']['delta']:+.4f} "
+                             f"[{ci[0]:+.4f}, {ci[1]:+.4f}], {real['verdict']}")
         lines += [
             "",
             "## Pipeline",
@@ -866,8 +1033,11 @@ print(json.dumps(res))
 
     def build(self) -> Path:
         validate_replacement_settings(self.plan)  # fail before hours of training, not at the comparison step
+        for name in LATER_MODULES:
+            import_module(f"strataocr.{name}")
         self.preflight()
         self.worktree()
+        self.check_inputs()
         self.datasets()
         self.train_models()
         self.compare_and_activate()

@@ -25,32 +25,39 @@ characters count on neither side. Every other dataset version is scored as befor
 
 What was read is stored in ``<artifacts>/page-texts/<report name>.jsonl.gz``. ``rescore_pages`` scores such a file
 against another version of the same dataset without a model.
+
+``evaluate_variants`` evaluates several settings or models in one go and shares what they have in common (ADR-0052).
 """
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import json
 import math
 import re
+import sys
 import time
 import zlib
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from strataocr.core.errors import LicenseRejected, ValidationFailed
-from strataocr.core.io import atomic_write_bytes, atomic_write_json, safe_join
+from strataocr.core.io import atomic_write_bytes, atomic_write_json, atomic_write_text, safe_join
 from strataocr.evaluation.metrics import clustered_breakdown, pair_counts
 
 if TYPE_CHECKING:
     from strataocr.data.manifest import DatasetManifest, PageTextRecord
+    from strataocr.pipeline.ocr import OCRPipeline
     from strataocr.pipeline.schema import Page
 
 REPORT_VERSION = "e2e-page-1"
 PAGE_TEXTS_FORMAT = "strata-page-texts-1"
+PART_FORMAT = "strata-page-texts-part-1"  # of an evaluation that is not finished
 REPORT_DIR = "benchmarks/reports/real"
 _DRAWN_RULE = re.compile(r"[_=\-\u2013\u2014\u2500-\u257f]{3,}")  # hyphen, en and em dash, box drawing
 
@@ -97,6 +104,68 @@ def _dataset_ref(manifest_path: Path, manifest: DatasetManifest, split: str) -> 
             "split_annotations_sha256": manifest.splits[split].sha256}
 
 
+@dataclass(frozen=True)
+class Variant:
+    """What reads the pages in place of the active models and the profile's settings (None: those)."""
+
+    label: str | None = None
+    recognizer: str | None = None  # models: a registered version or an artifact directory
+    detector: str | None = None
+    layout: str | None = None
+    partners: str | Sequence[str] | None = None
+    options: dict[str, Any] = field(default_factory=dict)  # PipelineConfig fields
+
+
+@dataclass(frozen=True)
+class _Pages:
+    """The pages of an evaluation, and what is the same for all its variants."""
+
+    manifest_path: Path
+    manifest: DatasetManifest
+    root: Path
+    split: str
+    records: list[PageTextRecord]
+    artifacts: str | Path
+    device: str
+    rotate_deg: float | None
+    profile: str
+
+    def image(self, record: PageTextRecord) -> bytes:
+        data = safe_join(self.root, record.image).read_bytes()
+        return _rotated_png(data, self.rotate_deg) if self.rotate_deg else data
+
+    def report_name(self, variant: Variant) -> str:
+        from strataocr.pipeline.profiles import DEFAULT_PROFILE
+
+        return (f"{self.manifest.dataset.id}-{self.manifest.dataset.version}-{self.split}"
+                + (f"-{variant.label}" if variant.label else "")
+                + (f"-{self.profile}" if self.profile != DEFAULT_PROFILE else "")
+                + (f"-rot{self.rotate_deg:+g}" if self.rotate_deg else ""))
+
+
+def _open_pages(manifest_path: str | Path, split: str, artifacts: str | Path, device: str, max_pages: int | None,
+                rotate_deg: float | None, profile: str) -> _Pages:
+    manifest_path = Path(manifest_path)
+    manifest, root, recs = _page_records(manifest_path, split)
+    if rotate_deg is not None and not -45 <= rotate_deg <= 45:
+        raise ValidationFailed("rotate_deg must be within [-45, 45]")
+    return _Pages(manifest_path, manifest, root, split, recs[:max_pages] if max_pages else recs, artifacts, device,
+                  rotate_deg, profile)
+
+
+def _pipeline(pages: _Pages, variant: Variant, beside: OCRPipeline | None = None) -> OCRPipeline:
+    from strataocr.pipeline.ocr import OCRPipeline, pipeline_config_with
+    from strataocr.pipeline.profiles import profile_config
+
+    try:  # explicit options apply on top of the profile's settings
+        config = pipeline_config_with(variant.options, profile_config(pages.profile))
+    except ValueError as e:
+        raise ValidationFailed(str(e)) from e
+    return OCRPipeline.from_registry(pages.artifacts, device=pages.device, recognizer_ref=variant.recognizer,
+                                     detector_ref=variant.detector, layout_ref=variant.layout, config=config,
+                                     partner_ref=variant.partners, beside=beside)
+
+
 def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts: str | Path = "artifacts",
                    device: str = "auto", max_pages: int | None = None, write_report: bool = True,
                    out_dir: str | Path = REPORT_DIR, recognizer_ref: str | None = None,
@@ -110,93 +179,233 @@ def evaluate_pages(manifest_path: str | Path, split: str = "test", *, artifacts:
     into an artifact's evaluations, because they do not measure the served configuration). ``partner_ref``: one
     recognizer that reads along, or several, in place of the active ones. A ``profile`` other than
     the default (spec v2 §14.2) gets a ``-<profile>`` report name and is likewise never written there."""
-    from strataocr.core.device import detect_device
-    from strataocr.core.env import git_commit, runtime_versions
-    from strataocr.pipeline.ocr import OCRPipeline, pipeline_config_with
-
-    manifest_path = Path(manifest_path)
-    manifest, root, recs = _page_records(manifest_path, split)
-    if max_pages:
-        recs = recs[:max_pages]
-
-    from strataocr.pipeline.profiles import DEFAULT_PROFILE, profile_config
-
-    try:  # explicit options apply on top of the profile's settings
-        config = pipeline_config_with(pipeline_options, profile_config(profile))
-    except ValueError as e:
-        raise ValidationFailed(str(e)) from e
-    pipe = OCRPipeline.from_registry(artifacts, device=device, recognizer_ref=recognizer_ref,
-                                     detector_ref=detector_ref, layout_ref=layout_ref, config=config,
-                                     partner_ref=partner_ref)
-    if partner_ref is not None and not isinstance(partner_ref, str):  # for the report: one is named like before
-        partner_ref = list(partner_ref) if len(partner_ref) > 1 else (*partner_ref, None)[0]
-    if rotate_deg is not None and not -45 <= rotate_deg <= 45:
-        raise ValidationFailed("rotate_deg must be within [-45, 45]")
+    pages = _open_pages(manifest_path, split, artifacts, device, max_pages, rotate_deg, profile)
+    variant = Variant(label, recognizer_ref, detector_ref, layout_ref, partner_ref, pipeline_options or {})
+    pipe = _pipeline(pages, variant)
     readings: list[dict[str, Any]] = []
     timings: list[float] = []
-    for r in recs:
-        data = safe_join(root, r.image).read_bytes()
-        if rotate_deg:
-            data = _rotated_png(data, rotate_deg)
+    for r in pages.records:
+        data = pages.image(r)
         t0 = time.perf_counter()
         result = pipe.process_bytes(data, filename=r.id)
         timings.append(time.perf_counter() - t0)
         readings.append(_reading(r, result.pages[0]))
-    scores = _score(manifest, recs, readings, rotate_deg)
+    head = _setup(pages, variant, pipe) | {
+        "performance": {"seconds_per_page_p50": round(sorted(timings)[len(timings) // 2], 3) if timings else None,
+                        "total_seconds": round(sum(timings), 1)}}
+    report = head | _score(pages.manifest, pages.records, readings, rotate_deg)
+    if write_report:
+        _write_reports(pages, variant, pipe, head, report, readings, Path(out_dir))
+    return report
+
+
+def _setup(pages: _Pages, variant: Variant, pipe: OCRPipeline) -> dict[str, Any]:
+    """The part of a report that says what was read, and with what."""
+    from strataocr.core.device import detect_device
+    from strataocr.core.env import git_commit, runtime_versions
+
+    partners = variant.partners
+    if partners is not None and not isinstance(partners, str):  # for the report: one is named like before
+        partners = list(partners) if len(partners) > 1 else (*partners, None)[0]
     models = {f: {"version": m.version, "checkpoint_sha256": m.checkpoint_sha256, "status": m.status}
               for f, m in (("detector", pipe.det_ref), ("recognizer", pipe.rec_ref),
                            *pipe.partner_refs.items(), ("layout", pipe.layout_ref))
               if m is not None}
-    report = {
+    return {
         "report_version": REPORT_VERSION, "task": "e2e_page", "created_at": datetime.now(UTC).isoformat(),
         "models": models,
-        "model_refs": {"recognizer": recognizer_ref, "detector": detector_ref, "layout": layout_ref,
-                       "recognizer_partner": partner_ref},  # None = active
+        "model_refs": {"recognizer": variant.recognizer, "detector": variant.detector, "layout": variant.layout,
+                       "recognizer_partner": partners},  # None = active
         "language_model": {"lm_weight": pipe.cfg.lm_weight, "word_counts": pipe.cfg.word_counts or None,  # as used
                            "lm_letters": (pipe.cfg.word_counts and pipe.cfg.lm_letters) or None},
-        "profile": profile,  # spec v2 §14.2; release decisions use the default (balanced)
-        "pipeline_options": dict(sorted((pipeline_options or {}).items())),  # {} = the served default configuration
-        "perturbation": ({"rotate_deg": rotate_deg, "direction": "counter-clockwise", "canvas": "expanded",
-                          "fill": "white", "resample": "bicubic"} if rotate_deg else None),
-        "dataset": _dataset_ref(manifest_path, manifest, split), "split": split,
-        "hardware": detect_device(device).to_dict(), "runtime": runtime_versions(),
+        "profile": pages.profile,  # spec v2 §14.2; release decisions use the default (balanced)
+        "pipeline_options": dict(sorted(variant.options.items())),  # {} = the served default configuration
+        "perturbation": ({"rotate_deg": pages.rotate_deg, "direction": "counter-clockwise", "canvas": "expanded",
+                          "fill": "white", "resample": "bicubic"} if pages.rotate_deg else None),
+        "dataset": _dataset_ref(pages.manifest_path, pages.manifest, pages.split), "split": pages.split,
+        "hardware": detect_device(pages.device).to_dict(), "runtime": runtime_versions(),
         "evaluator_git_commit": git_commit(),
-        "performance": {"seconds_per_page_p50": round(sorted(timings)[len(timings) // 2], 3) if timings else None,
-                        "total_seconds": round(sum(timings), 1)},
-        **scores,
     }
-    if write_report:
-        name = (f"{manifest.dataset.id}-{manifest.dataset.version}-{split}" + (f"-{label}" if label else "")
-                + (f"-{profile}" if profile != DEFAULT_PROFILE else "")
-                + (f"-rot{rotate_deg:+g}" if rotate_deg else ""))
-        _write_page_texts(Path(artifacts) / "page-texts" / f"{name}.jsonl.gz",
-                          {"format": PAGE_TEXTS_FORMAT, "report_name": name,
-                           "report": {k: v for k, v in report.items() if k not in scores}}, readings)
-        atomic_write_json(Path(out_dir) / f"{name}.json", report)
-        from strataocr.registry.registry import ModelRegistry
 
-        reg = ModelRegistry(artifacts)
-        served = not pipeline_options and not rotate_deg and profile == DEFAULT_PROFILE and layout_ref is None \
-            and not partner_ref
-        for fam_ref in (pipe.det_ref, pipe.rec_ref) if served else ():
-            if fam_ref is None or fam_ref.status == "unregistered":
-                continue
-            entry = reg.get(fam_ref.family, fam_ref.version)
-            if entry is None:
-                continue
-            art = Path(entry["artifact_dir"])
-            atomic_write_json(art / "evaluations" / "e2e" / f"{name}.json",
-                              {k: v for k, v in report.items() if k != "per_page"})
-    return report
+
+def _write_reports(pages: _Pages, variant: Variant, pipe: OCRPipeline, head: dict[str, Any], report: dict[str, Any],
+                   readings: list[dict[str, Any]], out_dir: Path) -> None:
+    """``head``: the part of ``report`` that does not depend on the references."""
+    from strataocr.pipeline.profiles import DEFAULT_PROFILE
+    from strataocr.registry.registry import ModelRegistry
+
+    name = pages.report_name(variant)
+    _write_page_texts(Path(pages.artifacts) / "page-texts" / f"{name}.jsonl.gz",
+                      {"format": PAGE_TEXTS_FORMAT, "report_name": name, "report": head}, readings)
+    atomic_write_json(out_dir / f"{name}.json", report)
+    reg = ModelRegistry(pages.artifacts)
+    served = not variant.options and not pages.rotate_deg and pages.profile == DEFAULT_PROFILE \
+        and variant.layout is None and not variant.partners
+    for fam_ref in (pipe.det_ref, pipe.rec_ref) if served else ():
+        if fam_ref is None or fam_ref.status == "unregistered":
+            continue
+        entry = reg.get(fam_ref.family, fam_ref.version)
+        if entry is None:
+            continue
+        art = Path(entry["artifact_dir"])
+        atomic_write_json(art / "evaluations" / "e2e" / f"{name}.json",
+                          {k: v for k, v in report.items() if k != "per_page"})
+
+
+def read_variants(path: str | Path, base: Variant | None = None) -> list[Variant]:
+    """The variants in a YAML list. Each has a ``label`` and may have ``recognizer``, ``detector``, ``layout``,
+    ``partners`` (a list) and ``set`` (pipeline options). What a variant does not name is as in ``base``; its options
+    are added to those of ``base``."""
+    import yaml
+
+    try:
+        rows = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        raise ValidationFailed(f"{path} cannot be read: {e}") from e
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
+        raise ValidationFailed(f"{path} must be a list of variants")
+    base, out = base or Variant(), []
+    for n, row in enumerate(rows, start=1):
+        models = {k: row[k] for k in ("label", "recognizer", "detector", "layout") if k in row}
+        partners, options = row.get("partners", base.partners), row.get("set", {})
+        if partners == []:  # would mean the active ones, as without the key
+            raise ValidationFailed(f"variant {n}: name a partner, or switch them off with set: {{use_partner: false}}")
+        if (unknown := set(row) - {*models, "partners", "set"}) or not models.get("label"):
+            raise ValidationFailed(f"variant {n}: " + (f"unknown keys {sorted(map(str, unknown))}" if unknown
+                                                       else "a label is needed"))
+        if (not all(isinstance(v, str) for v in (*models.values(), *(partners or ())))
+                or not isinstance(partners, list | None) or not isinstance(options, dict)):
+            raise ValidationFailed(f"variant {n}: models and the label are texts, partners a list, set a mapping")
+        out.append(replace(base, **models, partners=partners, options=base.options | options))
+    return out
+
+
+def evaluate_variants(manifest_path: str | Path, split: str, variants: Sequence[Variant], *,
+                      artifacts: str | Path = "artifacts", device: str = "auto", max_pages: int | None = None,
+                      out_dir: str | Path = REPORT_DIR, rotate_deg: float | None = None,
+                      profile: str = "balanced") -> list[dict]:
+    """``evaluate_pages`` for several variants at once, with the same files for each. All variants read a page before
+    the next page starts, and a calculation that several of them need on it runs once (``page_memory.py``).
+
+    A variant whose report is there already is not read again. What was read is stored after every page, so after a
+    stop the same call goes on with the page it was at. Times are not reported: they are not those of one variant. A
+    single variant has nothing to share and is read like ``evaluate_pages`` does it, without the memory."""
+    from strataocr.evaluation.page_memory import PageMemory
+
+    pages = _open_pages(manifest_path, split, artifacts, device, max_pages, rotate_deg, profile)
+    if len({pages.report_name(v).casefold() for v in variants}) < len(variants):  # A and a are one file on a Mac
+        raise ValidationFailed("every variant needs a label of its own")
+    memory = PageMemory()
+    pipes: list[OCRPipeline] = []
+    for v in variants:
+        pipes.append(_pipeline(pages, v, beside=pipes[0] if pipes else None))
+        if len(variants) > 1:
+            memory.join(pipes[-1])
+    runs = [_VariantRun(pages, v, p, Path(out_dir)) for v, p in zip(variants, pipes, strict=True)]
+    for n, r in enumerate(pages.records, start=1):
+        waiting = [run for run in runs if run.report is None and r.id not in run.done]
+        data = pages.image(r) if waiting else b""
+        for run in waiting:
+            run.add(_reading(r, run.pipe.process_bytes(data, filename=r.id).pages[0]))
+        memory.clear()
+        if waiting and (n % 10 == 0 or n == len(pages.records)):
+            shared = ", ".join(f"{kind} {memory.run[kind]}/{memory.needed[kind]}" for kind in sorted(memory.needed))
+            print(f"page {n}/{len(pages.records)}" + (f"; calculations run/needed: {shared}" if shared else ""),
+                  file=sys.stderr, flush=True)
+    return [run.report or run.finish([v.label for v in variants if v != run.variant]) for run in runs]
+
+
+class _VariantRun:
+    """One variant in ``evaluate_variants``: its finished ``report``, or the ids of the pages that are ``done``. What
+    was read on them is only in the file ``part`` beside the page texts: all variants together are too much to keep."""
+
+    def __init__(self, pages: _Pages, variant: Variant, pipe: OCRPipeline, out_dir: Path):
+        self.pages, self.variant, self.pipe, self.out_dir = pages, variant, pipe, out_dir
+        self.setup = json.loads(json.dumps(_setup(pages, variant, pipe), default=str))  # as it comes from a file
+        self.done: set[str] = set()
+        name = pages.report_name(variant)
+        self.part = Path(pages.artifacts) / "page-texts" / f"{name}.part.jsonl"
+        self.report = self._finished(out_dir / f"{name}.json")
+        if self.report is None:
+            self._go_on()
+        else:
+            self.part.unlink(missing_ok=True)  # it stopped after the report was written
+
+    def _finished(self, path: Path) -> dict[str, Any] | None:
+        if not path.is_file():
+            return None
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if self._read_with(report) != self._read_with(self.setup) or report["samples"] != len(self.pages.records):
+            raise ValidationFailed(f"{path} is a report on other models, settings or pages, or from another device; "
+                                   "move it away or use another label")
+        print(f"{path.name} is there already, read with the code of {report['evaluator_git_commit']}", file=sys.stderr)
+        return report
+
+    @staticmethod
+    def _read_with(report: dict[str, Any]) -> dict[str, Any]:
+        """What a reading depends on, as far as a report says it. Not how the models were named, nor their status."""
+        return {"device": report["hardware"]["selected"],
+                "models": {k: [m["version"], m["checkpoint_sha256"]] for k, m in report["models"].items()},
+                **{k: report.get(k) for k in ("report_version", "language_model", "profile", "pipeline_options",
+                                              "perturbation", "dataset", "split")}}
+
+    def _go_on(self) -> None:
+        """Take over the pages read before a stop, unless anything that a reading depends on has changed since. Pages
+        that failed are read again."""
+        counts, others = self.pipe.word_counts_ref, (self.pipe.table_ref, self.pipe.cls_ref)
+        header = {"format": PART_FORMAT, "code": _code_sha256(), "runtime": self.setup["runtime"],
+                  "word_counts_sha256": counts.sha256 if counts is not None else None,
+                  "other_models": [ref.checkpoint_sha256 for ref in others if ref is not None],
+                  **self._read_with(self.setup)}
+        rows: list[dict[str, Any]] = []
+        with contextlib.suppress(OSError, ValueError):
+            first, *rows = self._stored()
+            rows = [x for x in rows if not x["page_error"]] if first == header else []
+        self.done = {x["id"] for x in rows}
+        atomic_write_text(self.part, "".join(_json_line(x) for x in (header, *rows)))
+
+    def _stored(self) -> list[dict[str, Any]]:
+        """The header and the pages. What follows the last line end was cut off, perhaps in the middle of a letter."""
+        return [json.loads(x) for x in self.part.read_bytes().split(b"\n")[:-1]]
+
+    def add(self, reading: dict[str, Any]) -> None:
+        with self.part.open("a", encoding="utf-8") as fh:
+            fh.write(_json_line(reading))
+        self.done.add(reading["id"])
+
+    def finish(self, others: list[str | None]) -> dict[str, Any]:
+        head = self.setup | {
+            "created_at": datetime.now(UTC).isoformat(),
+            "performance": {"seconds_per_page_p50": None, "total_seconds": None, "shared_with": others,
+                            "note": "not measured: --variants shares model results between variants"}}
+        stored = {x["id"]: x for x in self._stored()[1:]}
+        readings = [stored[r.id] for r in self.pages.records]
+        report = head | _score(self.pages.manifest, self.pages.records, readings, self.pages.rotate_deg)
+        _write_reports(self.pages, self.variant, self.pipe, head, report, readings, self.out_dir)
+        self.part.unlink()
+        return report
+
+
+def _json_line(row: dict[str, Any]) -> str:
+    return json.dumps(row, ensure_ascii=False, sort_keys=True, default=str) + "\n"
+
+
+def _code_sha256() -> str:
+    """Of all source files and word lists of this package."""
+    from strataocr.core.hashing import sha256_file, sha256_json
+
+    root = Path(__file__).resolve().parents[1]
+    files = (p for p in root.rglob("*") if p.suffix in (".py", ".txt"))
+    return sha256_json({str(p.relative_to(root)): sha256_file(p) for p in files})
 
 
 def _reading(record: PageTextRecord, page: Page) -> dict[str, Any]:
-    """What is kept of a page: all that ``_score`` needs."""
+    """What is kept of a page: all that ``_score`` needs. The lines are those of the running text, like ``text``."""
     return {"id": record.id, "image_sha256": record.sha256, "width": page.width, "height": page.height,
             "text": page.text or "",
             "lines": [{"text": x.text, "polygon": x.polygon, "score": x.score,
                        "words": [{"text": w.text, "polygon": w.polygon, "score": w.score} for w in x.words]}
-                      for b in page.blocks for x in b.lines],
+                      for b in page.blocks for x in b.running_lines()],
             "page_error": page.error.code if page.error else None,
             "warnings": sorted({w.code for w in page.warnings})[:10],
             "skew_estimate": page.quality.skew_degrees if not page.error else None}
@@ -315,7 +524,7 @@ def _score(manifest: DatasetManifest, recs: list[PageTextRecord], readings: list
 
 
 def _write_page_texts(path: Path, header: dict[str, Any], readings: list[dict[str, Any]]) -> None:
-    rows = "".join(json.dumps(x, ensure_ascii=False, sort_keys=True, default=str) + "\n" for x in (header, *readings))
+    rows = "".join(_json_line(x) for x in (header, *readings))
     atomic_write_bytes(path, gzip.compress(rows.encode("utf-8"), mtime=0))
 
 

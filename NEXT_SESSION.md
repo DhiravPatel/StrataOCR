@@ -1,5 +1,22 @@
 # NEXT_SESSION
 
+## Results of 2026-12-27 (judge of v20; real validation, 120 books; page CER on references 0.2.0 / 0.3.0)
+| Setup (page rules, word counts, RC11 partner) | CER | Word recall |
+|---|---|---|
+| RC11 recognizer (`kn-q`) | 0.0612 / 0.0486 | 0.833 |
+| `rec-v19-wide` | 0.0600 / 0.0476 | 0.835 |
+| `rec-v20-wide` | 0.0595 / 0.0470 | 0.837 |
+| v20, three readers, second look | 0.0577 / 0.0453 | 0.841 |
+| v20, strips | 0.0566 / 0.0442 | 0.844 |
+| **v20, three readers, second look, strips** | **0.0563 / 0.0439** | **0.846** |
+- The best setup against `kn-q`: -0.0049 [-0.0074, -0.0027], seven languages better, none worse. Goal is 0.03. None of it is deployed; test not read.
+- `rec-v20-wide` against `rec-v19-wide` is **within noise**, English is worse. Against RC11, v20 is just better, v19 is not proven. Recommendation:
+  RC12 with the v20 recipe (`V20_OK=1`), because RC12 replaces RC11. The owner has not decided yet.
+- Dark ground: within noise, stays off. Strips help every language: switch them on after timing and calibration.
+- **Line ends** (T-127, `join_line_ends: 6.0`) on top of the best setup: -0.0016 [-0.0021, -0.0010], five languages better, none significantly
+  worse. New best: **0.0548 / 0.0423**, word recall **0.851**. 4.0 gives the same; 6.0 joins only surer words. Switch it on with the strips.
+- The detector (`run-det-real.sh`) starts as soon as the Mac has mains power.
+
 ## Session 43 (2026-12-24/25)
 - **Owner's near-term target: 97 % of characters** (page CER 0.03). Best measured on real validation: **0.0618**, word recall 0.830
   (`rec-v19-wide`, **RC11 partner**, page rules, word counts); with the RC11 recognizer 0.0629, within noise of it. About 0.015 of the validation error is faults in the transcriptions.
@@ -63,6 +80,13 @@
   v20; `v20.log`, `v20-train.log`; baselines in `v20-base.env`), `run-det-real.sh` (T-116: labels, trains and judges the
   detector on real pages; `det-v6*.log`; paused after 414 of 3,000 pages). `run-v20.sh` is safe to rerun; training resumes from
   its last checkpoint. The labelling of `run-det-real.sh` must start over: the page rules have changed since. The Mac sleeps on battery with the lid closed, which pauses them.
+- **Plan since 2026-12-27** (HEAD `de71afa` is committed): v20 finishes and is judged; detector on real pages (T-116); then RC12, which trains the wide
+  recognizer and the second reader itself, so the separate v21 run is skipped. `run-v21.sh` still waits as a fallback until `run-rc12.sh` exists. Being built
+  in `/tmp/strata-*` (patches are saved to `artifacts/logs/agent-patches/`): evaluating several variants in one reading, words cut at
+  line ends (T-127), detector preparation. RC12 needs one more commit by the owner once these are merged.
+- **Strip reading** (T-126, ADR-0051) is merged and off: -0.27 points on 85 held-out pages. The judge must read validation with `--set strip_words=6`.
+- **v20 stopped at step 141,150 on 2026-12-27 04:26**: one image could not be opened, most likely because the Mac had no open files left (the file is
+  intact). `read_gray` now waits and tries again, and `run-v20.sh` restarts by itself up to five times.
 - **RC12 is prepared** (`configs/release/rc12.yaml`, wide recognizer and partner on round 3). A release model must be trained from a clean commit,
   and `rec-v20-wide` was started from an uncommitted tree: it can be judged but never released. RC12 trains it again (17 to 29 hours).
   `rec-v20-wide` notes its commit at the end of training (older code): if the owner commits before it is done, trust its `environment.json`.

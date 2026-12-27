@@ -11,6 +11,8 @@ iteration, so postprocessing recovers the original extent without a heuristic un
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import cv2
 import numpy as np
 
@@ -98,6 +100,15 @@ def _clip_convex(subject: np.ndarray, clip: np.ndarray) -> np.ndarray:
                 nxt.append(p + t * (q - p))
         out = np.array(nxt, dtype=np.float64).reshape(-1, 2)
     return out
+
+
+def covered_share(poly: np.ndarray, regions: Sequence[np.ndarray]) -> float:
+    """Share of a convex polygon's area that lies in ``regions`` (convex, not overlapping each other)."""
+    hull = _ccw_hull(poly)
+    if len(hull) < 3 or not regions:
+        return 0.0
+    parts = (_clip_convex(hull, r) for r in map(_ccw_hull, regions) if len(r) >= 3)
+    return min(1.0, sum(polygon_area(p) for p in parts if len(p) >= 3) / polygon_area(hull))
 
 
 def polygon_iou(a: np.ndarray, b: np.ndarray) -> float:

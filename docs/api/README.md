@@ -340,6 +340,10 @@ additive, and older stored results still validate.
 - **1.6** (2026-12-25): `OCRResult.word_counts`, `{name, sha256}` of the word counts from real pages the language model
   used (`sha256`: checksum of the set's `counts.json`, which holds those of its other files). It is `null` when no set
   is in use and in older results. `/capabilities`, jobs and all other responses are unchanged.
+- **1.7** (2026-12-27, ADR-0045): `Line.whole_word`, the whole word when the line's last word goes on in the next line of
+  its block. `Page.text` and the TXT, Markdown and HTML exports then have that word in one piece, in the line it begins
+  in. `Line.text`, `Line.words` and all polygons stay as printed, and so do the JSON lines, CSV, ALTO, hOCR and PDF
+  exports. It is always `null` unless the pipeline setting `join_line_ends` is on, which is not the default.
 
 Page warnings about marks that were left out of the text. Each names their number. The rules are settings of the
 pipeline (`PipelineConfig` in Python, `--set` of `strataocr evaluate-pages`), not of an API request:
@@ -370,6 +374,8 @@ change needs a note.
   body of a result, so its hash stays the same unless another change comes with it.
 - `models` in a result can hold `recognizer_partner_2` (and further numbers) when more than one recognizer reads along
   (2026-12-26, ADR-0041 amendment). Nothing changes while only one partner is active; the document's hash is unchanged.
+- Result schema 1.7 (2026-12-27, `whole_word`): the document does not describe the body of a result, so its hash stays the
+  same.
 
 ## Operational notes and known limitations
 

@@ -1,8 +1,9 @@
 # ADR-0050: Read light text on a dark ground
 
 ## Status
-**Proposed (2026-12-26).** Built and tested, off by default. All numbers below are CPU readings of single pages; no official
-`evaluate-pages` run yet.
+**Proposed (2026-12-26).** Built and tested, off by default. The numbers below are CPU readings of single pages.
+**Official run (2026-12-27, real validation):** page CER 0.0612 -> 0.0606 (references 0.2.0), difference -0.0006 [-0.0017, +0.0002],
+within noise. English gains (0.071 -> 0.063), Telugu loses (0.137 -> 0.139), neither significant. It stays off until real modern pages are measured.
 
 ## Context
 The detector and the recognizers learned dark print on light paper. Light text on a dark ground is hardly found. In modern

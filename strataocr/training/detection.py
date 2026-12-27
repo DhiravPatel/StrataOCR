@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import cv2
 import numpy as np
@@ -33,6 +34,7 @@ from strataocr.detection.model import (
     ARCHITECTURE_VERSION,
     INIT_DETAIL,
     INIT_METHOD,
+    INPUT_MULTIPLE,
     OUTPUT_STRIDE,
     DetectorConfig,
     StrataDetNet,
@@ -73,6 +75,9 @@ class DetDataCfg(_Cfg):
     extra_train_manifests: list[str] = Field(default_factory=list)
     validation_manifest: str
     validation_split: str = "validation"
+    # Further validation datasets (their validation_split), up to max_validation_pages each. The checkpoint with the
+    # highest mean F-score over all sets is kept. Empty = left out of the recorded config.
+    extra_validation_manifests: list[str] = Field(default_factory=list)
     license_purpose: Literal["training-commercial", "training-research"] = "training-commercial"
     verify_images: bool = True
     crop_size: int = 512
@@ -156,13 +161,30 @@ def turn_crop(crop: np.ndarray, polys: list[np.ndarray], *, up: bool) -> tuple[n
     return np.rot90(crop, 1 if up else -1).copy(), turned
 
 
+class _Page(NamedTuple):
+    """What training needs of a page record, as arrays: every loader worker gets a copy of all pages, and the record
+    objects take about 20 times the memory (1.6 KB per region)."""
+
+    id: str
+    image: str
+    polys: np.ndarray | list[np.ndarray]  # of the word regions; one array when they have equally many corners
+    ignore: list[bool]
+
+    @classmethod
+    def of(cls, r: PageRecord) -> _Page:
+        words = [g for g in r.regions if g.level == "word"]
+        polys = [np.array(g.polygon, np.float64) for g in words]
+        same = len({len(p) for p in polys}) == 1
+        return cls(r.id, r.image, np.stack(polys) if same else polys, [g.ignore for g in words])
+
+
 class DetPageDataset(Dataset):
     def __init__(self, manifest: Path, split: str, cfg: DetectionTrainConfig, seed: int,
                  extra: tuple[Path, ...] = ()):
-        self.items: list[tuple[Path, PageRecord]] = []
+        self.items: list[tuple[Path, _Page]] = []
         for m in (manifest, *extra):  # max_samples applies per dataset
             root, recs = load_page_records(m, split, cfg.data.max_samples)
-            self.items += [(root, r) for r in recs]
+            self.items += [(root, _Page.of(r)) for r in recs]
         self.cfg = cfg
         self.seed = seed
         self.epoch = 0
@@ -174,16 +196,13 @@ class DetPageDataset(Dataset):
         i, epoch = split_key(key)
         epoch = self.epoch if epoch is None else epoch
         root, r = self.items[i]
-        gray = cv2.imread(str(safe_join(root, r.image)), cv2.IMREAD_GRAYSCALE)
-        if gray is None:
-            raise ValidationFailed(f"cannot decode page {r.id}")
+        gray = read_gray(safe_join(root, r.image))
         rng = np.random.default_rng([self.seed, epoch, i])
         s = rng.uniform(*self.cfg.data.scale_range)
         if self.cfg.data.page_max_side:
             s *= min(1.0, self.cfg.data.page_max_side / max(gray.shape))
         img = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
-        polys = [np.array(reg.polygon, np.float64) * s for reg in r.regions if reg.level == "word"]
-        ign = [reg.ignore for reg in r.regions if reg.level == "word"]
+        polys, ign = [p * s for p in r.polys], r.ignore
         c = self.cfg.data.crop_size
         h, w = img.shape
         words = [p for p, g in zip(polys, ign, strict=True) if not g]  # ignore regions teach nothing
@@ -244,8 +263,9 @@ class DetectionTrainer:
         self.full_validation = full_validation
         self.root = repo_root or Path.cwd()
         self.config_dict = cfg.model_dump(mode="json")
-        if not self.config_dict.get("data", {}).get("extra_train_manifests", True):
-            del self.config_dict["data"]["extra_train_manifests"]  # unset: keep earlier recipes' config hash
+        for unset in ("extra_train_manifests", "extra_validation_manifests"):
+            if not self.config_dict.get("data", {}).get(unset, True):
+                del self.config_dict["data"][unset]  # keep earlier recipes' config hash
         if not self.config_dict.get("data", {}).get("rotate90_probability", True):
             del self.config_dict["data"]["rotate90_probability"]
         if self.config_dict.get("data", {}).get("page_max_side", 0) is None:
@@ -283,6 +303,7 @@ class DetectionTrainer:
             (cfg.data.train_manifest, cfg.data.train_split),
             *((m, cfg.data.train_split) for m in extra),
             (cfg.data.validation_manifest, cfg.data.validation_split),
+            *((m, cfg.data.validation_split) for m in cfg.data.extra_validation_manifests),
         )):
             if not rep.passed:
                 raise ValidationFailed(
@@ -314,9 +335,11 @@ class DetectionTrainer:
             self._path(cfg.data.train_manifest), cfg.data.train_split, cfg, cfg.experiment.seed,
             tuple(self._path(m) for m in extra),
         )
-        self.val_root, self.val_records = load_page_records(
-            self._path(cfg.data.validation_manifest), cfg.data.validation_split, cfg.data.max_validation_pages
-        )
+        self.val_sets = [
+            load_page_records(self._path(m), cfg.data.validation_split, cfg.data.max_validation_pages)
+            for m in (cfg.data.validation_manifest, *cfg.data.extra_validation_manifests)
+        ]
+        self.val_records = [r for _, records in self.val_sets for r in records]
         steps_per_epoch = max(1, len(self.train_ds) // cfg.data.batch_size)
         self.total_steps = cfg.training.max_steps or steps_per_epoch * cfg.training.epochs
         t = cfg.training
@@ -367,16 +390,32 @@ class DetectionTrainer:
         torch.set_rng_state(s["torch_rng"])
         self.elapsed_before = float(s.get("elapsed_seconds", 0.0))
 
-    @torch.no_grad()
     def validate(self) -> dict:
         self.model.eval()
+        results = [self._validate_pages(root, records) for root, records in self.val_sets]
+        self.model.train()
+        if len(results) == 1:
+            return results[0]
+        # every set counts alike for the checkpoint, however many words it has; the counts are in by_set
+        means = {k: round(float(np.mean([r[k] for r in results])), 6) for k in ("precision", "recall", "f_score")}
+        return {**means, "small_text_recall": None, "pages": sum(r["pages"] for r in results), "by_set": results}
+
+    @torch.no_grad()
+    def _validate_pages(self, root: Path, records: list[PageRecord]) -> dict:
         ev = self.cfg.evaluation
         acc = DetectionAccumulator(ev.iou_threshold)
         t0 = time.time()
-        for r in self.val_records:
-            gray = read_gray(safe_join(self.val_root, r.image))
+        for r in records:
+            gray = read_gray(safe_join(root, r.image))
             page, scale = prepare_page(gray, ev.max_side)
+            h, w = page.shape
+            if len(self.val_sets) > 1:
+                # Scans come in many sizes, and on Apple GPUs every new size costs memory and compiling (ADR-0046):
+                # white up to one size. Recipes with one set keep the numbers they always had.
+                side = math.ceil(ev.max_side / INPUT_MULTIPLE) * INPUT_MULTIPLE
+                page = np.pad(page, ((0, side - h), (0, side - w)), constant_values=1.0)
             prob = torch.sigmoid(self.model(torch.from_numpy(page)[None, None].to(self.device)))[0, 0].cpu().numpy()
+            prob = prob[:h // OUTPUT_STRIDE, :w // OUTPUT_STRIDE]
             boxes = boxes_from_probability(
                 prob,
                 output_stride=OUTPUT_STRIDE,
@@ -390,19 +429,19 @@ class DetectionTrainer:
             gts = [np.array(g.polygon) for g in r.regions if not g.ignore and g.level == "word"]
             ign = [np.array(g.polygon) for g in r.regions if g.ignore and g.level == "word"]
             acc.add(gts, [b.polygon for b in boxes], ign)
-        self.model.train()
         res = acc.result()
-        res["pages"] = len(self.val_records)
-        res["seconds_per_page"] = round((time.time() - t0) / max(1, len(self.val_records)), 4)
+        res["pages"] = len(records)
+        res["seconds_per_page"] = round((time.time() - t0) / max(1, len(records)), 4)
         return res
 
     def _eval(self, tracker: ExperimentTracker) -> None:
         val = self.validate()
         self.last_eval_step = self.step
-        tracker.log(self.step, {k: v for k, v in val.items() if isinstance(v, (int, float))}, "val")
+        by_set = {f"f_score_set{k}": v["f_score"] for k, v in enumerate(val.get("by_set", []), 1)}
+        tracker.log(self.step, {k: v for k, v in val.items() if isinstance(v, (int, float))} | by_set, "val")
         print(
             f"[val] step {self.step} P {val['precision']:.4f} R {val['recall']:.4f} F {val['f_score']:.4f} "
-            f"small-R {val['small_text_recall']}",
+            f"small-R {val['small_text_recall']}" + "".join(f" {k} {v:.4f}" for k, v in by_set.items()),
             flush=True,
         )
         # Ties go to the LATER checkpoint: a saturated validation metric (e.g. 1.0 accuracy on a small split) must
@@ -488,6 +527,8 @@ class DetectionTrainer:
                             "crops_per_sec": win_n / max(dt, 1e-9),
                             "rss_gb": proc.memory_info().rss / 1e9,
                         }
+                        if self.device == "mps":
+                            met["mps_driver_gb"] = torch.mps.driver_allocated_memory() / 1e9
                         tracker.log(self.step, met, "train")
                         print(
                             f"step {self.step}/{self.total_steps} loss {met['loss']:.4f} "

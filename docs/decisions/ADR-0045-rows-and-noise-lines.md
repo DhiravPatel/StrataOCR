@@ -192,3 +192,29 @@ independent check):
   validation); a single word labelled as a form field beside a wide list in the other column still joins.
 - The threshold is on raw recognizer scores, so re-check it on real validation when the recognizer changes.
 - The test split has not been read for this decision; it is read once at the next release.
+
+## Amendment (2026-12-27): words cut at line ends (T-127)
+
+13. `join_line_ends` (off; amendment 2026-12-27, T-127): the running text (`Page.text`, TXT, Markdown and HTML) has a word that is printed over a line end in one piece, in the line it begins in. Lines, words, polygons and scores stay as printed, and so do the JSON lines, CSV, ALTO, hOCR and PDF. `Line.whole_word` (result schema 1.7) names the word, in NFC.
+   - A printed hyphen joins its two parts. The hyphen goes only when the word counts find the word likelier without it, so "well-known" keeps it. It also stays in a word said twice ("ghar-ghar") and before a capital ("Anglo-Saxon").
+   - Without a hyphen, words are joined only in Tamil, Telugu, Kannada and Malayalam, when the counts find one word at least e^`join_line_ends` times likelier than two. The same holds in every script for a mark that may be a misread hyphen (. : ; ? and dashes). Initials and a capital after the mark are left alone.
+   - Only inside one text or paragraph block, only when the line reaches the right margin of its block to within one line height (verse and last lines mostly do not), and only into a line below it, not into one that lies wholly to its left (columns read row by row). Not in headings, lists, tables or captions, not over blocks, columns or pages, not with digits or two scripts.
+   - No effect without word counts. It does not count for the calibration fingerprint, because words and scores do not change.
+
+### Evidence
+
+Rule 13, replay without a model on pages of the round-3 validation split, without books that gave training words. Read with `rec-v19-wide`, the RC11 partner and `old-books-v2`. Threshold 4.0, chosen on one half of the books of the first 60 pages:
+- First 60 pages (48 books): 7,879 -> 7,741 errors, -0.18 points [-0.31, -0.05], 29 pages better, 5 worse. Half used for the choice -0.26 [-0.43, -0.10], other half -0.10 [-0.27, +0.06].
+- Independent check on 31 further pages (28 books, 5 of them new; not looked at while the rule was made): 4,243 -> 4,211, **-0.09 [-0.23, +0.07]**, 11 better, 4 worse. This alone is within noise.
+- What decides is how the transcription is written. Over all 91 pages (-0.15 [-0.27, -0.02]): the 59 whose transcription is running text give **-0.23 [-0.33, -0.13]**, 36 better, 2 worse. The 32 that keep the printed line ends count a correct joining as an error: +0.03 [-0.29, +0.25], 4 better, 7 worse. Malayalam transcriptions are nearly all of this kind: +52 errors on 9 pages.
+- Words on the 31 pages: recall 77.16 -> 77.00 %, precision 74.81 -> 75.74 %. On the 20 running-text pages recall 77.68 -> 78.22 %, precision 75.24 -> 76.84 %.
+- Joined places: 175 of 1,505 line ends on the first pages, 3 clearly wrong and 3 unclear; 83 of 738 on the further pages, none clearly wrong, 6 in badly read verse that cannot be judged well. Read by agents, not by native speakers. On the first pages 47 further places have one word in the reference and stay two, mostly compounds.
+- Threshold 6.0 on all 91 pages: -0.14 [-0.25, -0.03], no real difference. Wrongly joined neighbours in the transcriptions at 4.0 and 6.0: Tamil 2.6 and 1.0 %, Telugu 5.4 and 2.5 %, Kannada 2.5 and 1.3 %, Malayalam 4.7 and 1.8 %.
+- The real pipeline on 4 of the further pages: with the option off the same output as before the change, with it on the same words and lines and the joined words of the replay. About 1 ms per line end.
+
+### Consequences
+
+- **Official run (2026-12-27, real validation, on top of three readers with strips):** 6.0 gives -0.0016 [-0.0021, -0.0010], 4.0 the same; English, Gujarati, Hindi,
+  Malayalam and Tamil better, no language significantly worse. 6.0 is the setting to switch on, together with the strips. Judge Malayalam, and every page whose transcription keeps line ends, by looking at the joined places and not by the error count alone.
+- Known limits of rule 13: a word cut at the end of a column, block or page stays cut; a word over three lines is joined only in part; a suspended hyphen ("two- and three-fold") and a dash printed close to a word are joined to the next word with their hyphen; a full stop at a line end is lost when both sides also make one word ("here. | after"); when one region covers two columns, only lines at the outer margin are joined.
+- `WordLanguageModel.join_gain` (rules 12 and 13) no longer fails on an unknown word of about 70 letters or more. Other values are unchanged.

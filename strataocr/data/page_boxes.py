@@ -3,10 +3,11 @@
 Our own pipeline places the words, so its boxes alone would only teach the detector what it already does. What the
 transcription adds is **where words begin and end**: a word the detector cut into pieces is joined again, and a box
 holding several transcribed words is cut at the white gaps between them. Every box is then fitted to the ink of its
-word, as tightly as the synthetic labels are. Everything the transcription does not confirm is returned as an
-``ignore`` region, which the detector's loss leaves out (``training.detection.make_targets``): words that match
-nothing, boxes over two text lines, and text-sized ink without a box. So a word the detector misses is never taught as
-background, but it is not taught as a word either: these labels cannot repair text it never finds.
+word, as tightly as the synthetic labels are, and takes in signs below the letters that the detector cut off. Everything
+the transcription does not confirm is returned as an ``ignore`` region, which the detector's loss leaves out
+(``training.detection.make_targets``): words that match nothing, boxes over two text lines, and ink without a box that
+has the size of text, a danda or a dot leader. So a word the detector misses is never taught as background, but it is
+not taught as a word either: these labels cannot repair text it never finds.
 
 The regions follow ``strata-pages-jsonl`` (original-page pixels, clockwise polygons; ADR-0006).
 """
@@ -14,7 +15,7 @@ The regions follow ``strata-pages-jsonl`` (original-page pixels, clockwise polyg
 from __future__ import annotations
 
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -31,7 +32,7 @@ from strataocr.detection.geometry import order_clockwise
 if TYPE_CHECKING:
     from strataocr.pipeline.schema import Page
 
-LABEL_RULES = "page-boxes-v1"  # change it with the rules: a half-finished set is not continued with other ones
+LABEL_RULES = "page-boxes-v2"  # change it with the rules: a half-finished set is not continued with other ones
 MAX_PIECES = 3  # boxes for one word
 MAX_WORDS = 8  # words in one box: small print with wide spaces is often read as half a line at once
 REGROUP_COST = 0.1  # a join or cut must explain the letters better than plain pairs do
@@ -42,9 +43,15 @@ MAX_JOIN_GAP = 0.4  # x word height: pieces of one word are closer than this, mo
 MAX_MARK_GAP = 1.0  # x word height: a mark further than this from a word does not belong to it
 SMALL_PRINT = 30  # px, word height
 MIN_CUT_GAP = 0.12  # x word height: a box is cut only at a gap the eye can see
-CLEAR_GAP = 1.25  # the gaps between words are this much wider than the widest one inside a word
+CLEAR_GAP = 1.5  # the gaps between words are this much wider than the widest one inside a word
 INK_MARGIN = 0.06  # x word height: white between a word's ink and its box, as in the synthetic labels
 MAX_GROWTH = 0.35  # x word height: a box is not moved out further than this to take in its ink
+SIGN_GAP = 0.15  # x word height: a sign below the letters stands closer to its word than this
+SIGN_REACH = 0.8  # x word height: and does not end further away from it than this
+SIGN_WIDTH = 0.15  # x word height: smaller ones are specks
+SIGN_SHADE = 0.4  # from the shade of the word's ink (0) to that of the paper around it (1)
+MARK_HEIGHT = (0.45, 1.5)  # x word height: dandas, "!" and ":" are about as tall as a letter, table rules longer
+DOTTED = 0.7  # a long line with less ink than this is a dot leader, not a rule
 TALL = 1.75  # x the page's word height: a box this tall that holds another word covers two lines
 MIN_LABELLED = 0.6  # share of the transcribed words that must get a box; the others are ignored, not background
 
@@ -91,8 +98,25 @@ def _groups_in_gap(ref: Sequence[str], hyp: Sequence[str]) -> list[Group]:
     return out[::-1]
 
 
+def _moved(ref: Sequence[str], hyp: Sequence[str], groups: Sequence[Group]) -> list[Group]:
+    """Words read exactly right that the matching in order leaves over: columns, notes and verse typed in another
+    order than we read them. For a box it does not matter which of two equal words it shows."""
+    placed = {i for a, b, _, _ in groups for i in range(a, b)}
+    shown = {j for _, _, a, b in groups for j in range(a, b)}
+    free: dict[str, list[int]] = defaultdict(list)
+    for i, word in enumerate(ref):
+        if i not in placed and len(word) > 3:
+            free[word].append(i)
+    out = []
+    for j, word in enumerate(hyp):
+        if j not in shown and free.get(word):
+            i = free[word].pop(0)
+            out.append((i, i + 1, j, j + 1))
+    return out
+
+
 def align_groups(ref: Sequence[str], hyp: Sequence[str]) -> list[Group]:
-    """Which read words show which transcribed words, in order. Empty when too little of the page was read right."""
+    """Which read words show which transcribed words. Empty when too little of the page was read right."""
     out: list[Group] = []
     exact = 0
     ops = SequenceMatcher(None, ref, hyp, autojunk=False).get_opcodes()
@@ -106,9 +130,13 @@ def align_groups(ref: Sequence[str], hyp: Sequence[str]) -> list[Group]:
             for a, b, c, d in _groups_in_gap(ref[i1:i2], [h.replace(" ", "") for h in hyp[j1:j2]]):
                 read = "".join(hyp[j1 + c:j1 + d]).replace(" ", "")
                 limit = EDGE_DISTANCE if edge else MAX_DISTANCE if b - a == d - c == 1 else REGROUP_DISTANCE
-                if distance("".join(ref[i1 + a:i1 + b]), read) <= limit:
+                whole = "".join(ref[i1 + a:i1 + b])
+                # one word for one word, but far shorter or longer: the box holds a piece of it, or a second word
+                same_size = min(len(whole), len(read)) >= (1 - REGROUP_DISTANCE) * max(len(whole), len(read))
+                if same_size and distance(whole, read) <= limit:
                     out.append((i1 + a, i1 + b, j1 + c, j1 + d))
-    return out if ref and exact / len(ref) >= MIN_EXACT_SHARE else []
+    moved = _moved(ref, hyp, out)
+    return out + moved if ref and (exact + len(moved)) / len(ref) >= MIN_EXACT_SHARE else []
 
 
 def _regroup_ok(refs: Sequence[str], reads: Sequence[str]) -> bool:
@@ -191,35 +219,20 @@ def _cut(ink: np.ndarray, poly: np.ndarray, words: Sequence[str],
          min_gap: float = MIN_CUT_GAP) -> tuple[list[np.ndarray], list[float]] | None:
     """The box of each of ``words`` inside ``poly`` and the width of the white gaps between them (x box height).
 
-    The words are cut at the widest gaps when these stand out, else (up to three words) at the widest gaps near where
-    the letters say the spaces are. None when a gap is missing or a piece is too wide or narrow for its word."""
+    The words are cut at the widest gaps. None when these do not stand out, for typists also put a space where the
+    print has none, and the box would be cut between two letters; or when a piece is too wide or narrow for its word."""
     o, right, down, w, h = _frame(poly)
-    gaps = [g for g in _gaps(ink, poly) if g[1] - g[0] >= min_gap * h]
+    widest = sorted(_gaps(ink, poly), key=lambda g: g[0] - g[1])
     need = len(words) - 1
-
-    def bounds(cuts: Sequence[tuple[int, int]]) -> list[float]:
-        return [0.0, *(float(x) for g in cuts for x in g), w]
-
-    if len(gaps) < need:
+    if len(widest) < need:
         return None
-    widest = sorted(gaps, key=lambda g: g[0] - g[1])
+    white = [y - x for x, y in widest] + [0]
+    if white[need - 1] < max(min_gap * h, CLEAR_GAP * white[need]):
+        return None
     cuts = sorted(widest[:need])
-    clear = len(gaps) == need or (widest[need - 1][1] - widest[need - 1][0]
-                                  >= CLEAR_GAP * (widest[need][1] - widest[need][0]))
-    if not (clear and _split_ok(bounds(cuts), words, h)):
-        if len(words) > 3:
-            return None
-        total = sum(map(_letters, words))
-        cuts = []
-        for k in range(1, len(words)):
-            at = sum(map(_letters, words[:k])) / total * w
-            near = [g for g in gaps if abs((g[0] + g[1]) / 2 - at) <= max(0.15 * w, 0.75 * h) and g not in cuts]
-            if not near:
-                return None
-            cuts.append(max(near, key=lambda g: g[1] - g[0]))
-        if cuts != sorted(cuts) or not _split_ok(bounds(cuts), words, h):
-            return None
-    b = bounds(cuts)
+    b = [0.0, *(float(x) for g in cuts for x in g), w]
+    if not _split_ok(b, words, h):
+        return None
     return ([np.array([o + x * right, o + y * right, o + y * right + h * down, o + x * right + h * down])
              for x, y in zip(b[::2], b[1::2], strict=True)], [(y - x) / h for x, y in cuts])
 
@@ -234,12 +247,46 @@ def _word_and_dandas(text: str) -> list[str]:
     return [t for t in (text[:at], core, text[at + len(core):]) if t]
 
 
-class _InkFit:
-    """Fits a box to the ink of its word. Connected strokes that lie mostly inside the box belong to it."""
+def _sums(labels: np.ndarray, n: int, values: np.ndarray | None = None) -> np.ndarray:
+    """Per component: the sum of ``values`` over its pixels, or their number."""
+    return np.bincount(labels.ravel(), weights=None if values is None else values.ravel(), minlength=n)
 
-    def __init__(self, ink: np.ndarray, height: float):
-        self.height = height
-        _, self.labels, self.stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+
+class _InkFit:
+    """Fits a box to the ink of its word. Connected strokes that lie mostly inside the box belong to it, and so do
+    signs straight below them that are in no box (``boxes``: all read words): vowel signs and joined letters that the
+    detector cut off."""
+
+    def __init__(self, gray: np.ndarray, ink: np.ndarray, height: float, boxes: Sequence[np.ndarray]):
+        self.height, self.ink, self.gray = height, ink, gray
+        n, self.labels, self.stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+        area = self.stats[:, cv2.CC_STAT_AREA]
+        self.shade = _sums(self.labels, n, gray) / np.maximum(area, 1)
+        known = np.zeros(ink.shape, np.uint8)
+        for p in boxes:
+            cv2.fillPoly(known, [np.round(p).astype(np.int32)], 1)
+        self.free = _sums(self.labels[known > 0], n) < 0.5 * area
+        self.free[0] = False
+
+    def _signs(self, mine: np.ndarray) -> np.ndarray:
+        """Free strokes straight below the strokes ``mine`` of a word, about as dark as they are: print that shows
+        through from the back of the leaf is lighter."""
+        a = self.stats[mine]
+        x0, y0 = a[:, 0].min(), a[:, 1].min()
+        x1, y1 = (a[:, 0] + a[:, 2]).max(), (a[:, 1] + a[:, 3]).max()
+        near, reach = SIGN_GAP * self.height, SIGN_REACH * self.height
+        around = np.s_[y0:int(y1 + reach) + 1, x0:x1]
+        ids = np.unique(self.labels[around])
+        ids = ids[self.free[ids]]
+        if not len(ids):
+            return ids
+        x, y, w, h = self.stats[ids, :4].T
+        paper = self.gray[around][self.ink[around] == 0].mean()
+        dark = np.average(self.shade[mine], weights=a[:, cv2.CC_STAT_AREA])
+        # "!" and dandas of the next line are tall and thin, signs are not
+        return ids[(x >= x0 - near) & (x + w <= x1 + near) & (w >= SIGN_WIDTH * self.height) & (h <= 2 * w)
+                   & (y - y1 <= near) & (y + h - y1 <= reach)
+                   & (self.shade[ids] <= dark + SIGN_SHADE * (paper - dark))]
 
     def __call__(self, poly: np.ndarray) -> np.ndarray:
         o, right, down, w, h = _frame(poly)
@@ -252,8 +299,9 @@ class _InkFit:
         cv2.fillPoly(inside, [np.round(poly - [x0, y0]).astype(np.int32)], 1)
         ids, counts = np.unique(self.labels[y0:y1, x0:x1][inside > 0], return_counts=True)
         area = self.stats[ids, cv2.CC_STAT_AREA]
+        # strokes far taller than the word are rules and frames; a heading may be much larger than the page's text
         mine = ids[(ids > 0) & (counts >= 0.5 * area)
-                   & (self.stats[ids, cv2.CC_STAT_HEIGHT] <= 2 * self.height)]
+                   & (self.stats[ids, cv2.CC_STAT_HEIGHT] <= 2 * max(self.height, h))]
         if not len(mine):
             return poly
         grow = MAX_GROWTH * self.height
@@ -268,6 +316,8 @@ class _InkFit:
         top, bottom = y.min() - pad, y.max() + pad
         left, end = left if left >= -grow else 0.0, end if end <= w + grow else w
         top, bottom = top if top >= -grow else 0.0, bottom if bottom <= h + grow else h
+        for sx, sy, sw, sh in self.stats[self._signs(mine), :4]:
+            bottom = max(bottom, (np.array([sx + sw / 2, sy + sh]) - o) @ down + pad)
         return np.array([o + a * right + b * down for a, b in ((left, top), (end, top), (end, bottom), (left, bottom))])
 
 
@@ -300,7 +350,8 @@ def _unsure(gray: np.ndarray, ink: np.ndarray, sure: list[np.ndarray], doubtful:
     loose = cv2.morphologyEx(ink * (1 - known), cv2.MORPH_CLOSE, np.ones((1, max(3, round(0.5 * height))), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(loose, connectivity=8)
     tall, wide = stats[:, cv2.CC_STAT_HEIGHT], stats[:, cv2.CC_STAT_WIDTH]
-    dash = (wide >= 0.4 * height) & (wide <= 3 * height)
+    inked = _sums(labels[ink > 0], n)
+    dash = (wide >= 0.4 * height) & ((wide <= 3 * height) | (inked < DOTTED * stats[:, cv2.CC_STAT_AREA]))
     big = (tall >= 0.35 * height) & (wide >= 0.2 * height) | dash
     big[0] = False
     area = big[labels].astype(np.uint8)
@@ -309,6 +360,11 @@ def _unsure(gray: np.ndarray, ink: np.ndarray, sure: list[np.ndarray], doubtful:
     pad = round(INK_MARGIN * height)
     for x, y, bw, bh, _ in stats[big & (tall <= TALL * height)]:
         area[max(0, y - pad):y + bh + pad, max(0, x - pad):x + bw + pad] = 1
+    # thin strokes and dots above each other: a danda, "!" or ":" without a box is print too
+    thin = cv2.morphologyEx(loose * (1 - big[labels].astype(np.uint8)), cv2.MORPH_CLOSE, np.ones((side, 1), np.uint8))
+    for x, y, bw, bh, _ in cv2.connectedComponentsWithStats(thin, connectivity=8)[2][1:]:
+        if MARK_HEIGHT[0] * height <= bh <= MARK_HEIGHT[1] * height:
+            area[max(0, y - pad):y + bh + pad, max(0, x - pad):x + bw + pad] = 1
     for p in doubtful:
         cv2.fillPoly(area, [np.round(p).astype(np.int32)], 1)
     cell = max(2, round(height / 6))
@@ -386,7 +442,13 @@ def word_regions(gray: np.ndarray, lines: Sequence[Sequence[tuple[str, np.ndarra
         elif j2 - j1 > 1:
             gaps = [_gap(a, b, height) for a, b in zip(polys, polys[1:], strict=False)]
             if words[j1][2] != words[j2 - 1][2] and np.inf in gaps:  # broken at the end of a line: two boxes
-                take("broken_at_line_end", js, [(None, p) for p in polys], 1)
+                pieces = [[polys[0]]]
+                for gap, p in zip(gaps, polys[1:], strict=True):
+                    if gap <= MAX_JOIN_GAP * height:
+                        pieces[-1].append(p)  # cut once more on the same line
+                    else:
+                        pieces.append([p])
+                take("broken_at_line_end", js, [(None, _joined(p)) for p in pieces], 1)
             elif max(gaps) <= MAX_JOIN_GAP * height:
                 take("joined", js, [(texts[0], _joined(polys))], 1)
             else:
@@ -411,7 +473,7 @@ def word_regions(gray: np.ndarray, lines: Sequence[Sequence[tuple[str, np.ndarra
         return Region.model_validate({"polygon": [(round(float(x), 2), round(float(y), 2)) for x, y in pts],
                                       "level": "word", **kw})
 
-    fit = _InkFit(ink, height)
+    fit = _InkFit(gray, ink, height, [p for _, p, _ in words])
     # a box whose text is not certain must at least look like one word
     wide = [t is None and any(b - a >= MAX_JOIN_GAP * height for a, b in _gaps(ink, p)) for t, p in sure]
     stats["wide_gap_inside"] = sum(wide)

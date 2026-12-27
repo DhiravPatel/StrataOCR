@@ -12,8 +12,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 # 1.1: per-character confidence; 1.2: profile; 1.3 (2026-12-04): calibrated_confidence; 1.4 (2026-12-08): line rotation;
-# 1.5 (2026-12-08): pdf_text_layer; 1.6 (2026-12-25): word_counts
-RESULT_SCHEMA_VERSION = "1.6"
+# 1.5 (2026-12-08): pdf_text_layer; 1.6 (2026-12-25): word_counts; 1.7 (2026-12-27): whole_word
+RESULT_SCHEMA_VERSION = "1.7"
 
 Point = tuple[float, float]
 
@@ -77,6 +77,9 @@ class Line(BaseModel):
     low_confidence_spans: list[ScoreSpan] = Field(
         default_factory=list, description="runs of graphemes whose raw score is below the review threshold, in "
                                           "grapheme-cluster offsets of `text` (schema 1.1)")
+    whole_word: str | None = Field(
+        None, description="set when the line's last word goes on in the next line of its block: the whole word, as the "
+        "running text of the page has it. `text` and `words` of both lines stay as printed (schema 1.7)")
 
 
 class WordRef(BaseModel):
@@ -113,6 +116,29 @@ class Block(BaseModel):
     reading_order: int
     lines: list[Line]
     table: Table | None = None
+
+    def running_lines(self) -> list[Line]:
+        """The lines as running text: a word that goes on in the next line (``Line.whole_word``) stands whole in the
+        line it begins in, at the place of its first part. A line that has no other word is left out. Only ``text`` and
+        ``words`` are changed: scores and low-confidence spans stay those of the printed line."""
+        out: list[Line] = []
+        begun = False
+        for line in self.lines:
+            if not begun and line.whole_word is None:
+                out.append(line)
+                continue
+            words = line.words[int(begun):]
+            begun = line.whole_word is not None
+            if begun and words:
+                words[-1] = words[-1].model_copy(update={"text": line.whole_word})
+            if words:
+                out.append(line.model_copy(update={"text": " ".join(w.text for w in words), "words": words}))
+        return out
+
+    @property
+    def text(self) -> str:
+        """The running text. ``lines`` have what is printed."""
+        return "\n".join(line.text for line in self.running_lines())
 
 
 class PageQuality(BaseModel):

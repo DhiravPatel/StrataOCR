@@ -3,15 +3,18 @@
 # says so; everything unconfirmed is an ignore region that the loss leaves out (data/page_boxes.py). Real pages are
 # brought to the size the detector sees at inference (page_max_side = the pipeline's max_side).
 #
-# Prepare (GPU for the second step only; rerun it to continue after a stop):
+# Prepare (GPU for the second step only; rerun it to continue after a stop). The better the readers, the more words get
+# a label; use the best main reader with its partner and the word counts, and the same ones when continuing:
 #   .venv/bin/strataocr synthetic generate --config configs/synthetic/pages-v3-book.yaml
 #   .venv/bin/strataocr dataset label-pages --manifest datasets/real/strata-train-wikisource-r3/manifest.yaml \
-#     --out datasets/real/strata-train-pages-r3 --id strata-train-pages-r3 --version 0.3.0 --pages-per-language 300
+#     --out datasets/real/strata-train-pages-r3 --id strata-train-pages-r3 --version 0.3.0 --pages-per-language 300 \
+#     --recognizer <dir> --partner <dir> --set word_counts=old-books-v2
 #   .venv/bin/strataocr train --config configs/detection/v6-real.yaml
 # pages-v3-book has the seed and settings of strata-synth-pages-v3-book-r5, the set RC5 was trained on.
 #
-# Judge on REAL Wikisource validation against the served detector (evaluate-pages --detector <dir> --label det-v6-real,
-# then compare-pages). The synthetic validation set below only picks the checkpoint, as for RC5 (F 0.977).
+# Checkpoint: highest mean F-score over 40 generated and 40 labelled real pages of held-out books. The real labels come
+# from the RC5 detector's boxes, so their F-score may choose a checkpoint, but never compare detectors with it.
+# Judge on REAL Wikisource validation against the served detector (evaluate-pages --detector <dir>, then compare-pages).
 task: detection
 experiment: {name: det-v6-real, seed: 42, output_dir: artifacts/experiments, smoke_test: false}
 model:
@@ -25,6 +28,7 @@ data:
   train_manifest: datasets/synthetic/strata-synth-pages-r2/manifest.yaml
   extra_train_manifests: [datasets/synthetic/strata-synth-pages-v3-book/manifest.yaml, datasets/real/strata-train-pages-r3/manifest.yaml]
   validation_manifest: datasets/synthetic/strata-synth-pages-v3-book/manifest.yaml
+  extra_validation_manifests: [datasets/real/strata-train-pages-r3/manifest.yaml]
   crop_size: 512
   scale_range: [0.75, 1.25]
   page_max_side: 1280
@@ -38,7 +42,7 @@ training:
   warmup_steps: 100
   gradient_clip_norm: 5.0
   log_interval_steps: 25
-  eval_interval_steps: 300
+  eval_interval_steps: 600
   checkpoint_interval_steps: 150
   device: auto
 evaluation: {iou_threshold: 0.5, max_side: 1280, threshold: 0.3, box_threshold: 0.5}

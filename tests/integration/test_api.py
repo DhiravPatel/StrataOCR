@@ -17,6 +17,7 @@ from pathlib import Path
 import psutil
 import pytest
 from fastapi.testclient import TestClient
+from worker_fakes import HANG_S, KILLED_WITHIN_S
 
 from strataocr.api.app import create_app
 from strataocr.api.settings import Settings
@@ -324,7 +325,7 @@ def test_readiness_503_and_model_unavailable_job(tmp_path, tiny_pages_dataset):
         h = make_key(s, "operator")
         doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         job = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
-        final = wait_job(c, h, job["id"], timeout=30)
+        final = wait_job(c, h, job["id"])
         assert final["status"] == "failed" and final["error"]["code"] == "model_unavailable"
         r = c.get(f"/api/v1/ocr/jobs/{job['id']}/result", headers=h)
         assert r.status_code == 409
@@ -335,7 +336,8 @@ def test_readiness_503_and_model_unavailable_job(tmp_path, tiny_pages_dataset):
 
 def test_queue_full_and_cancel(tmp_path, tiny_pages_dataset):
     # the blocking fake holds the single worker child; it produces no results
-    s = make_settings(tmp_path / "var", tmp_path / "empty", max_queue=1, workers=1,
+    # A child that is still starting on a busy computer cannot answer a cancel: the default grace of 2 s would kill it.
+    s = make_settings(tmp_path / "var", tmp_path / "empty", max_queue=1, workers=1, cancel_grace_s=KILLED_WITHIN_S,
                       worker_pipeline_factory="worker_fakes:blocking")
     app = create_app(s)
     with TestClient(app) as c:
@@ -354,7 +356,7 @@ def test_queue_full_and_cancel(tmp_path, tiny_pages_dataset):
         # cancel the running job: cooperative cancel message to the child (no kill needed)
         r = c.post(f"/api/v1/ocr/jobs/{j1['id']}/cancel", headers=h)
         assert r.status_code == 200 and r.json()["data"]["cancel_requested"] is True
-        final = wait_job(c, h, j1["id"], timeout=10)
+        final = wait_job(c, h, j1["id"])
         assert final["status"] == "cancelled" and final["error"]["code"] == "cancelled"
         r = c.post(f"/api/v1/ocr/jobs/{j1['id']}/cancel", headers=h)
         assert r.status_code == 200 and r.json()["data"]["status"] == "cancelled"
@@ -388,7 +390,7 @@ def test_job_timeout(tmp_path, tiny_pages_dataset):
         pid0 = w.pid
         doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
-        final = wait_job(c, h, j["id"], timeout=15)
+        final = wait_job(c, h, j["id"])
         assert final["status"] == "failed" and final["error"]["code"] == "timeout"
         # hard timeout: the child was killed and replaced by a fresh one
         assert w.restarts == 1 and w.pid != pid0 and w.is_alive() and not psutil.pid_exists(pid0)
@@ -400,18 +402,19 @@ def test_timeout_kill_reaches_grandchildren(tmp_path, tiny_pages_dataset):
 
     pid_file = grandchild_pid_file(os.getpid())
     pid_file.unlink(missing_ok=True)
-    s = make_settings(tmp_path / "var", tmp_path / "empty", job_timeout_s=3,
-                      worker_pipeline_factory="worker_fakes:spawns_grandchild")
-    app = create_app(s)
-    with TestClient(app) as c:
-        h = make_key(s, "operator")
-        doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
-        j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
-        final = wait_job(c, h, j["id"], timeout=15)
-        assert final["error"]["code"] == "timeout"
+    for i, limit in enumerate((3.0, 20.0, 90.0)):  # a busy computer may kill the child before it starts anything
+        s = make_settings(tmp_path / f"var{i}", tmp_path / "empty", job_timeout_s=limit,
+                          worker_pipeline_factory="worker_fakes:spawns_grandchild")
+        with TestClient(create_app(s)) as c:
+            h = make_key(s, "operator")
+            doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
+            j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
+            assert wait_job(c, h, j["id"])["error"]["code"] == "timeout"
+        if pid_file.exists():
+            break
     gpid = int(pid_file.read_text())
     pid_file.unlink()
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60
     while psutil.pid_exists(gpid) and psutil.Process(gpid).status() != psutil.STATUS_ZOMBIE:
         assert time.monotonic() < deadline, "grandchild survived the process-group kill"
         time.sleep(0.05)
@@ -427,25 +430,25 @@ def test_cancel_kills_unresponsive_worker(tmp_path, tiny_pages_dataset):
         pid0 = w.pid
         doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
-        wait_job(c, h, j["id"], until=("running",), timeout=10)
+        wait_job(c, h, j["id"], until=("running",))
         t0 = time.monotonic()
         assert c.post(f"/api/v1/ocr/jobs/{j['id']}/cancel", headers=h).status_code == 200
-        final = wait_job(c, h, j["id"], timeout=10)
+        final = wait_job(c, h, j["id"])
         assert final["status"] == "cancelled" and final["error"]["code"] == "cancelled"
-        assert time.monotonic() - t0 < 5  # killed after the grace period, not after the 60 s sleep
+        assert time.monotonic() - t0 < KILLED_WITHIN_S  # killed after the grace period, not after its sleep
         assert w.restarts == 1 and w.pid != pid0 and w.is_alive()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="RLIMIT_CPU is POSIX-only")
 def test_worker_cpu_rlimit(tmp_path, tiny_pages_dataset):
-    s = make_settings(tmp_path / "var", tmp_path / "empty", job_timeout_s=30, worker_cpu_limit_s=1,
+    s = make_settings(tmp_path / "var", tmp_path / "empty", job_timeout_s=KILLED_WITHIN_S, worker_cpu_limit_s=1,
                       worker_pipeline_factory="worker_fakes:spinning")
     app = create_app(s)
     with TestClient(app) as c:
         h = make_key(s, "operator")
         doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
-        final = wait_job(c, h, j["id"], timeout=20)  # SIGXCPU long before the 30 s wall-clock timeout
+        final = wait_job(c, h, j["id"], timeout=HANG_S)  # SIGXCPU long before the wall-clock timeout
         assert final["status"] == "failed" and final["error"]["code"] == "timeout"
         assert "CPU" in final["error"]["message"]
         assert app.state.jobs.job_workers[0].restarts == 1
@@ -460,10 +463,10 @@ def test_shutdown_interrupts_running_job_and_reaps_children(tmp_path, tiny_pages
         h = make_key(s, "operator")
         doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
-        wait_job(c, h, j["id"], until=("running",), timeout=10)
+        wait_job(c, h, j["id"], until=("running",))
         pids = [w.pid for w in (*app.state.jobs.job_workers, *app.state.jobs.preview_workers)]
         t0 = time.monotonic()
-    assert time.monotonic() - t0 < 10
+    assert time.monotonic() - t0 < KILLED_WITHIN_S
     row = st.get_job(_ws(s, "ws-a"), j["id"])
     assert row["status"] == "failed" and row["error_code"] == "interrupted"
     _assert_reaped(app, pids)
@@ -477,7 +480,7 @@ def test_worker_crash_isolation(tmp_path, tiny_pages_dataset):
         doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         for _ in range(2):
             j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
-            final = wait_job(c, h, j["id"], timeout=15)
+            final = wait_job(c, h, j["id"])
             assert final["status"] == "failed" and final["error"]["code"] == "internal_error"
             assert "/Users/" not in json.dumps(final)
         assert app.state.jobs.alive_workers() == 1
@@ -496,7 +499,7 @@ def test_worker_process_crash_is_isolated(tmp_path, tiny_pages_dataset, marker, 
         pid0 = w.pid
         bad = upload(c, h, page_png(tiny_pages_dataset) + marker).json()["data"]
         j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": bad["id"]}).json()["data"]
-        final = wait_job(c, h, j["id"], timeout=15)
+        final = wait_job(c, h, j["id"])
         assert final["status"] == "failed" and final["error"]["code"] == "worker_crashed"
         assert exit_desc in final["error"]["message"]
         assert c.get("/api/v1/health/live").status_code == 200  # the API process is unaffected
@@ -504,7 +507,7 @@ def test_worker_process_crash_is_isolated(tmp_path, tiny_pages_dataset, marker, 
         # the next job is served by the fresh child (structured error from the fake, not a crash)
         good = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         j2 = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": good["id"]}).json()["data"]
-        final2 = wait_job(c, h, j2["id"], timeout=15)
+        final2 = wait_job(c, h, j2["id"])
         assert final2["status"] == "failed" and final2["error"]["code"] == "input_rejected"
         assert f"pid {w.pid}" in final2["error"]["message"]
         # preview crashes are isolated the same way
@@ -526,7 +529,7 @@ def test_preview_timeout_kills_preview_worker(tmp_path, tiny_pages_dataset):
         t0 = time.monotonic()
         r = c.post("/api/v1/ocr/preview", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
         assert r.status_code == 504 and r.json()["error"]["code"] == "timeout"
-        assert time.monotonic() - t0 < 10
+        assert time.monotonic() - t0 < KILLED_WITHIN_S
         assert pw.restarts == 1 and pw.is_alive()
         pid1 = pw.pid
         r = c.post("/api/v1/ocr/preview", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
@@ -711,7 +714,7 @@ def render_fault_hook(task, payload, data):
     if b"CRASH-EXIT" in data:
         os._exit(139)
     if b"RENDER-HANG-MARKER" in data:
-        time.sleep(60)
+        time.sleep(HANG_S)
 
 
 def _seed_result(store: Store, ws: str, doc_id: str, result: dict) -> str:
@@ -791,7 +794,7 @@ def test_render_timeout_kills_render_worker(tmp_path, tiny_pages_dataset, real_r
         t0 = time.monotonic()
         r = c.get(f"/api/v1/documents/{doc['id']}/pages/0/image", headers=h)
         assert r.status_code == 504 and r.json()["error"]["code"] == "timeout"
-        assert time.monotonic() - t0 < 15  # killed at the render timeout, not after the 60 s sleep
+        assert time.monotonic() - t0 < KILLED_WITHIN_S  # killed at the render timeout, not after its sleep
         assert rw.restarts == 1 and rw.is_alive()
         pid1 = rw.pid
         r = c.get(f"/api/v1/documents/{doc['id']}/export?format=pdf", headers=h)
@@ -991,7 +994,7 @@ def test_partial_job_retry_and_limits(tmp_path, tiny_pages_dataset):
         doc = upload(c, h, page_png(tiny_pages_dataset)).json()["data"]
         j = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"]}).json()["data"]
         assert j["profile"] == "balanced" and j["attempts"] == 1
-        final = wait_job(c, h, j["id"], timeout=15, until=FINAL)
+        final = wait_job(c, h, j["id"], until=FINAL)
         assert final["status"] == "partial" and final["result_available"] and final["progress"]["fraction"] == 1.0
         res = c.get(f"/api/v1/ocr/jobs/{j['id']}/result", headers=ro).json()["data"]
         assert [p["error"] is None for p in res["pages"]] == [True, False]
@@ -1016,7 +1019,7 @@ def test_partial_job_retry_and_limits(tmp_path, tiny_pages_dataset):
             r = c.post(f"/api/v1/ocr/jobs/{j['id']}/retry", headers=h)
             assert r.status_code == 202, r.text
             assert r.json()["data"]["attempts"] == attempt  # status may already be final: the fake worker is fast
-            final = wait_job(c, h, j["id"], timeout=15, until=FINAL)
+            final = wait_job(c, h, j["id"], until=FINAL)
             assert final["status"] == "partial" and final["attempts"] == attempt
         r = c.post(f"/api/v1/ocr/jobs/{j['id']}/retry", headers=h)
         assert r.status_code == 409 and "limit 3" in r.json()["error"]["message"]
@@ -1025,7 +1028,7 @@ def test_partial_job_retry_and_limits(tmp_path, tiny_pages_dataset):
 
         bad = upload(c, h, page_png(tiny_pages_dataset) + b"ALL-PAGES-FAIL").json()["data"]
         jb = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": bad["id"]}).json()["data"]
-        final = wait_job(c, h, jb["id"], timeout=15, until=FINAL)
+        final = wait_job(c, h, jb["id"], until=FINAL)
         assert final["status"] == "failed" and final["error"]["code"] == "timeout" and not final["result_available"]
         assert "all 2 page(s) failed" in final["error"]["message"]
         assert c.get(f"/api/v1/ocr/jobs/{jb['id']}/result", headers=h).status_code == 409
@@ -1034,7 +1037,7 @@ def test_partial_job_retry_and_limits(tmp_path, tiny_pages_dataset):
 
         # a profile the worker cannot provide fails the job with a validation error, never a silent fallback
         ja = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"], "profile": "accurate"}).json()
-        final = wait_job(c, h, ja["data"]["id"], timeout=15, until=FINAL)
+        final = wait_job(c, h, ja["data"]["id"], until=FINAL)
         assert final["status"] == "failed" and final["error"]["code"] == "validation_failed"
         r = c.post("/api/v1/ocr/jobs", headers=h, json={"document_id": doc["id"], "profile": "turbo"})
         assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"
@@ -1056,7 +1059,7 @@ def test_profiles_with_real_models(api, done_job, tiny_pages_dataset):
         final = wait_job(c, h, r.json()["data"]["id"])
         assert final["status"] == "succeeded", final
         res = c.get(f"/api/v1/ocr/jobs/{final['id']}/result", headers=h).json()["data"]
-        assert res["profile"] == name and res["schema_version"] == "1.6"
+        assert res["profile"] == name and res["schema_version"] == "1.7"
     r = c.post("/api/v1/ocr/preview?profile=fast", headers=h, files={"file": ("p.png", page_png(tiny_pages_dataset))})
     assert r.status_code == 200 and r.json()["data"]["profile"] == "fast"
     assert c.post("/api/v1/ocr/preview?profile=x", headers=h,

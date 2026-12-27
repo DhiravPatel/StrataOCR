@@ -6,6 +6,7 @@ import math
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +53,11 @@ class RecognitionOutput:
     seen: bool = True  # False: the recognizer itself read only blanks; ``text`` may still come from the language model
 
 
+def _steps(ids: Sequence[int]) -> int:
+    """The fewest time steps these tokens can be read in: the same token twice needs a blank in between."""
+    return len(ids) + sum(a == b for a, b in pairwise(ids))
+
+
 @dataclass(frozen=True)
 class SecondLook:
     """Another crop of every image, read as well where the first one leaves a word uncertain (ADR-0041 am.)."""
@@ -93,7 +99,8 @@ class Recognizer:
                   language_model: WordLanguageModel | None = None,
                   partner: Recognizer | Sequence[Recognizer] | None = None,
                   second_look: SecondLook | None = None,
-                  cancel: threading.Event | None = None) -> list[RecognitionOutput]:
+                  cancel: threading.Event | None = None,
+                  extra_rows: Sequence[torch.Tensor | None] | None = None) -> list[RecognitionOutput]:
         """images: grayscale uint8 line crops (H, W). Returns outputs in input order.
 
         Greedy decoding is script-consistent by default (``decode.script_consistent_decode``): on validation it
@@ -104,7 +111,10 @@ class Recognizer:
         ``partner`` (ADR-0041, with ``language_model``) is one more recognizer, or several, that read the same crops:
         uncertain words, and words not all of them read alike, go to the reading they and the language model like best.
         ``second_look`` (with ``language_model``): all recognizers read these words again from another crop, and every
-        reading of it counts as one more recognizer. ``cancel``, when set, stops before the next batch."""
+        reading of it counts as one more recognizer. ``cancel``, when set, stops before the next batch.
+        ``extra_rows`` (with ``language_model``): for every image None or its (time, tokens) log-probabilities from
+        elsewhere, on the CPU (``rows``; ADR-0051). They count as one more recognizer that read the image, unless they
+        have too few time steps for the letters read."""
         partners = tuple(partner) if isinstance(partner, Sequence) else (partner,) if partner is not None else ()
         if partners and language_model is None:
             raise ValueError("partner needs language_model")
@@ -112,6 +122,8 @@ class Recognizer:
             self.check_partner(p)
         if second_look is not None and language_model is None:
             raise ValueError("second_look needs language_model")
+        if extra_rows is not None and (language_model is None or len(extra_rows) != len(images)):
+            raise ValueError("extra_rows needs language_model and one entry for every image")
         if language_model is not None and beam_width > 1:
             raise ValueError("language_model needs greedy decoding")
         if allowed_scripts is not None and (beam_width > 1 or not script_consistent):
@@ -130,9 +142,15 @@ class Recognizer:
             others = [script_consistent_decode(x, lens, self.tok, allowed_scripts) for x in log_probs[1:]]
             for b, (i, d) in enumerate(zip(idx, decoded, strict=True)):
                 seen = bool(d.text.strip())
+                extra = extra_rows[i] if extra_rows is not None else None
+                if extra is not None and len(extra) < _steps(d.ids):
+                    extra = None  # it would rule the word out however well the others read it
                 if language_model is not None and d.text and (
-                        d.min_score < CONFIDENT or any(o[b].text != d.text for o in others)):
+                        d.min_score < CONFIDENT or any(o[b].text != d.text for o in others)
+                        or (extra is not None and self._text(extra, allowed_scripts) != d.text)):
                     rows = [x[: int(lens[b]), b] for x in log_probs]
+                    if extra is not None:
+                        rows.append(extra)
                     if second_look is not None and (second_look.max_score is None or d.score < second_look.max_score):
                         again.append((i, d, [r.clone() for r in rows]))  # a copy: the batch itself can be freed
                         continue
@@ -147,6 +165,18 @@ class Recognizer:
                     d = self._rerank(d, [*rows, *(x[: int(lens[b]), b] for x in log_probs)], language_model)
                     results[i] = RecognitionOutput(d.text, d.score, d.min_score, d.char_scores, seen)
         return [r for r in results if r is not None]
+
+    @torch.no_grad()
+    def rows(self, images: list[np.ndarray], batch_size: int = 32,
+             cancel: threading.Event | None = None) -> Iterator[tuple[int, torch.Tensor]]:
+        """This recognizer's (time, tokens) log-probabilities for every image, on the CPU, with the image's number, in
+        no special order. Each is a view into its batch: copy what is kept."""
+        for idx, log_probs, lens in self._log_probs((self,), images, batch_size, cancel):
+            for b, i in enumerate(idx):
+                yield i, log_probs[0][: int(lens[b]), b]
+
+    def _text(self, row: torch.Tensor, allowed_scripts: frozenset[str] | None) -> str:
+        return script_consistent_decode(row[:, None], torch.tensor([len(row)]), self.tok, allowed_scripts)[0].text
 
     def _log_probs(self, readers: Sequence[Recognizer], images: list[np.ndarray], batch_size: int,
                    cancel: threading.Event | None) -> Iterator[tuple[list[int], torch.Tensor, torch.Tensor]]:

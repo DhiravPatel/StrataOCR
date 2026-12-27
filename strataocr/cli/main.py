@@ -489,7 +489,8 @@ def cmd_dataset_label_pages(args) -> int:
     shard = _shard(args.shard)
     if args.pages_per_language is not None and args.pages_per_language < 1:
         raise SystemExit("--pages-per-language must be at least 1")
-    pipe = OCRPipeline.from_registry(args.artifacts, device=args.device, config=reader_config())
+    pipe = OCRPipeline.from_registry(args.artifacts, device=args.device, recognizer_ref=args.recognizer,
+                                     partner_ref=args.partner, config=reader_config(**_pipeline_options(args.set)))
     manifest = build_detector_pages(Path(args.manifest), Path(args.out), pipe, args.id, args.version,
                                     evaluation_manifest=Path(args.evaluation_manifest),
                                     pages_per_language=args.pages_per_language, shard=shard,
@@ -561,6 +562,8 @@ def cmd_calibrate(args) -> int:
 def cmd_evaluate_pages(args) -> int:
     from strataocr.evaluation.pagetext_eval import evaluate_pages
 
+    if args.variants:
+        return _evaluate_variants(args)
     r = evaluate_pages(args.manifest, args.split, artifacts=args.artifacts, device=args.device,
                        max_pages=args.max_pages, write_report=not args.no_report, out_dir=args.out_dir,
                        recognizer_ref=args.recognizer, detector_ref=args.detector, label=args.label,
@@ -568,6 +571,25 @@ def cmd_evaluate_pages(args) -> int:
                        pipeline_options=_pipeline_options(args.set), rotate_deg=args.rotate_deg,
                        profile=args.profile)
     return _print_page_report(r, args.json)
+
+
+def _evaluate_variants(args) -> int:
+    from strataocr.evaluation.pagetext_eval import Variant, evaluate_variants, read_variants
+
+    if args.label or args.no_report:
+        raise SystemExit("--variants: the labels are in the file, and every variant gets a report")
+    base = Variant(None, args.recognizer, args.detector, args.layout, args.partner, _pipeline_options(args.set))
+    variants = read_variants(args.variants, base)
+    reports = evaluate_variants(args.manifest, args.split, variants, artifacts=args.artifacts, device=args.device,
+                                max_pages=args.max_pages, out_dir=args.out_dir, rotate_deg=args.rotate_deg,
+                                profile=args.profile)
+    if args.json:
+        _print([{k: v for k, v in r.items() if k != "per_page"} for r in reports], True)
+        return 0
+    for variant, r in zip(variants, reports, strict=True):
+        print(f"== {variant.label}")
+        _print_page_report(r, False)
+    return 0
 
 
 def cmd_rescore_pages(args) -> int:
@@ -964,7 +986,7 @@ def cmd_benchmark(args) -> int:
 def cmd_release_build_rc(args) -> int:
     from strataocr.release.candidate import RCBuild
 
-    report = RCBuild(Path.cwd(), Path(args.plan), Path(args.artifacts)).build()
+    report = RCBuild(Path.cwd(), Path(args.plan), Path(args.artifacts), commit=args.commit).build()
     print(f"RC report: {report}")
     return 0
 
@@ -1240,6 +1262,7 @@ def build_parser() -> argparse.ArgumentParser:
     ep = sub.add_parser("evaluate-pages", help="page-level end-to-end evaluation on real page-text data (ADR-0026)")
     ep.add_argument("--manifest", required=True)
     ep.add_argument("--split", default="test")
+    ep.add_argument("--artifacts", default=argparse.SUPPRESS, help="as in front of the command")
     ep.add_argument("--device", default="auto")
     ep.add_argument("--max-pages", type=int)
     ep.add_argument("--no-report", action="store_true", help="do not write reports (exploration)")
@@ -1255,6 +1278,11 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--set", action="append", metavar="KEY=VALUE",
                     help="override a pipeline option for this evaluation (experiment; repeatable), e.g. "
                          "--set word_merge_gap=0.15. Recorded in the report; never written to model evaluations")
+    ep.add_argument("--variants", metavar="FILE",
+                    help="evaluate several variants at once and share what they have in common (ADR-0052). FILE is a "
+                         "YAML list; each variant has a label and may have recognizer, detector, layout, partners (a "
+                         "list) and set (pipeline options). The other arguments count for all of them. Finished "
+                         "variants are skipped, and a stopped evaluation goes on where it was")
     ep.add_argument("--rotate-deg", type=float, metavar="DEG",
                     help="robustness: rotate every page DEG degrees counter-clockwise before reading (|DEG| <= 45); "
                          "reports deskew error; report name gets -rot<DEG>; never written to model evaluations")
@@ -1334,10 +1362,16 @@ def build_parser() -> argparse.ArgumentParser:
     lp.add_argument("--evaluation-manifest", default="datasets/real/strata-real-wikisource/manifest.yaml",
                     help="its books are refused, and pages that share text with it are left out")
     lp.add_argument("--pages-per-language", type=int, metavar="N",
-                    help="training pages read per language, spread over its books (validation: N/10); default all")
+                    help="training pages read per language, spread over its books (validation: N/50); default all")
     lp.add_argument("--shard", default="0/1", help="k/n: only every n-th page, starting at k")
     lp.add_argument("--skip-pages-from", action="append", default=[], metavar="MANIFEST",
                     help="leave out pages that this earlier label-pages dataset kept (repeatable)")
+    lp.add_argument("--recognizer", help="recognizer version or artifact directory (default: the active model)")
+    lp.add_argument("--partner", action="append", metavar="MODEL",
+                    help="further recognizer used to read the pages (repeatable; default: the active ones, if any)")
+    lp.add_argument("--set", action="append", metavar="KEY=VALUE",
+                    help="override a pipeline option for reading the pages (repeatable), e.g. "
+                         "--set word_counts=old-books-v2")
     lp.add_argument("--artifacts", default="artifacts")
     lp.add_argument("--device", default="auto")
     lp.set_defaults(fn=cmd_dataset_label_pages)
@@ -1514,6 +1548,8 @@ def build_parser() -> argparse.ArgumentParser:
     rc.set_defaults(fn=cmd_release_check)
     rb = rel.add_parser("build-rc", help="reproducible release-candidate build from the clean HEAD commit")
     rb.add_argument("--plan", required=True)
+    rb.add_argument("--commit", help="build this commit, with its plan, instead of HEAD: goes on with a build that was "
+                                     "started before newer commits, or starts again (--commit HEAD)")
     rb.set_defaults(fn=cmd_release_build_rc)
     rd = rel.add_parser("decide", help="re-apply a replacement rule to a finished RC's recorded paired evidence")
     rd.add_argument("--rc-dir", required=True, help="artifacts/rc/<name>-<commit>")

@@ -454,6 +454,7 @@ class WordLanguageModel:
         self._count_models: dict[str, _CountModel | None] = {}
         self._allowed: tuple[Sequence[str], dict[frozenset[str], np.ndarray]] = ((), {})
         self._lock = threading.Lock()
+        self.search = n_best  # evaluations put a memory around it (evaluation/page_memory.py)
 
     @property
     def counts(self) -> WordCounts | None:
@@ -493,7 +494,7 @@ class WordLanguageModel:
             return text
         allowed = self._tokens_of(present, scripts)
         guide = model if isinstance(model, _CountModel) else None
-        found = [n_best(row, allowed, blank, tokens=tokens, guide=guide) for row in rows]
+        found = [self.search(row, allowed, blank, tokens=tokens, guide=guide) for row in rows]
         if len(rows) == 1:
             scored = found[0]
         else:
@@ -518,11 +519,14 @@ class WordLanguageModel:
             return None
         seen, new = model.seen, len(model.seen)
 
-        def log_chance(words: list[str]) -> float:
+        def log_chance(word: str) -> float:
             """The chance of a word as in ``_CountModel.bonus``, without the weight and the length bonus."""
-            return sum(math.log((seen[w] + new * math.exp(model.log_p(w))) / (model.running + new)) for w in words)
+            log_p = model.log_p(word)
+            chance = (seen[word] + new * math.exp(log_p)) / (model.running + new)
+            # a chance too small for a float: an unknown word of 70 letters or more, such as a drawn line read as text
+            return math.log(chance) if chance else log_p + math.log(new / (model.running + new))
 
-        return log_chance(whole) - log_chance(first) - log_chance(second)
+        return sum(map(log_chance, whole)) - sum(map(log_chance, first)) - sum(map(log_chance, second))
 
 
 def reading_log_probs(rows: Sequence[torch.Tensor], readings: list[tuple[int, ...]], blank: int) -> list[float]:

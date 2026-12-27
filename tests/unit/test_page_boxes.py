@@ -238,3 +238,101 @@ def test_the_full_stop_of_small_print_stays_in_its_box():
     lines[1][3] = ("lazy.", _box(p[0, 0] / 2, p[0, 1] / 2, x + 4, p[2, 1] / 2))
     ref = [w + "." if w == "lazy" else w for w in REF]
     assert _labels(word_regions(small, lines, ref))["lazy."][1, 0] >= x + 2
+
+
+def test_words_read_in_another_order_keep_their_boxes():
+    """Two columns or verse: the transcription has them in another order than we read them."""
+    ref = [w for row in (ROWS[0], ROWS[2], ROWS[1], ROWS[3]) for w in row]
+    img, lines = _page()
+    out = word_regions(img, lines, ref)
+    assert out.stats["kept"] >= len(REF) - 1  # "the" is too short and too common to look for elsewhere
+    assert {"jumps", "over", "dogs", "river"} <= set(_labels(out))
+    assert align_groups(REF, ["zz"] * 12 + REF[:2]) == []  # still too little of the page
+
+
+def test_one_word_for_a_far_longer_one_is_not_a_label():
+    img, lines = _page()
+    (_, a), (_, b) = lines[0][1:3]
+    lines[0][1:3] = [("quickbrow", _union(a, b))]  # two words in one box, one of them not transcribed
+    ref = [w for w in REF if w != "brown"]
+    out = word_regions(img, lines, ref)
+    assert not {"quick", "brown"} & set(_labels(out)) and _ignored(out, *b.mean(0))
+
+
+def test_a_word_broken_at_the_line_end_and_cut_again_gets_two_boxes():
+    img, lines = _page()
+    (_, a), (_, b) = lines[1][3], lines[2][0]
+    mid = a[:, 0].mean()
+    left, right = a.copy(), a.copy()
+    left[1:3, 0], right[[0, 3], 0] = mid - 2, mid + 2
+    lines[1][3:], lines[2][0] = [("la", left), ("zy", right)], ("dogs", b)
+    ref = [*REF[:7], "lazydogs", *REF[9:]]
+    out = word_regions(img, lines, ref)
+    assert out.stats["broken_at_line_end"] == 1 and out.stats["boxes"] == len(REF)
+    assert any(np.allclose(np.array(r.polygon), a, atol=8) for r in out.regions if not r.ignore)
+
+
+def test_a_sign_below_the_word_belongs_to_its_box():
+    img, lines = _page()
+    _, p = lines[1][1]
+    x, y = int(p[:, 0].mean()), 121 + 3  # the letters of "over" end on the base line
+    lines[1][1] = ("over", _box(p[0, 0], p[0, 1], p[1, 0], 122))
+    cv2.line(img, (x - 8, y + 2), (x + 8, y + 2), 0, 3)
+    got = _labels(word_regions(img, lines, REF))["over"]
+    assert got[:, 1].max() >= y + 4
+    cv2.line(img, (x - 8, y + 2), (x + 8, y + 2), 200, 3)  # print that shows through from the back is lighter
+    assert _labels(word_regions(img, lines, REF))["over"][:, 1].max() < y + 4
+
+
+def test_a_mark_of_the_next_line_is_no_sign_of_the_word_above():
+    img, lines = _page()
+    _, p = lines[1][1]
+    x = int(p[:, 0].mean())
+    lines[1][1] = ("over", _box(p[0, 0], p[0, 1], p[1, 0], 122))
+    cv2.rectangle(img, (x, 124), (x + 4, 138), 0, -1)
+    out = word_regions(img, lines, REF)
+    assert _labels(out)["over"][:, 1].max() < 126 and _ignored(out, x + 2, 131)
+
+
+def test_dandas_and_dot_leaders_without_a_box_are_ignored():
+    img, lines = _page()
+    cv2.rectangle(img, (480, 100), (483, 121), 0, -1)  # danda
+    cv2.rectangle(img, (540, 100), (543, 113), 0, -1)  # "!"
+    cv2.rectangle(img, (540, 118), (543, 121), 0, -1)
+    cv2.rectangle(img, (600, 110), (603, 113), 0, -1)  # speck
+    for x in range(440, 620, 12):
+        cv2.rectangle(img, (x, 176), (x + 4, 180), 0, -1)
+    out = word_regions(img, lines, REF)
+    assert _ignored(out, 481, 110) and _ignored(out, 541, 106) and _ignored(out, 541, 120)
+    assert _ignored(out, 530, 179) and not _ignored(out, 601, 111)
+
+
+def test_a_heading_far_larger_than_the_text_keeps_its_whole_box():
+    img, lines = _page()
+    big = np.full((130, img.shape[1]), 255, np.uint8)
+    cv2.putText(big, "HOi", (30, 115), cv2.FONT_HERSHEY_SIMPLEX, 4.0, 0, 6)
+    lines = [[(t, p + [0, 130]) for t, p in ln] for ln in lines]
+    lines.insert(0, [("HOi", _box(24, 20, 270, 122))])
+    got = _labels(word_regions(np.concatenate([big, img]), lines, ["HOi", *REF]))["HOi"]
+    assert np.ptp(got[:, 0]) > 150 and np.ptp(got[:, 1]) > 80  # not only the dot of the i
+
+
+@pytest.mark.parametrize("space", [0, 9])
+def test_a_box_is_only_cut_where_the_print_has_a_space(space):
+    """Typists also put a space where the print has none: "bookshelf" typed as two words. The gaps between its letters
+    are all alike then, and a cut would go between two of them."""
+    img, lines = _page([*ROWS, []])
+    x = 30
+    for k, c in enumerate("bookshelf"):
+        x += space if k == 4 else 0
+        ink = np.full((60, 60), 255, np.uint8)
+        cv2.putText(ink, c, (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 0, 2)
+        ink = ink[:, np.flatnonzero(ink.min(axis=0) < 128)]
+        img[260:320, x:x + ink.shape[1]] = ink
+        x += ink.shape[1] + 5
+    lines[-1] = [("bookshelf", _box(28, 275, x - 3, 308))]
+    out = word_regions(img, lines, [*REF, "book", "shelf"])
+    if space:
+        assert {"book", "shelf"} <= set(_labels(out))
+    else:
+        assert out.stats["cut"] == 0 and out.stats["no_gap"] == 2 and _ignored(out, x / 2, 292)

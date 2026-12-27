@@ -59,11 +59,16 @@ def _chains(indices: list[int], boxes: list[Box]) -> list[list[int]]:
     return out
 
 
+def tall_boxes(boxes: list[Box], min_aspect: float) -> list[int]:
+    """The boxes that may hold a word printed sideways."""
+    return [i for i, b in enumerate(boxes) if b.h >= min_aspect * max(1e-6, b.x1 - b.x0)]
+
+
 def find_vertical(boxes: list[Box], upright: list, min_aspect: float,
                   read: Callable[[list[tuple[int, int]]], list[tuple[np.ndarray, object]]]) -> VerticalResult:
     """``upright``: the normal reading of every box (``.text``, ``.score``). ``read`` takes (box index, turn) pairs and
     returns (crop, reading) for each."""
-    tall = [i for i, b in enumerate(boxes) if b.h >= min_aspect * max(1e-6, b.x1 - b.x0)]
+    tall = tall_boxes(boxes, min_aspect)
     result = VerticalResult()
     if not tall:
         return result

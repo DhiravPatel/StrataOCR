@@ -296,3 +296,46 @@ def test_several_partners_are_read_with_and_named(artifacts, pagetext, tmp_path)
     (bb / "provenance.json").unlink()
     with pytest.raises(ProvenanceError):
         OCRPipeline.from_registry(artifacts, device="cpu")
+
+
+def test_variants_read_at_once_load_every_model_once_and_report_like_their_own_runs(artifacts, pagetext, tmp_path,
+                                                                                    monkeypatch):
+    import gzip
+
+    from strataocr.core import env
+    from strataocr.detection.inference import Detector
+    from strataocr.detection.postprocess import DetectedBox
+    from strataocr.evaluation.pagetext_eval import Variant, evaluate_pages, evaluate_variants
+    from strataocr.recognition.inference import Recognizer
+    from strataocr.registry.registry import ModelRegistry
+
+    boxes = [np.array([(x, 100), (x + 70, 100), (x + 70, 130), (x, 130)], float) for x in (40, 125, 210, 295)]
+    monkeypatch.setattr(Detector, "detect", lambda *_, **__: [DetectedBox(b, 0.9) for b in boxes])  # the tiny one: none
+    monkeypatch.setattr(env, "git_commit", lambda: "c0de")  # on a busy machine git takes too long and gives "unknown"
+    other = str(_another_reader(artifacts, tmp_path, "0.1.0+a", "strataocr-recognition-partner"))
+    served = ModelRegistry(artifacts).active("strataocr-recognition-ctc")["artifact_dir"]
+    variants = [Variant("served"), Variant("other", recognizer=other), Variant("both", partners=[other]),
+                Variant("other-both", recognizer=other, partners=[served], options={"crop_pad": 0.2})]
+
+    def files(folder: Path) -> dict:
+        reports = {f.name: json.loads(f.read_text()) for f in folder.glob("*.json")}
+        texts = {f.name: gzip.decompress(f.read_bytes()).decode().split("\n", 1)[1]
+                 for f in (artifacts / "page-texts").iterdir()}
+        summary = Path(served) / "evaluations/e2e/strata-real-unit-0.1.0-test-served.json"
+        reports["summary"] = json.loads(summary.read_text())
+        summary.unlink()
+        for r in reports.values():
+            del r["created_at"], r["performance"]
+        return reports | texts
+
+    for v in variants:
+        evaluate_pages(pagetext, "test", artifacts=artifacts, device="cpu", out_dir=tmp_path / "alone", label=v.label,
+                       recognizer_ref=v.recognizer, partner_ref=v.partners, pipeline_options=v.options)
+    alone = files(tmp_path / "alone")
+    assert '"words": [{' in alone["strata-real-unit-0.1.0-test-served.jsonl.gz"]
+    loaded = []
+    load = Recognizer.from_artifact
+    monkeypatch.setattr(Recognizer, "from_artifact", lambda *a: loaded.append(a[0]) or load(*a))
+    evaluate_variants(pagetext, "test", variants, artifacts=artifacts, device="cpu", out_dir=tmp_path / "together")
+    assert files(tmp_path / "together") == alone and len(alone) == 9
+    assert sorted(map(str, loaded)) == sorted(str(Path(p).resolve()) for p in (other, served))
