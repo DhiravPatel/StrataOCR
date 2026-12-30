@@ -114,3 +114,63 @@ not ignored.
 - The recognizer's raw score picks well among *tighter* crops but badly among *looser* ones (TTA at 0.35 alone is
   worse). TTA candidates were therefore kept at or below 0.20.
 - Retried jobs reuse the job id: clients polling the id see `queued` → `running` again, and `attempts` counts runs.
+
+## Amendment (2026-12-27): settings for the time after RC12
+**Status: proposed. Built, not switched on.** What is served does not change until the owner changes one line,
+`PROFILES = BEFORE_RC12` to `PROFILES = AFTER_RC12`, in `strataocr/pipeline/profiles.py`.
+
+| Profile | Before | After |
+|---|---|---|
+| `fast` | one recognizer, no layout model | the same |
+| `balanced` | recognizer and every active partner | recognizer and one partner (`max_partners: 1`), `strip_words: 6`, `join_line_ends: 6.0` |
+| `accurate` | balanced and two more crop paddings | every active partner, the same two settings, and the second look (0.3, below 0.9); no more crop paddings |
+
+Since 2026-12-29 `balanced` and `accurate` after the switch also have the page rules of ADR-0045: `stray_mark_score: 0.7`, `word_spaces: 5.0`,
+`drawn_rule_height: 2.0`. On top of the best setup they give 0.0423 -> 0.0404, -0.0019 [-0.0033, -0.0010], nine languages better, none worse
+(`rules.log`). Since 2026-12-30 also `loose_marks: 3.0`: -0.0007 [-0.0009, -0.0005] with `rec-v22-strips`, none worse (`marks.log`).
+`balanced` as it will be served, with `rec-v22-strips` and the RC11 partner (`default.log`): 0.0394, word recall 0.860; `accurate` with a third reader 0.0391, 0.859: within noise, +0.0004 [-0.0004, +0.0013].
+
+Evidence: 220 real validation pages (120 books), references 0.3.0, `rec-v20-wide` with the RC11 partner and `old-books-v2`;
+the third reader is `rec-v19-wide`. Page CER, differences paired over books:
+
+| Setup | Page CER | Word recall | Against the row named |
+|---|---|---|---|
+| 1. two readers | 0.0470 | 0.837 | |
+| 2. and strips | 0.0442 | 0.844 | 1: -0.0028 [-0.0037, -0.0021] |
+| 3. three readers, second look, strips | 0.0439 | 0.846 | 2: -0.0003 [-0.0010, +0.0004], within noise |
+| 4. and joined line ends | 0.0423 | 0.851 | 3: -0.0016 [-0.0021, -0.0011] |
+
+- **`balanced` gets the strips, not the third reader.** Strips bring most of the gain for one more pass of the main recognizer.
+  The third reader and the second look add nothing proven in CER, and +0.0018 [+0.0007, +0.0030] in word recall, for
+  a third model on every word and more passes for uncertain words.
+- **`accurate` is exactly setup 4.** The extra crop paddings are dropped: nobody measured them together with it.
+- **`fast`** does the same work per page. Active word counts do change its text, as they do in every profile.
+- **The new `balanced`** (setup 2 with joined line ends) was not read, but worked out: the join was applied to the stored
+  reading of setup 2. Page CER 0.0429, word recall 0.849; against setup 1 -0.0041 [-0.0050, -0.0032], and setup 4 is
+  -0.0006 [-0.0014, +0.0002] better than it, within noise. The same calculation on setup 3 gives 0.0426 instead of the
+  measured 0.0423 (217 of 220 page texts are equal; ignored regions are scored without the join), so it is a little too strict.
+- **Not measured:** `accurate` with only two readers, any of it with RC12's own models, and the time per page.
+
+**When a part is missing** nothing fails:
+- No word counts: line ends are not joined, and the language model uses its word lists only.
+- No partner: fewer readers have a say. Strips and the second look still work.
+- **There is no third reader to serve yet.** It needs an active model of the family `strataocr-recognition-partner-2`; the
+  family is part of a model's provenance, no such model has been trained, and RC12 trains none. Until then `accurate` reads
+  with two readers.
+- The result names the readers and word counts it used. When a profile lacks something it was measured with, the result has the
+  warning `profile_incomplete`.
+
+`max_partners` is not in the calibration fingerprint: the checksums of the partners in use are compared instead (ADR-0029).
+Only `balanced` has a calibration, so `fast` and `accurate` give `calibrated_confidence: null`, as before.
+
+**Speed.** On one page with strips on the CPU about 85 % of the time went into the networks and 10 % into the language model,
+so there is little to save around them. Dropped: the empty rows that fill a batch to 8, 16, 32 or 64 (ADR-0046). Only MPS needs them;
+other devices now read the words alone. On one Hindi page
+(332 words) the recognizers got 11 % less input with `fast`, and 8 % less with two readers or with three and strips; the
+result was the same to the last digit each time. In seven single batches the log-probabilities moved by at most 0.00012, so a last
+digit can differ on other pages. The gain in time is not proven: one run per setup, from 18 % less CPU time to 4 % more. On MPS nothing changes.
+
+**The switch.** After RC12's models are active: change the line, commit, then run `scripts/after_rc.py` (`--look` only looks).
+It activates the word counts, fits the calibration on validation, times recognizer and profiles on a quiet host, and stops before
+the test split, which is read once and only when the owner says so. To go back, change the line back, deactivate or change the
+word counts, and fit the calibration again. Restart the API server after each change of the line.

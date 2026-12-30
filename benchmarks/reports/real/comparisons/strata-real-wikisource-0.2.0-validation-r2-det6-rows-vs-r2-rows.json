@@ -1,0 +1,468 @@
+{
+  "a": {
+    "detector": {
+      "checkpoint_sha256": "7c5e4dc45b0cc790dd2ae8300ffc760b1ff851774200e7608ab2ca783ec2a506",
+      "status": "candidate",
+      "version": "0.1.0+rc5-detector-20261203-031052"
+    },
+    "layout": {
+      "checkpoint_sha256": "2c5059d7aab9d0c813b094d68e796d0ed1760d6fc8d40f9f022090f82a5cdaa0",
+      "status": "experimental",
+      "version": "0.1.0+layout-v3-mix-20261206-170514"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "b2b06e76d448cc1edc8b52be2a9629a2eac76b068a3c4fb1161df04a572db2ab",
+      "status": "unregistered",
+      "version": "0.1.0+rec-v20-wide-20261226-045954"
+    },
+    "recognizer_partner": {
+      "checkpoint_sha256": "4a50ef4cc8d3b3a8395000dcb55d2dcb39480e58375ed706dc9a49af6c875d60",
+      "status": "unregistered",
+      "version": "0.1.0+rc11-partner-20261223-094145"
+    },
+    "recognizer_partner_2": {
+      "checkpoint_sha256": "101e20c4272ace120da092200d7bb345d4f4a59b32a2f9384711785e2b244326",
+      "status": "unregistered",
+      "version": "0.1.0+rec-v19-wide-20261224-104847"
+    }
+  },
+  "b": {
+    "detector": {
+      "checkpoint_sha256": "7e81ffb553a35d81608589283c3213433f3830cf9c4cdf596a28a5d532a74291",
+      "status": "unregistered",
+      "version": "0.1.0+det-v6-real-20261228-160659"
+    },
+    "layout": {
+      "checkpoint_sha256": "2c5059d7aab9d0c813b094d68e796d0ed1760d6fc8d40f9f022090f82a5cdaa0",
+      "status": "experimental",
+      "version": "0.1.0+layout-v3-mix-20261206-170514"
+    },
+    "recognizer": {
+      "checkpoint_sha256": "b2b06e76d448cc1edc8b52be2a9629a2eac76b068a3c4fb1161df04a572db2ab",
+      "status": "unregistered",
+      "version": "0.1.0+rec-v20-wide-20261226-045954"
+    },
+    "recognizer_partner": {
+      "checkpoint_sha256": "4a50ef4cc8d3b3a8395000dcb55d2dcb39480e58375ed706dc9a49af6c875d60",
+      "status": "unregistered",
+      "version": "0.1.0+rc11-partner-20261223-094145"
+    },
+    "recognizer_partner_2": {
+      "checkpoint_sha256": "101e20c4272ace120da092200d7bb345d4f4a59b32a2f9384711785e2b244326",
+      "status": "unregistered",
+      "version": "0.1.0+rec-v19-wide-20261224-104847"
+    }
+  },
+  "dataset": "strata-real-wikisource-0.2.0",
+  "groups": {
+    "bn": {
+      "aer": {
+        "ci95": [
+          -0.004537,
+          0.000905
+        ],
+        "delta": -0.001976,
+        "n": 12,
+        "p_value": 0.148,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.002914,
+          0.001318
+        ],
+        "delta": -0.000981,
+        "n": 12,
+        "p_value": 0.354,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          0.001,
+          0.012707
+        ],
+        "delta": 0.007743,
+        "n": 12,
+        "p_value": 0.033,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "en": {
+      "aer": {
+        "ci95": [
+          -0.01223,
+          0.011194
+        ],
+        "delta": 0.000216,
+        "n": 12,
+        "p_value": 0.927,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.01223,
+          0.011194
+        ],
+        "delta": 0.000216,
+        "n": 12,
+        "p_value": 0.927,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          -0.010072,
+          0.014191
+        ],
+        "delta": 0.003392,
+        "n": 12,
+        "p_value": 0.612,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "gu": {
+      "aer": {
+        "ci95": [
+          -0.004589,
+          -0.001213
+        ],
+        "delta": -0.002796,
+        "n": 12,
+        "p_value": 0.001,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.00354,
+          -0.000926
+        ],
+        "delta": -0.002165,
+        "n": 12,
+        "p_value": 0.0005,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "better",
+      "word_recall": {
+        "ci95": [
+          0.003635,
+          0.011642
+        ],
+        "delta": 0.007374,
+        "n": 12,
+        "p_value": 0.0005,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "hi": {
+      "aer": {
+        "ci95": [
+          -0.005709,
+          -0.000402
+        ],
+        "delta": -0.002969,
+        "n": 12,
+        "p_value": 0.029,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.003652,
+          0.001164
+        ],
+        "delta": -0.001295,
+        "n": 12,
+        "p_value": 0.272,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          0.008063,
+          0.020385
+        ],
+        "delta": 0.012891,
+        "n": 12,
+        "p_value": 0.0005,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "kn": {
+      "aer": {
+        "ci95": [
+          -0.007031,
+          0.003963
+        ],
+        "delta": -0.002122,
+        "n": 12,
+        "p_value": 0.46,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.004541,
+          0.002504
+        ],
+        "delta": -0.001215,
+        "n": 12,
+        "p_value": 0.491,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          -0.016189,
+          0.008006
+        ],
+        "delta": -0.003991,
+        "n": 12,
+        "p_value": 0.488,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "ml": {
+      "aer": {
+        "ci95": [
+          -0.001779,
+          0.057177
+        ],
+        "delta": 0.020928,
+        "n": 12,
+        "p_value": 0.099,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          0.003624,
+          0.050758
+        ],
+        "delta": 0.021008,
+        "n": 12,
+        "p_value": 0.01,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "worse",
+      "word_recall": {
+        "ci95": [
+          -0.016808,
+          0.023892
+        ],
+        "delta": 0.003324,
+        "n": 12,
+        "p_value": 0.786,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "mr": {
+      "aer": {
+        "ci95": [
+          -0.0047,
+          0.000232
+        ],
+        "delta": -0.002052,
+        "n": 12,
+        "p_value": 0.103,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.002919,
+          9.2e-05
+        ],
+        "delta": -0.001312,
+        "n": 12,
+        "p_value": 0.079,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          -0.002044,
+          0.004401
+        ],
+        "delta": 0.0014,
+        "n": 12,
+        "p_value": 0.442,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "overall": {
+      "aer": {
+        "ci95": [
+          -0.003666,
+          0.002696
+        ],
+        "delta": -0.000726,
+        "n": 120,
+        "p_value": 0.625,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 120,
+      "cer": {
+        "ci95": [
+          -0.002087,
+          0.003423
+        ],
+        "delta": 0.000448,
+        "n": 120,
+        "p_value": 0.793,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          0.003859,
+          0.010881
+        ],
+        "delta": 0.007432,
+        "n": 120,
+        "p_value": 0.0005,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "pa": {
+      "aer": {
+        "ci95": [
+          -0.008526,
+          0.011791
+        ],
+        "delta": -0.000295,
+        "n": 12,
+        "p_value": 0.993,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.006688,
+          0.011669
+        ],
+        "delta": 0.000523,
+        "n": 12,
+        "p_value": 0.916,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          0.002332,
+          0.025988
+        ],
+        "delta": 0.015598,
+        "n": 12,
+        "p_value": 0.037,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "ta": {
+      "aer": {
+        "ci95": [
+          -0.007162,
+          0.004056
+        ],
+        "delta": -0.002265,
+        "n": 12,
+        "p_value": 0.384,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.005303,
+          0.006171
+        ],
+        "delta": -0.000436,
+        "n": 12,
+        "p_value": 0.774,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          -0.001868,
+          0.028574
+        ],
+        "delta": 0.011123,
+        "n": 12,
+        "p_value": 0.119,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    },
+    "te": {
+      "aer": {
+        "ci95": [
+          -0.022881,
+          0.010355
+        ],
+        "delta": -0.005973,
+        "n": 12,
+        "p_value": 0.434,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "books": 12,
+      "cer": {
+        "ci95": [
+          -0.017198,
+          0.009926
+        ],
+        "delta": -0.003592,
+        "n": 12,
+        "p_value": 0.526,
+        "resamples": 2000,
+        "seed": 20261126
+      },
+      "verdict": "within_noise",
+      "word_recall": {
+        "ci95": [
+          -0.003683,
+          0.031308
+        ],
+        "delta": 0.015245,
+        "n": 12,
+        "p_value": 0.098,
+        "resamples": 2000,
+        "seed": 20261126
+      }
+    }
+  },
+  "method": "paired percentile bootstrap over books (meta.cluster), 95%; delta = B - A",
+  "split": "validation"
+}

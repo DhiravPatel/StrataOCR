@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -15,6 +16,7 @@ from strataocr.pipeline.reading_order import (
     Unit,
     assemble_blocks,
     drop_noise_lines,
+    drop_stray_marks,
     merge_row_units,
     row_order,
     split_at_known_gutters,
@@ -145,7 +147,7 @@ def test_settings_are_checked():
     cfg = pipeline_config_with({"row_merge_width": None, "min_line_score": None})
     assert cfg.row_merge_width is None and cfg.min_line_score is None
     for bad in ({"min_line_score": 1.0}, {"min_line_score": 0.0}, {"row_merge_width": 0.0}, {"gutter_short_side": 0.0},
-                {"join_cut_words": 0.0}, {"join_line_ends": 0.0}):
+                {"join_cut_words": 0.0}, {"join_line_ends": 0.0}, {"word_spaces": 0.0}):
         with pytest.raises(ValueError):
             _check_config(pipeline_config_with(bad))
     assert PipelineConfig().min_line_score == 0.5
@@ -279,3 +281,63 @@ def test_specks_at_line_ends_are_trimmed():
     out, n = trim_edge_marks([LineGroup([0, 1, 2, 3, 4, 5]), LineGroup([6])], boxes, texts, scores, 0.7)
     assert n == 3 and [g.word_indices for g in out] == [[1, 2, 3, 4]]  # inner and confident marks stay
     assert out[0].box is not None and (out[0].box.x0, out[0].box.x1) == (30.0, 140.0)
+
+
+def test_a_slanted_gutter_does_not_stop_the_gutter_search():
+    """Every round only splits the next few rows beside those split before: hundreds of rounds over all lines."""
+    boxes = [b for r in range(400) for b in (Box(0, 10.0 * r, 200 + r, 10.0 * r + 8),
+                                             Box(208 + r, 10.0 * r, 900, 10.0 * r + 8))]
+    groups = [LineGroup([k], boxes[k]) for k in range(8)]
+    groups += [LineGroup([k, k + 1], boxes[k].union(boxes[k + 1])) for k in range(8, 800, 2)]
+    start = time.process_time()
+    assert [g.word_indices for g in split_at_known_gutters(groups, boxes)] == [[k] for k in range(800)]
+    assert time.process_time() - start < 10.0
+    assert len(split_at_known_gutters([LineGroup([0]), LineGroup([1])], boxes)) == 2  # no line has a box yet
+
+
+def _drop(rows: list[list[tuple[str, float]]], min_score: float = 0.7, keep: list[bool] | None = None):
+    """The texts left in each line, and how many words went."""
+    words = [w for row in rows for w in row]
+    boxes, groups = [], []
+    for y, row in enumerate(rows):
+        groups.append(LineGroup(list(range(len(boxes), len(boxes) + len(row)))))
+        boxes += [Box(30.0 * i, 40.0 * y, 30.0 * i + 20, 40.0 * y + 20) for i in range(len(row))]
+    out, n = drop_stray_marks(groups, boxes, [t for t, _ in words], [s for _, s in words], min_score,
+                              keep or [False] * len(rows))
+    return [[words[k][0] for k in g.word_indices] for g in out], n, out
+
+
+def test_lines_made_only_of_strokes_are_dropped_whatever_they_score():
+    rows = [[("।", 0.99)], [("—", 1.0), ("—", 0.9)], [("*", 0.9), ("*", 0.4)], [("२", 0.2)], [("अ", 0.2)]]
+    left, n, _ = _drop(rows)
+    assert n == 3 and left == [["*", "*"], ["२"], ["अ"]]  # a printed break, digits and letters stay
+    left, n, _ = _drop(rows, keep=[True, False, False, False, False])
+    assert n == 2 and left[0] == ["।"]  # a lone mark in a table stays
+
+
+def test_lines_of_other_marks_go_only_when_they_score_low():
+    rows = [[("}", 0.9)], [(");", 0.8)], [("$", 0.95), ("—", 0.9)], [("•", 0.99)], [("?", 0.4)],
+            [("“", 0.3), ("!", 0.9)]]
+    left, n, _ = _drop(rows)
+    assert n == 2 and left == [["}"], [");"], ["$", "—"], ["•"], ["!"]]
+
+
+def test_low_scoring_marks_and_latin_specks_inside_a_line_are_dropped():
+    left, n, groups = _drop([[("i", 0.3), ("राम", 0.9), (".", 0.4), ("—", 0.9), ("...", 0.3), ("5", 0.3), ("वन", 0.9)]])
+    assert n == 2 and left == [["राम", "—", "...", "5", "वन"]]
+    assert groups[0].box is not None and groups[0].box.x0 == 30.0  # the box shrinks with the line
+    # Latin letters stay beside Latin words, with a digit, on their own, and when they score well
+    for row in ([("a", 0.3), ("राम", 0.9), ("Ram", 0.9)], [("a1", 0.3), ("राम", 0.9)], [("a", 0.3)],
+                [("a", 0.3), ("2", 0.9)], [("a", 0.8), ("राम", 0.9)]):
+        assert _drop([row])[:2] == ([[t for t, _ in row]], 0)
+
+
+def test_stray_mark_score_is_off_by_default_and_checked():
+    from strataocr.pipeline.profiles import PROFILES
+
+    assert PipelineConfig().stray_mark_score is None
+    assert all("stray_mark_score" not in p.options for p in PROFILES.values())
+    _check_config(pipeline_config_with({"stray_mark_score": 0.7}))
+    for wrong in (0.0, 1.5):
+        with pytest.raises(ValueError, match="stray_mark_score"):
+            _check_config(PipelineConfig(stray_mark_score=wrong))

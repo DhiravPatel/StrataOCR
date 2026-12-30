@@ -216,6 +216,7 @@ def _setup(pages: _Pages, variant: Variant, pipe: OCRPipeline) -> dict[str, Any]
         "models": models,
         "model_refs": {"recognizer": variant.recognizer, "detector": variant.detector, "layout": variant.layout,
                        "recognizer_partner": partners},  # None = active
+        "word_counts_sha256": counts.sha256 if (counts := pipe.word_counts_ref) is not None else None,
         "language_model": {"lm_weight": pipe.cfg.lm_weight, "word_counts": pipe.cfg.word_counts or None,  # as used
                            "lm_letters": (pipe.cfg.word_counts and pipe.cfg.lm_letters) or None},
         "profile": pages.profile,  # spec v2 §14.2; release decisions use the default (balanced)
@@ -335,7 +336,9 @@ class _VariantRun:
         if not path.is_file():
             return None
         report = json.loads(path.read_text(encoding="utf-8"))
-        if self._read_with(report) != self._read_with(self.setup) or report["samples"] != len(self.pages.records):
+        counts = self.setup["word_counts_sha256"]
+        if (self._read_with(report) != self._read_with(self.setup) or report["samples"] != len(self.pages.records)
+                or report.get("word_counts_sha256", counts) != counts):  # older reports only have the name
             raise ValidationFailed(f"{path} is a report on other models, settings or pages, or from another device; "
                                    "move it away or use another label")
         print(f"{path.name} is there already, read with the code of {report['evaluator_git_commit']}", file=sys.stderr)
@@ -352,25 +355,28 @@ class _VariantRun:
     def _go_on(self) -> None:
         """Take over the pages read before a stop, unless anything that a reading depends on has changed since. Pages
         that failed are read again."""
-        counts, others = self.pipe.word_counts_ref, (self.pipe.table_ref, self.pipe.cls_ref)
+        others = (self.pipe.table_ref, self.pipe.cls_ref)
         header = {"format": PART_FORMAT, "code": _code_sha256(), "runtime": self.setup["runtime"],
-                  "word_counts_sha256": counts.sha256 if counts is not None else None,
+                  "word_counts_sha256": self.setup["word_counts_sha256"],
                   "other_models": [ref.checkpoint_sha256 for ref in others if ref is not None],
                   **self._read_with(self.setup)}
         rows: list[dict[str, Any]] = []
         with contextlib.suppress(OSError, ValueError):
-            first, *rows = self._stored()
+            first, *rows = self._stored(self.part.read_bytes())
             rows = [x for x in rows if not x["page_error"]] if first == header else []
         self.done = {x["id"] for x in rows}
         atomic_write_text(self.part, "".join(_json_line(x) for x in (header, *rows)))
+        # Kept open: another evaluation with this label replaces the file, and then its readings must not mix with ours
+        self.file = self.part.open("a+b")
 
-    def _stored(self) -> list[dict[str, Any]]:
+    @staticmethod
+    def _stored(data: bytes) -> list[dict[str, Any]]:
         """The header and the pages. What follows the last line end was cut off, perhaps in the middle of a letter."""
-        return [json.loads(x) for x in self.part.read_bytes().split(b"\n")[:-1]]
+        return [json.loads(x) for x in data.split(b"\n")[:-1]]
 
     def add(self, reading: dict[str, Any]) -> None:
-        with self.part.open("a", encoding="utf-8") as fh:
-            fh.write(_json_line(reading))
+        self.file.write(_json_line(reading).encode("utf-8"))
+        self.file.flush()
         self.done.add(reading["id"])
 
     def finish(self, others: list[str | None]) -> dict[str, Any]:
@@ -378,11 +384,14 @@ class _VariantRun:
             "created_at": datetime.now(UTC).isoformat(),
             "performance": {"seconds_per_page_p50": None, "total_seconds": None, "shared_with": others,
                             "note": "not measured: --variants shares model results between variants"}}
-        stored = {x["id"]: x for x in self._stored()[1:]}
+        self._finished(self.out_dir / f"{self.pages.report_name(self.variant)}.json")  # another run may have written it
+        self.file.seek(0)
+        stored = {x["id"]: x for x in self._stored(self.file.read())[1:]}
         readings = [stored[r.id] for r in self.pages.records]
         report = head | _score(self.pages.manifest, self.pages.records, readings, self.pages.rotate_deg)
         _write_reports(self.pages, self.variant, self.pipe, head, report, readings, self.out_dir)
-        self.part.unlink()
+        self.file.close()
+        self.part.unlink(missing_ok=True)
         return report
 
 

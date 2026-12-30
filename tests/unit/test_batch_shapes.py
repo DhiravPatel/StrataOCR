@@ -34,16 +34,21 @@ def test_every_batch_fits_and_few_shapes_exist():
     assert batch_shape(65, 1025) == (128, 2048)
 
 
-def test_the_model_only_sees_fixed_shapes_and_padding_rows_are_not_returned():
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_the_model_only_sees_fixed_shapes_and_padding_rows_are_not_returned(device, monkeypatch):
+    """Empty rows only where a new shape costs memory: other devices would only spend time on them."""
     reader = _reader()
     seen = []
     forward = reader.model.forward
     reader.model.forward = lambda x, w=None: (seen.append(tuple(x.shape)), forward(x, w))[1]  # type: ignore
+    reader.device = device
+    monkeypatch.setattr(torch.Tensor, "to", lambda x, *a, **k: x)  # no GPU here, only its shapes
     rng = np.random.default_rng(0)
     for count in (1, 3, 9, 40, 70):
         images = [rng.integers(0, 255, (32, int(rng.integers(8, 400))), dtype=np.uint8) for _ in range(count)]
         assert len(reader.recognize(images, batch_size=64)) == count
-    assert all(s[0] in BATCH_ROWS and s[3] in BATCH_WIDTHS for s in seen)
+    assert [s[0] for s in seen] == ([1, 3, 9, 40, 64, 6] if device == "cpu" else [8, 8, 16, 64, 64, 8])
+    assert all(s[3] in BATCH_WIDTHS for s in seen)
 
 
 def test_a_word_reads_the_same_alone_and_among_others():

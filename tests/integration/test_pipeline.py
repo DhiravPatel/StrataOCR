@@ -128,12 +128,11 @@ def test_skewed_page_is_deskewed_and_mapped_back(pipe, monkeypatch):
 
 
 def test_recognition_tta_keeps_the_highest_scoring_reading(pipe, monkeypatch):
-    """Spec v2 §14.2 accurate profile: each word is re-read at every rec_tta_pads padding; the best score wins (ties
-    keep the default padding); with_config shares the loaded models."""
+    """rec_tta_pads (ADR-0028), whatever profile uses it: each word is re-read at every such padding; the best score
+    wins (ties keep the default padding); with_config shares the loaded models."""
     from dataclasses import replace
 
     from strataocr.detection.postprocess import DetectedBox
-    from strataocr.pipeline.profiles import profile_config
     from strataocr.recognition.inference import RecognitionOutput
 
     def detect(gray, **_):
@@ -152,7 +151,8 @@ def test_recognition_tta_keeps_the_highest_scoring_reading(pipe, monkeypatch):
     base = replace(pipe.cfg, detect_orientation=False, use_layout=False, page_script_prior=False)
     page = np.full((200, 300), 255, np.uint8)
     plain = pipe.with_config(base).process_pages([page], source={})
-    tta = pipe.with_config(profile_config("accurate", base)).process_pages([page], source={})
+    more = replace(base, profile="accurate", rec_tta_pads=(0.10, 0.20))
+    tta = pipe.with_config(more).process_pages([page], source={})
     assert tta.profile == "accurate" and plain.profile == "balanced"
     w_plain = [w.text for b in plain.pages[0].blocks for ln in b.lines for w in ln.words]
     w_tta = [w.text for b in tta.pages[0].blocks for ln in b.lines for w in ln.words]

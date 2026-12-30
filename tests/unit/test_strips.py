@@ -16,7 +16,7 @@ import torch
 from strataocr.core.errors import Cancelled
 from strataocr.pipeline.calibration import config_fingerprint, settings_in_use
 from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig, _check_config, pipeline_config_with
-from strataocr.pipeline.profiles import PROFILES, profile_config
+from strataocr.pipeline.profiles import BEFORE_RC12, profile_config
 from strataocr.pipeline.strips import NO_SPACE, Strip, _cuts, crop_strip, plan_strips, word_rows
 from strataocr.recognition.inference import Recognizer, SecondLook
 from strataocr.recognition.language_model import WordLanguageModel
@@ -307,7 +307,7 @@ def test_rows_are_the_readings_in_the_right_place():
     rows = {i: row.clone() for i, row in rec.rows(images, 8)}
     assert sorted(rows) == [0, 1, 2, 3] and [len(rows[i]) for i in range(4)] == [50, 8, 22, 125]
     assert [digits_in(rows[i]) for i in range(4)] == list("4729") and not any(r.requires_grad for r in rows.values())
-    assert rec.model.calls == [(8, 1, 48, 512)]
+    assert rec.model.calls == [(4, 1, 48, 512)]
 
 
 def test_an_extra_reading_has_a_say_like_one_more_recognizer():
@@ -399,7 +399,7 @@ def spied(pipe: OCRPipeline) -> tuple[list, list]:
 
 def test_off_reads_no_strip_and_changes_nothing():
     assert PipelineConfig().strip_words is None
-    assert all("strip_words" not in p.options for p in PROFILES.values())
+    assert all("strip_words" not in p.options for p in BEFORE_RC12.values())
     polygons = row_of_words(7)
     page = page_with(polygons)
     for settings in ({"strip_words": None}, {"strip_words": 6, "lm_weight": None}):
@@ -418,7 +418,7 @@ def test_a_page_is_read_with_strips():
     assert batch == 8 and shapes == [(39, 429), (39, 285)]  # one reading of 6 and 4 words
     (pieces,) = extras
     assert [digits_in(p) for p in pieces] == [*"01234567", ""] and pieces[8] is None
-    assert pipe.recognizer.model.calls[0] == (8, 1, 48, 768)  # a shape from ADR-0046
+    assert pipe.recognizer.model.calls[0] == (2, 1, 48, 768)  # a width from ADR-0046
     small = pipeline(polygons, rec_batch_size=4)
     strips, _ = spied(small)
     small._process_page(page, 0, None)

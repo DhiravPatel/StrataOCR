@@ -15,7 +15,8 @@ languages, 120 books per split).
   The test split has not been read for any of these. 
 - **Best measured, not deployed (2026-12-27):** `rec-v20-wide` with three readers, second look and strips: real validation page CER **0.0563** (0.0439 on
   the repaired references), word recall 0.846; the RC11 models with the same rules have 0.0612 (0.0486).
-  With words joined over line ends (`join_line_ends` 6.0) **0.0548** (0.0423), word recall 0.851. `rec-v20-wide` alone is within noise of `rec-v19-wide`.
+  With words joined over line ends (`join_line_ends` 6.0) **0.0548** (0.0423), word recall 0.851.
+  With the page rules of T-130 to T-132 as well (2026-12-29) **0.0527** (0.0404), word recall 0.854. With `rec-v22-strips` and `loose_marks` (2026-12-30) **0.0515** (0.0391), word recall 0.859. `rec-v20-wide` alone is within noise of `rec-v19-wide`.
 - **Fairer references** (ADR-0049): version 0.3.0 of the real set, both splits reviewed against the scans. The release
   gate for quality uses the hardest version of the test set.
 - **Light text on a dark ground** (ADR-0050, T-125): merged and off. CPU readings only: three posters 403 -> 226 errors, one Telugu page 1,418 -> 1,462,

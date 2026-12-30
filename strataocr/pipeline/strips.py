@@ -21,7 +21,7 @@ import torch
 from strataocr.pipeline.reading_order import Box, group_lines
 
 # As measured (ADR-0051), not tuned. Lengths in word heights are multiples of the line's median word height.
-BATCH = 8  # strips read at once: they are up to 1024 pixels wide, and a batch has at least this many rows (ADR-0046)
+BATCH = 8  # strips read at once: they are up to 1024 pixels wide, and on MPS a batch has at least this many rows
 WIDEST_GAP = 2.0  # word heights: a strip ends before a wider gap
 OVERLAP = 2  # words a strip shares with the one before it
 PAD = 0.15  # margin on every side, x the height of the strip's words

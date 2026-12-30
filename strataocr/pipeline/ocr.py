@@ -25,7 +25,7 @@ import numpy as np
 
 from strataocr.core.device import KEEP_BYTES
 from strataocr.core.errors import Cancelled, ModelUnavailable, StrataError, TimeoutExceeded
-from strataocr.core.unicode import SCRIPT_LANGUAGES, dominant_script, script_histogram, script_share
+from strataocr.core.unicode import SCRIPT_LANGUAGES, dominant_script, normalize, script_histogram, script_share
 from strataocr.detection.geometry import order_clockwise
 from strataocr.detection.inference import PREPROCESSING_VERSION as DET_PRE
 from strataocr.detection.inference import Detector
@@ -41,9 +41,21 @@ from strataocr.pipeline.confidence import low_confidence_spans, word_char_scores
 from strataocr.pipeline.danda_strokes import find_dandas, ink_mask
 from strataocr.pipeline.dark_ground import area_of, light_text_as_dark, side_columns
 from strataocr.pipeline.deskew import estimate_skew, rotate_expanded
+from strataocr.pipeline.loose_marks import (
+    QUOTES,
+    LooseMark,
+    added_marks,
+    find_loose_marks,
+    free_parts,
+    ink_parts,
+    only_once,
+    repeats_quote,
+    with_mark,
+)
 from strataocr.pipeline.mps_batch_norm import replace_batch_norm
 from strataocr.pipeline.page_edges import outside_page
 from strataocr.pipeline.pdf_text_check import check_text_layer
+from strataocr.pipeline.profiles import missing_parts
 from strataocr.pipeline.reading_order import (
     COLUMN_SPLIT_TYPES,
     MERGE_TYPES,
@@ -52,11 +64,15 @@ from strataocr.pipeline.reading_order import (
     LineGroup,
     Unit,
     assemble_blocks,
+    drawn_rules,
     drop_noise_lines,
+    drop_stray_marks,
     group_lines,
+    join_over_holes,
     line_regions,
     merge_overlapping_regions,
     merge_regions_sharing_lines,
+    row_boxes,
     split_at_gutters,
     split_at_known_gutters,
     trim_edge_marks,
@@ -83,11 +99,12 @@ from strataocr.pipeline.strips import BATCH as STRIP_BATCH
 from strataocr.pipeline.strips import WordRows, crop_strip, plan_strips, word_rows
 from strataocr.pipeline.vertical import VerticalLine, find_vertical, tall_boxes
 from strataocr.pipeline.word_merge import merge_word_fragments
+from strataocr.pipeline.word_spaces import false_spaces, missed_spaces
 from strataocr.preprocessing.input import InputLimits, decode_document_with_text, sniff_mime
 from strataocr.preprocessing.pdf_text import PageText
 from strataocr.recognition.inference import BATCH_WIDTHS, Recognizer, SecondLook
 from strataocr.recognition.inference import PREPROCESSING_VERSION as REC_PRE
-from strataocr.recognition.language_model import KNESER_NEY, WordLanguageModel
+from strataocr.recognition.language_model import KNESER_NEY, WordLanguageModel, aligned_scores
 from strataocr.recognition.word_counts import ACTIVE, WordCounts, active_counts, counts_dir
 
 REC_FAMILY = "strataocr-recognition-ctc"
@@ -152,12 +169,32 @@ class PipelineConfig:
     # region (ADR-0045): lines of the narrower column under this x the median word height, and those of the other one
     # too when it is running text with at least as many lines. None = off.
     row_merge_width: float | None = 14.0
+    # Words more than this x as tall as the median word (a pen stroke or a stain on a word, a drop cap) do not decide
+    # what is a row: they join the nearest one, and the words after them are compared with the words of ordinary height
+    # (ADR-0045, rule 15; reading_order._group_around_tall). None = off.
+    row_tall_words: float | None = None
+    # Join two pieces of a row over a wide gap that holds print without a word box (words under a pen stroke or a stain
+    # that were not detected), when no white in it is wider than this x the median word height (ADR-0045, rule 16;
+    # reading_order.join_over_holes). None = off.
+    row_hole_white: float | None = None
+    # Rows, columns and blocks are found with word boxes this x as high as detected (around the same middle). Their
+    # limits are multiples of the median word height and were chosen with a detector whose boxes are lower: those of a
+    # detector trained on real pages are about 8 % higher (ADR-0045, rule 17). None = as detected.
+    row_box_height: float | None = None
     # Drop lines whose mean word score is below this: noise in drawings, borders and the neighbouring page's edge
     # (ADR-0045). Nothing is dropped when that would take more than three quarters of its words. None = off.
     min_line_score: float | None = 0.5
     # Drop words without a letter or digit at either end of a line when they score below this: specks and rules read
     # as punctuation (ADR-0045). None = off.
     edge_mark_score: float | None = 0.7
+    # Drop lines made only of dandas, bars and dashes whatever they score (page borders, ornaments and dirt), and in
+    # other lines marks and stray Latin letters that score below this (ADR-0045, amendment). Tables are left alone.
+    # None = off.
+    stray_mark_score: float | None = None
+    # Drop upright lines of a frame or a column rule that were read as a danda or a dash: words without a letter or
+    # digit at least this x as tall as the median of the others, whatever their score (reading_order.drawn_rules).
+    # None = off.
+    drawn_rule_height: float | None = None
     orientation_sample: int = 24
     orientation_candidates: str = "all"  # "all" = score 0/90/180/270; "axis" = box-aspect vote first
     # Early accept: if the upright reading scores >= this, only 180 is still checked (90/270 skipped). Chosen on
@@ -169,7 +206,8 @@ class PipelineConfig:
     orientation_margin: float = 0.02
     # A page is turned only when the turned sample holds at least this many letters in words scored low_confidence or
     # better, and no less such text (letters x score) than the upright one. Drawings read as dashes and dandas in
-    # every direction, and their mean score says nothing (ADR-0045). 0 = off.
+    # every direction, and their mean score says nothing (ADR-0045). 1 = only the comparison with the upright sample.
+    # 0 = off.
     orientation_min_letters: int = 0
     rec_batch_size: int = 64
     # Recognition test-time augmentation (spec v2 §14.2 "accurate"): every word is read again with each of these
@@ -198,6 +236,9 @@ class PipelineConfig:
     lm_letters: str = KNESER_NEY
     # Let the active partner recognizers (ADR-0041) read every word too. Needs lm_weight; no effect without a partner.
     use_partner: bool = True
+    # At most this many of the active partners read along, in the order of their families: a profile can leave out the
+    # third reader for speed. Partners that are named by hand (``partner_ref``) all read. None = every active one.
+    max_partners: int | None = None
     # Second look (ADR-0041 am.): the recognizers read uncertain words again from a crop with this much vertical
     # padding (x word height), and every such reading has a say like one more recognizer. second_look_max_score: only
     # words scored below it (None = every uncertain word). Needs lm_weight, no effect without it. None = off.
@@ -231,6 +272,10 @@ class PipelineConfig:
     # Add the danda (or double danda) that is printed after a word but lies outside every detected word box, in
     # Devanagari, Bengali and Gurmukhi lines (ADR-0045, pipeline/danda_strokes.py). Not in tables.
     danda_strokes: bool = True
+    # Add the punctuation that is printed beside a word but lies outside every word box: the recognizers read the word
+    # again with that ink in its crop, and a mark is added when it makes the reading likelier by this much (log of the
+    # ratio, mean over the recognizers; ADR-0045, pipeline/loose_marks.py). Not in tables. None = off.
+    loose_marks: float | None = None
     # Join same-line detector boxes closer than this x their height before recognition: fragments of one word
     # (ADR-0006 amendment 2). None = off: rejected on real validation (gaps inside letterpress words overlap the
     # spaces between words).
@@ -244,6 +289,10 @@ class PipelineConfig:
     # pipeline/cleanup.py; 4.0 to 6.0 did about equally well). Words and lines stay as printed (``Line.whole_word``
     # names the word). No effect without word_counts. None = off.
     join_line_ends: float | None = None
+    # Split a word at white space inside its box, and join two words without white between them (Tamil, Telugu, Kannada
+    # and Malayalam lines), when the ink and the word counts together say so: the log ratio a missed space needs
+    # (ADR-0045, pipeline/word_spaces.py; chosen: 5.0). Not in tables; no effect without word_counts. None = off.
+    word_spaces: float | None = None
     # Table structure reader when a learned table model is active: "rules" (ADR-0016 baseline), "learned", or
     # "hybrid" (rules when a full ruling grid is found, else learned). Without an active model: always "rules".
     table_reader: str = "hybrid"
@@ -407,6 +456,8 @@ def _check_config(cfg: PipelineConfig) -> None:
         raise ValueError("second_look_pad must be in [0, 1], or None to switch the second look off")
     if cfg.second_look_max_score is not None and not 0 < cfg.second_look_max_score <= 1:
         raise ValueError("second_look_max_score must be in (0, 1], or None to look again at every uncertain word")
+    if cfg.max_partners is not None and cfg.max_partners < 1:
+        raise ValueError("max_partners must be at least 1, or None for every active one (use_partner: false for none)")
     if cfg.strip_words is not None and cfg.strip_words not in range(2, 13):
         raise ValueError("strip_words must be a whole number from 2 to 12, or None to switch strips off")
     if cfg.lm_letters not in ("", KNESER_NEY):
@@ -415,6 +466,12 @@ def _check_config(cfg: PipelineConfig) -> None:
         raise ValueError("min_line_score must be in (0, 1), or None to keep every line")
     if cfg.edge_mark_score is not None and not 0 < cfg.edge_mark_score <= 1:
         raise ValueError("edge_mark_score must be in (0, 1], or None to keep every mark")
+    if cfg.stray_mark_score is not None and not 0 < cfg.stray_mark_score <= 1:
+        raise ValueError("stray_mark_score must be in (0, 1], or None to keep every mark")
+    if cfg.loose_marks is not None and not 0 < cfg.loose_marks <= 20:
+        raise ValueError("loose_marks must be in (0, 20], or None to leave such marks out")
+    if cfg.drawn_rule_height is not None and cfg.drawn_rule_height < 1.2:
+        raise ValueError("drawn_rule_height must be at least 1.2, or None to keep every mark")
     if cfg.det_split_tall is not None and cfg.det_split_tall < 1.2:
         raise ValueError("det_split_tall must be at least 1.2, or None to switch it off")
     if cfg.dark_ground_area is not None and not 0 < cfg.dark_ground_area < 1:
@@ -423,12 +480,20 @@ def _check_config(cfg: PipelineConfig) -> None:
         raise ValueError("orientation_min_letters must be 0 (off) or more")
     if cfg.row_merge_width is not None and cfg.row_merge_width <= 0:
         raise ValueError("row_merge_width must be positive, or None to switch row merging off")
+    if cfg.row_tall_words is not None and cfg.row_tall_words < 1.2:
+        raise ValueError("row_tall_words must be at least 1.2, or None to treat every word alike")
+    if cfg.row_hole_white is not None and not 0 < cfg.row_hole_white < 2:
+        raise ValueError("row_hole_white must be in (0, 2), or None to leave such rows in pieces")
+    if cfg.row_box_height is not None and not 0.5 <= cfg.row_box_height <= 1.5:
+        raise ValueError("row_box_height must be in [0.5, 1.5], or None for the boxes as detected")
     if cfg.gutter_short_side is not None and cfg.gutter_short_side <= 0:
         raise ValueError("gutter_short_side must be positive, or None to switch short sides off")
     if cfg.join_cut_words is not None and cfg.join_cut_words <= 0:
         raise ValueError("join_cut_words must be positive, or None to switch joining off")
     if cfg.join_line_ends is not None and cfg.join_line_ends <= 0:
         raise ValueError("join_line_ends must be positive, or None to leave line ends as printed")
+    if cfg.word_spaces is not None and cfg.word_spaces <= 0:
+        raise ValueError("word_spaces must be positive, or None to keep the detector's spaces")
     if cfg.region_merge_types not in MERGE_TYPES:
         raise ValueError(f"region_merge_types must be one of {', '.join(sorted(MERGE_TYPES))}")
 
@@ -553,14 +618,19 @@ class OCRPipeline:
     @property
     def partners(self) -> tuple[Recognizer, ...]:
         """All recognizers that read along with the first one, the partner first."""
-        return () if self.partner is None else (self.partner, *(reader for reader, _ in self._more_partners))
+        return () if self.partner is None else (self.partner, *(reader for reader, _ in self._more_in_use))
+
+    @property
+    def _more_in_use(self) -> tuple[tuple[Recognizer, ModelRef], ...]:
+        most = self.cfg.max_partners
+        return self._more_partners if most is None else self._more_partners[:most - 1]
 
     @property
     def partner_refs(self) -> dict[str, ModelRef]:
         """The names of ``partners`` under the keys they have in results and reports."""
         if self.partner_ref is None:
             return {}
-        more = {f"recognizer_partner_{n}": ref for n, (_, ref) in enumerate(self._more_partners, start=2)}
+        more = {f"recognizer_partner_{n}": ref for n, (_, ref) in enumerate(self._more_in_use, start=2)}
         return {"recognizer_partner": self.partner_ref, **more}
 
     @property
@@ -616,8 +686,9 @@ class OCRPipeline:
         config: PipelineConfig | None = None,
         beside: OCRPipeline | None = None,
     ) -> OCRPipeline:
-        """``partner_ref``: one recognizer that reads along, or several; it replaces all active partners. ``beside``: a
-        pipeline from the same registry on the same device; models and word counts that both need are loaded once."""
+        """``partner_ref``: one recognizer that reads along, or several; they replace all active partners, and all of
+        them read (``max_partners`` only limits the active ones). ``beside``: a pipeline from the same registry on the
+        same device; models and word counts that both need are loaded once."""
         from strataocr.registry.registry import ModelRegistry
 
         reg = ModelRegistry(artifacts)
@@ -650,9 +721,12 @@ class OCRPipeline:
         partners: list[tuple[Recognizer, str]] = []
         if config is None or (config.use_partner and config.lm_weight is not None):
             wanted = [partner_ref] if isinstance(partner_ref, str) else list(partner_ref or ())
-            found = [resolve(ref, PARTNER_FAMILY) for ref in wanted if ref] or [
-                resolve(None, family) for family in (PARTNER_FAMILY, PARTNER_2_FAMILY)  # optional models
-                if reg.active(family) is not None]
+            found = [resolve(ref, PARTNER_FAMILY) for ref in wanted if ref]
+            if found and config is not None:
+                config = replace(config, max_partners=None)
+            elif not found:  # optional models
+                found = [resolve(None, family) for family in (PARTNER_FAMILY, PARTNER_2_FAMILY)
+                         if reg.active(family) is not None][:config.max_partners if config is not None else None]
             partners = [(load(Recognizer, path), status) for path, status in found]
         layout, layout_status = None, "unregistered"
         if (config is None or config.use_layout) and (layout_ref or reg.active(LAYOUT_FAMILY) is not None):
@@ -803,6 +877,9 @@ class OCRPipeline:
                     message="models have no held-out evaluation on real (non-synthetic) documents",
                 )
             )
+        if missing := missing_parts(self.cfg.profile, len(self.partners), bool(self.word_counts_ref)):
+            warnings.append(Warning_(code="profile_incomplete", message=f"profile {self.cfg.profile} was read without "
+                                     f"{' and '.join(missing)}; it was measured with them"))
         result = OCRResult(
             request_id=request_id or uuid.uuid4().hex,
             document_id=document_id,
@@ -1046,10 +1123,10 @@ class OCRPipeline:
     def _likely_upright(self, boxes) -> bool:
         """Whether to read the page before its direction is known. Nearly every page is upright, and its reading then
         also gives the direction sample's score; a page that turns out to be turned is read twice. Not when most
-        boxes stand on end, or when the settings need more of the sample than its score."""
+        boxes stand on end."""
         c = self.cfg
         if (not c.detect_orientation or len(boxes) < 3 or c.orientation_candidates != "all" or c.orientation_sample < 1
-                or c.orientation_min_letters or c.word_merge_gap is not None or _standing(boxes) > 0.5 * len(boxes)):
+                or c.word_merge_gap is not None or _standing(boxes) > 0.5 * len(boxes)):
             return False
         return c.tall_words != "upright" or not any(turned_by_crop(b.polygon) for b in
                                                     orientation_words(boxes, c.orientation_sample))
@@ -1080,7 +1157,8 @@ class OCRPipeline:
         else:
             candidates = [90, 270] if vertical > 0.5 * len(boxes) else [0, 180]
         best: tuple[float, int, np.ndarray, list] | None = None
-        upright_text = 0.0  # letters x score of the words read confidently without a turn
+        # letters x score of the words read confidently without a turn; None = not known yet, looked up when a turn wins
+        upright_text: float | None = 0.0 if 0 not in candidates else None
         noise = 0.0  # how far the upright score may be from that of the sample read on its own
         if 0 in candidates:
             if recs is not None:
@@ -1104,12 +1182,16 @@ class OCRPipeline:
                 found = self._detect(img)
             bx = on_page(found, k)
             score, letters, text = self._sample_score(img, bx)
-            if self.cfg.orientation_min_letters and (letters < self.cfg.orientation_min_letters or text < upright_text):
-                continue
             if best is not None and best[1] == 0 and abs(score - best[0] - need) < noise:
                 noise, best = 0.0, (self._sample_score(gray, boxes)[0], 0, gray, boxes)
-            if best is None or score > best[0] + need:
-                best = (score, k, img, bx)
+            if best is not None and score <= best[0] + need:
+                continue
+            if self.cfg.orientation_min_letters:
+                if upright_text is None:
+                    upright_text = self._sample_score(gray, boxes)[2]
+                if letters < self.cfg.orientation_min_letters or text < upright_text:
+                    continue
+            best = (score, k, img, bx)
         timings["orientation"] = (time.perf_counter() - t) * 1000
         return (0, gray, boxes) if best is None else best[1:]
 
@@ -1125,10 +1207,13 @@ class OCRPipeline:
             pts = np.asarray([*a.polygon, *b.polygon], np.float32)
             hull = order_clockwise(cv2.boxPoints(cv2.minAreaRect(pts)))
             a.polygon = [(round(float(x), 2), round(float(y), 2)) for x, y in hull]
-            a.text = a.text + b.text
+            parts = a.text + b.text
+            a.text = normalize(parts)  # the two halves of one vowel sign can meet at the cut
             a.score = round((a.score * na + b.score * nb) / (na + nb), 4)
             a.detection_score = min(a.detection_score, b.detection_score)
             word_scores[ka] = [*word_scores[ka], *word_scores[kb]]
+            if a.text != parts:
+                word_scores[ka] = aligned_scores(parts, a.text, word_scores[ka])
             a.min_char_score = round(min(word_scores[ka]), 4) if word_scores[ka] else None
             a.calibrated_confidence = cal(a.score) if cal is not None else None
             wboxes[ka] = wboxes[ka].union(wboxes[kb])
@@ -1136,13 +1221,95 @@ class OCRPipeline:
         return idx
 
     @staticmethod
-    def _add_danda(word: Word, scores: list[float], danda: str, corners: np.ndarray) -> None:
-        """Append a danda found beside ``word`` (``corners``: its box on the page). The recognizer did not read it, so
-        it takes the word's lowest character score and leaves the word's own score alone."""
+    def _split(idx: list[int], cuts: dict[int, list[tuple[int, float, float]]], words: list[Word],
+               word_scores: list[list[float]], wboxes: list[Box], cal: Callable[[float], float] | None,
+               to_page: Callable[[np.ndarray], np.ndarray]) -> list[int]:
+        """Cut the words at the positions ``cuts`` of a line (word indexes ``idx``) into several
+        (``word_spaces.missed_spaces``). Every part gets its own text, per-character scores and box; the parts after
+        the first are added to the lists. Returns the line's new word indexes."""
+        out: list[int] = []
+        for n, k in enumerate(idx):
+            out.append(k)
+            if n not in cuts:
+                continue
+            word, scores, box = words[k], word_scores[k], wboxes[k]
+            starts = [(0, box.x0), *((i, right) for i, _, right in cuts[n])]
+            ends = [*((i, left) for i, left, _ in cuts[n]), (len(word.text), box.x1)]
+            for (i, x0), (j, x1) in zip(starts, ends, strict=True):
+                text, sc, part = word.text[i:j], scores[i:j], Box(x0, box.y0, x1, box.y1)
+                score = round(float(np.mean(sc)), 4)
+                new = word.model_copy(update={
+                    "text": text, "polygon": _box_poly(part, to_page), "score": score, "script": dominant_script(text),
+                    "min_char_score": round(min(sc), 4),
+                    "calibrated_confidence": cal(score) if cal is not None else None})
+                if i == 0:
+                    words[k], word_scores[k], wboxes[k] = new, sc, part
+                else:
+                    out.append(len(words))
+                    words.append(new)
+                    word_scores.append(sc)
+                    wboxes.append(part)
+        return out
+
+    @staticmethod
+    def _part_beside(before: list[int], now: list[int], n: int, right: bool) -> int:
+        """The word that a mark beside word ``n`` of a line belongs to after ``_attach`` and ``_split``. ``before`` and
+        ``now``: the line's word indexes before and after them. A joined word went into one before it; the parts cut
+        off a word follow it and have new, higher indexes."""
+        n = next(i for i in range(n, -1, -1) if before[i] in now)
+        at = now.index(before[n])
+        while right and at + 1 < len(now) and now[at + 1] not in before:
+            at += 1
+        return now[at]
+
+    @staticmethod
+    def _add_marks(word: Word, scores: list[float], marks: str, corners: np.ndarray, right: bool = True) -> None:
+        """Put ``marks`` found beside ``word`` (``corners``: their box on the page) after or before it. They were not
+        read as a part of it, so they take the word's lowest character score and leave the word's own score alone."""
         hull = order_clockwise(cv2.boxPoints(cv2.minAreaRect(np.asarray([*word.polygon, *corners], np.float32))))
         word.polygon = [(round(float(x), 2), round(float(y), 2)) for x, y in hull]
-        word.text += danda
-        scores.append(min(scores, default=word.score))
+        word.text = word.text + marks if right else marks + word.text
+        at = len(scores) if right else 0
+        scores[at:at] = [min(scores, default=word.score)] * len(marks)
+
+    def _read_loose_marks(self, img: np.ndarray, ink: np.ndarray, blocks: list[list[int]], groups: list[LineGroup],
+                          polygons: dict[int, np.ndarray], texts: list[str], wboxes: list[Box], taken: list[Box],
+                          med_h: float, cancel: threading.Event | None) -> dict[int, list[tuple[LooseMark, str]]]:
+        """The marks printed beside the words (``loose_marks``) of every line, with their text. ``blocks``: the lines
+        (numbers of ``groups``) of each block in reading order; ``polygons``: the words' boxes on ``img``; ``taken``:
+        all boxes whose ink was read."""
+        assert self.cfg.loose_marks is not None
+        parts = free_parts(ink_parts(ink), taken, med_h)
+        found = [(li, groups[li].word_indices[m.word], m) for lines in blocks for li in lines
+                 for m in find_loose_marks(parts, [wboxes[k] for k in groups[li].word_indices], med_h)]
+        crops = [crop_word(img, with_mark(polygons[k], m.box), self.cfg.crop_pad, self.cfg.crop_pad_x, upright=True)
+                 for _, k, m in found]
+        read: dict[int, str] = {}  # by number in ``found``
+        with self._lock:
+            tok, readers = self.recognizer.tok, (self.recognizer, *self.partners)
+            for idx, log_probs, lens in self.recognizer.log_probs(readers, crops, self.cfg.rec_batch_size, cancel):
+                for b, i in enumerate(idx):
+                    _, k, m = found[i]
+                    read[i] = added_marks([x[: int(lens[b]), b] for x in log_probs], texts[k], m.right, tok,
+                                          self.cfg.loose_marks)
+        marks: dict[int, dict[int, tuple[LooseMark, str]]] = {}
+        for i in only_once({i: (m.box, wboxes[k]) for i, (_, k, m) in enumerate(found) if read[i]}):
+            marks.setdefault(found[i][0], {})[i] = found[i][2], read[i]
+        for lines in blocks:
+            before = ""  # the text since the last quote at the start of a line
+            for li in lines:
+                here = [texts[k] for k in groups[li].word_indices]
+                first = next((i for i, (m, _) in marks.get(li, {}).items() if m.word == 0 and not m.right), None)
+                for m, new in marks.get(li, {}).values():
+                    here[m.word] = here[m.word] + new if m.right else new + here[m.word]
+                line = " ".join(here)
+                if first is not None and repeats_quote(before, marks[li][first][1]):
+                    del marks[li][first]
+                elif line[:1] in tuple(QUOTES):
+                    before = line
+                    continue
+                before += " " + line
+        return {li: [of[i] for i in sorted(of)] for li, of in marks.items() if of}
 
     def _table(self, upright, unit, groups, wboxes, lines, to_page, warnings) -> Table | None:
         """Structure recognition for a layout 'table' block; cell polygons mapped back to the original page."""
@@ -1300,14 +1467,28 @@ class OCRPipeline:
         turned = [(ids, turn) for ids, turn in turned if ids]
         sideways = {k for ids, _ in turned for k in ids}
         flat = [k for k in range(len(wboxes)) if k not in sideways]
+        if self.cfg.drawn_rule_height is not None:
+            rules = drawn_rules([wboxes[k] for k in flat], [words[k].text for k in flat], self.cfg.drawn_rule_height)
+            flat = [k for n, k in enumerate(flat) if n not in rules]
+            if rules:
+                warnings.append(Warning_(code="drawn_rules_dropped", message=f"{len(rules)} tall mark(s) without a "
+                                         "letter or digit were dropped (lines of a frame or between columns)"))
         side = side_columns(dark, w, h, orient)
         column = [area_of(wd.polygon, side) for wd in words]
+        in_row = wboxes  # what the rules for rows, columns and blocks see; the output has the words' own boxes
+        if self.cfg.row_box_height is not None:
+            in_row = [Box(b.x0, b.cy - 0.5 * self.cfg.row_box_height * b.h,
+                          b.x1, b.cy + 0.5 * self.cfg.row_box_height * b.h) for b in wboxes]
         groups: list[LineGroup] = []
         for n in (None, *range(len(side))):  # a line never runs from a dark side column into the text beside it
             ids = [k for k in flat if column[k] == n]
             groups += [LineGroup([ids[k] for k in g.word_indices], g.box)
-                       for g in group_lines([wboxes[k] for k in ids])]
+                       for g in group_lines([in_row[k] for k in ids], tall=self.cfg.row_tall_words)]
         med_h = float(np.median([wboxes[k].h for k in flat])) if flat else 1.0
+        row_h = float(np.median([in_row[k].h for k in flat])) if flat else 1.0
+        if self.cfg.row_tall_words is not None:
+            in_row = row_boxes(groups, in_row, self.cfg.row_tall_words)
+        ink: np.ndarray | None = None  # made when it is needed first
         regions = None
         if self.layout is not None and self.cfg.use_layout:
             with self._lock:
@@ -1316,35 +1497,60 @@ class OCRPipeline:
             if self.cfg.region_merge_overlap is not None:
                 regions = merge_overlapping_regions(regions, self.cfg.region_merge_overlap,
                                                     MERGE_TYPES[self.cfg.region_merge_types])
+        if self.cfg.row_hole_white is not None and len(groups) > 1:
+            ink = ink_mask(work, med_h)
+            joined = line_regions([g.box for g in groups if g.box is not None], regions)
+            in_text = [ri is None or (regions is not None and regions[ri][0] in COLUMN_SPLIT_TYPES) for ri in joined]
+            groups = join_over_holes(groups, in_row, ink, self.cfg.row_hole_white, in_text)
         if self.cfg.gutter_split:
             # Only lines in a paragraph region (or in none) may be split at a gutter: lists, tables and forms are
             # read row by row (ADR-0030).
             joined = line_regions([g.box for g in groups if g.box is not None], regions)
             eligible = [ri is None or (regions is not None and regions[ri][0] in COLUMN_SPLIT_TYPES) for ri in joined]
-            groups = split_at_gutters(groups, wboxes, eligible=eligible)
+            groups = split_at_gutters(groups, in_row, eligible=eligible)
             joined = line_regions([g.box for g in groups if g.box is not None], regions)
             eligible = [ri is None or (regions is not None and regions[ri][0] in COLUMN_SPLIT_TYPES) for ri in joined]
-            groups = split_at_known_gutters(groups, wboxes, short_side=self.cfg.gutter_short_side, eligible=eligible)
+            groups = split_at_known_gutters(groups, in_row, short_side=self.cfg.gutter_short_side, eligible=eligible)
         if self.cfg.min_line_score is not None:
             groups, dropped = drop_noise_lines(groups, [wd.score for wd in words], self.cfg.min_line_score)
             if dropped:
                 warnings.append(Warning_(code="noise_lines_dropped", message=f"{dropped} line(s) with a mean score "
                                          f"below {self.cfg.min_line_score} were dropped (drawings, borders or stains)"))
         if self.cfg.edge_mark_score is not None:
-            groups, trimmed = trim_edge_marks(groups, wboxes, [wd.text for wd in words], [wd.score for wd in words],
+            groups, trimmed = trim_edge_marks(groups, in_row, [wd.text for wd in words], [wd.score for wd in words],
                                               self.cfg.edge_mark_score)
             if trimmed:
                 warnings.append(Warning_(code="edge_marks_dropped", message=f"{trimmed} mark(s) without a letter or "
                                          f"digit and scored below {self.cfg.edge_mark_score} were dropped at line "
                                          "ends"))
+        if self.cfg.stray_mark_score is not None:
+            joined = line_regions([g.box for g in groups if g.box is not None], regions)
+            tables = [ri is not None and regions is not None and regions[ri][0] == "table" for ri in joined]
+            groups, strays = drop_stray_marks(groups, in_row, [wd.text for wd in words], [wd.score for wd in words],
+                                              self.cfg.stray_mark_score, tables)
+            if strays:
+                warnings.append(Warning_(code="stray_marks_dropped", message=f"{strays} mark(s) standing alone or "
+                                         f"scored below {self.cfg.stray_mark_score} were dropped (borders, ornaments "
+                                         "or dirt)"))
         lboxes = [g.box for g in groups if g.box is not None]
         if self.cfg.region_merge_line_share is not None:
             regions = merge_regions_sharing_lines(lboxes, regions, self.cfg.region_merge_line_share,
                                                   MERGE_TYPES[self.cfg.region_merge_types])
-        units = assemble_blocks(lboxes, med_h, with_columns(regions, groups, column),
+        units = assemble_blocks(lboxes, row_h, with_columns(regions, groups, column),
                                 column_order=self.cfg.region_column_order,
                                 col_gap=self.cfg.column_gap, topo=self.cfg.topological_order,
                                 row_merge_width=self.cfg.row_merge_width)
+        loose: dict[int, list[tuple[LooseMark, str]]] = {}
+        if self.cfg.loose_marks is not None and flat:
+            if ink is None:
+                ink = ink_mask(work, med_h)
+            loose = self._read_loose_marks(
+                work, ink, [unit.lines for unit in units if unit.type != "table"], groups,
+                {k: np.asarray(boxes[bi].polygon) for bi, k in word_of.items()}, [wd.text for wd in words], wboxes,
+                [wboxes[k] for k in (*(k for g in groups for k in g.word_indices), *sideways)], med_h, cancel)
+            if loose:
+                warnings.append(Warning_(code="loose_marks_added", message=f"punctuation outside every word box was "
+                                         f"added in {sum(map(len, loose.values()))} place(s)"))
         line_turn: dict[int, int] = {}
         for ws_idx, turn in turned:  # one block per vertical line, after the page's other text
             vbox = wboxes[ws_idx[0]]
@@ -1356,7 +1562,6 @@ class OCRPipeline:
         blocks: list[Block] = []
         line_counter = 0
         low_conf = 0
-        ink: np.ndarray | None = None  # made when the first line needs it
         lm = self._lm()
         for bi, unit in enumerate(units):
             lines: list[Line] = []
@@ -1364,6 +1569,11 @@ class OCRPipeline:
             bbox = unit.box
             for li in unit.lines:
                 g = groups[li]
+                if in_row is not wboxes:  # the line is as high as its words again
+                    for k in g.word_indices:
+                        g.box = wboxes[k] if g.box is None else g.box.union(wboxes[k])
+                        bbox = bbox.union(wboxes[k])
+                as_read = list(g.word_indices)
                 ws = [words[k] for k in g.word_indices]
                 if self.cfg.mark_cleanup:
                     line_script = dominant_script(" ".join(wd.text for wd in ws))
@@ -1381,6 +1591,24 @@ class OCRPipeline:
                     if joins:
                         g.word_indices = self._attach(g.word_indices, joins, words, word_scores, wboxes, cal)
                         ws = [words[k] for k in g.word_indices]
+                if (self.cfg.word_spaces is not None and lm is not None and lm.counts is not None
+                        and unit.type != "table" and li not in line_turn):
+                    if ink is None:
+                        ink = ink_mask(work, med_h)
+                    line = ([wboxes[k] for k in g.word_indices], [wd.text for wd in ws],
+                            dominant_script(" ".join(wd.text for wd in ws)), lm.join_gain)
+                    missed = missed_spaces(ink, *line, self.cfg.word_spaces)
+                    joins = false_spaces(ink, *line)
+                    if missed:
+                        g.word_indices = self._split(g.word_indices, missed, words, word_scores, wboxes, cal, to_page)
+                    if joins:
+                        g.word_indices = self._attach(g.word_indices, joins, words, word_scores, wboxes, cal)
+                    ws = [words[k] for k in g.word_indices]
+                for m, new in loose.get(li, ()):
+                    k = self._part_beside(as_read, g.word_indices, m.word, m.right)
+                    self._add_marks(words[k], word_scores[k], new, np.asarray(_box_poly(m.box, to_page)), m.right)
+                    wboxes[k] = wboxes[k].union(m.box)
+                    g.box = m.box if g.box is None else g.box.union(m.box)
                 if self.cfg.attach_dandas:
                     joins = danda_attachments([wd.text for wd in ws], dominant_script(" ".join(wd.text for wd in ws)))
                     if joins:
@@ -1394,7 +1622,7 @@ class OCRPipeline:
                     for n, danda, stroke in find_dandas(ink, [wboxes[k] for k in g.word_indices],
                                                         [wd.text for wd in ws], line_script, med_h):
                         k = g.word_indices[n]
-                        self._add_danda(words[k], word_scores[k], danda, np.asarray(_box_poly(stroke, to_page)))
+                        self._add_marks(words[k], word_scores[k], danda, np.asarray(_box_poly(stroke, to_page)))
                         wboxes[k] = wboxes[k].union(stroke)
                         g.box = stroke if g.box is None else g.box.union(stroke)
                 text = " ".join(wd.text for wd in ws)
@@ -1447,6 +1675,8 @@ class OCRPipeline:
                     polygon=_box_poly(bbox, to_page),
                 )
             )
+        for wd in words:  # the tilted box around the parts of a joined word can leave the page
+            wd.polygon = [(min(max(x, 0.0), float(w)), min(max(y, 0.0), float(h))) for x, y in wd.polygon]
         timings["layout"] = (time.perf_counter() - t) * 1000
         if low_conf:
             warnings.append(

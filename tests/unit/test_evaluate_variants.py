@@ -22,6 +22,7 @@ from strataocr.evaluation.page_memory import PageMemory
 from strataocr.evaluation.pagetext_eval import Variant, evaluate_pages, evaluate_variants, read_variants
 from strataocr.pipeline import ocr
 from strataocr.pipeline.ocr import OCRPipeline
+from strataocr.pipeline.schema import WordCountsRef
 from strataocr.recognition.decode import _token_scripts
 from strataocr.recognition.inference import Recognizer
 from strataocr.recognition.language_model import WordLanguageModel
@@ -384,3 +385,43 @@ def test_a_variant_that_only_changes_the_running_text_needs_no_reading_of_its_ow
     for a, b in zip(printed, joined, strict=True):
         assert b["text"] != a["text"] and "".join(b["text"].split()) == "".join(a["text"].split())
         assert b["text"].split() == [w["text"] for x in b["lines"] for w in x["words"]]
+
+
+def test_two_evaluations_with_one_label_do_not_mix_their_readings(tmp_path, dataset, models, monkeypatch):
+    """A second start with another model, while the first still runs."""
+    one, other = VARIANTS[0], Variant("base", recognizer="b", options=VARIANTS[0].options)
+    models()
+    want = [_alone(tmp_path, dataset, v)["per_page"] for v in (one, other)]
+    models()
+    add, second = pagetext_eval._VariantRun.add, []
+
+    def then_the_other_starts(run, reading):
+        add(run, reading)
+        if not second:
+            second.append(None)
+            second[0] = _together(tmp_path, dataset, [other])[0]
+
+    monkeypatch.setattr(pagetext_eval._VariantRun, "add", then_the_other_starts)
+    with pytest.raises(ValidationFailed, match="other models"):  # the other one was first to write its report
+        _together(tmp_path, dataset, [one])
+    assert second[0]["per_page"] == want[1] != want[0]
+    file = tmp_path / "together/strata-real-unit-0.1.0-validation-base.json"
+    assert json.loads(file.read_text("utf-8"))["per_page"] == json.loads(json.dumps(want[1]))
+
+
+def test_a_report_on_changed_word_counts_of_the_same_name_is_not_reused(tmp_path, dataset, models, monkeypatch):
+    def counts(sha256: str) -> None:
+        monkeypatch.setattr(OCRPipeline, "word_counts_ref", WordCountsRef(name="old", sha256=sha256))
+
+    models()
+    counts("one")
+    _together(tmp_path, dataset, VARIANTS[:1])
+    _together(tmp_path, dataset, VARIANTS[:1])
+    counts("two")
+    with pytest.raises(ValidationFailed, match="other models"):
+        _together(tmp_path, dataset, VARIANTS[:1])
+    file = tmp_path / "together/strata-real-unit-0.1.0-validation-base.json"
+    report = json.loads(file.read_text("utf-8"))
+    del report["word_counts_sha256"]  # a report from before
+    file.write_text(json.dumps(report), "utf-8")
+    _together(tmp_path, dataset, VARIANTS[:1])

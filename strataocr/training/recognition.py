@@ -55,6 +55,7 @@ from strataocr.training.data import (
     BucketBatchSampler,
     ConcatLineDataset,
     EpochKeyedBatches,
+    LanguageShares,
     LineDataset,
     collate_lines,
     ctc_feasible,
@@ -257,7 +258,11 @@ class RecognitionTrainer:
         widths = [self.train_ds.scaled_width(i) for i in range(len(self.train_ds))]
         infeasible = sum(not ctc_feasible(t, w // 4) for t, w in zip(self.train_ds.targets, widths, strict=True))
         self.infeasible_train = infeasible
-        self.sampler = BucketBatchSampler(widths, d.batch_size, cfg.experiment.seed)
+        self.shares = None
+        if d.language_shares is not None:
+            languages = [r.language for p in self.train_ds.parts for r in p.records]
+            self.shares = LanguageShares(languages, d.language_shares, cfg.experiment.seed)
+        self.sampler = BucketBatchSampler(widths, d.batch_size, cfg.experiment.seed, draw=self.shares)
         steps_per_epoch = len(self.sampler) // cfg.training.grad_accum_steps
         self.total_steps = cfg.training.max_steps or steps_per_epoch * cfg.training.epochs
         params = [p for p in self.model.parameters() if p.requires_grad]
@@ -456,6 +461,9 @@ class RecognitionTrainer:
             total_steps=self.total_steps,
             device=self.device_info.to_dict(),
         )
+        if self.shares is not None:
+            tracker.event("language_shares", samples_per_epoch=self.shares.quotas,
+                          samples={k: len(v) for k, v in self.shares.samples.items()})
         loss: Any  # tensors, or numbers when the step was queued
         gnorm: Any
         if dry_run:

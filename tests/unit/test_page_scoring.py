@@ -55,6 +55,7 @@ class Reader:
     partner_refs: dict = {}
     layout_ref = None
     cfg = SimpleNamespace(lm_weight=0.0, word_counts="", lm_letters=0.0)
+    word_counts_ref = None
 
     def process_bytes(self, data: bytes, filename: str) -> SimpleNamespace:
         with Image.open(io.BytesIO(data)) as im:
@@ -106,8 +107,8 @@ def test_a_dataset_without_regions_is_scored_and_reported_as_before(tmp_path):
     r = _evaluate(tmp_path, _dataset(tmp_path / "set"))
     assert set(r) == {
         "report_version", "task", "created_at", "models", "model_refs", "language_model", "profile", "pipeline_options",
-        "perturbation", "dataset", "split", "samples", "methodology", "hardware", "runtime", "evaluator_git_commit",
-        "metrics", "skew", "performance", "limitations", "per_page"}
+        "word_counts_sha256", "perturbation", "dataset", "split", "samples", "methodology", "hardware", "runtime",
+        "evaluator_git_commit", "metrics", "skew", "performance", "limitations", "per_page"}
     assert set(r["methodology"]) == {"pipeline", "normalization", "cer", "word_overlap", "uncertainty"}
     assert _page(r, "p0") == {
         "id": "p0", "language": "en", "cluster": "en:p0", "char_err": 13, "chars": 11, "graph_err": 13, "graphs": 11,

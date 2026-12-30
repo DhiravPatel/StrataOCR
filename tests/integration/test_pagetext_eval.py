@@ -254,11 +254,37 @@ def _another_reader(artifacts: Path, tmp_path: Path, name: str, family: str) -> 
     return out
 
 
+def _after_rc_knows_what_is_served(artifacts: Path) -> None:
+    """scripts/after_rc.py looks up a calibration without loading a model, by the same key as the pipeline."""
+    import argparse
+    import importlib.util
+    import sys
+
+    from strataocr.pipeline.calibration import config_fingerprint
+    from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.pipeline.profiles import AFTER_RC12, BEFORE_RC12, PROFILES, profile_config
+
+    path = Path(__file__).resolve().parents[2] / "scripts/after_rc.py"
+    spec = importlib.util.spec_from_file_location("after_rc", path)
+    assert spec and spec.loader
+    module = sys.modules["after_rc"] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    job = module.AfterRC(argparse.Namespace(artifacts=str(artifacts), rc_dir=str(artifacts)))
+    base = OCRPipeline.from_registry(artifacts, device="cpu")
+    with pytest.MonkeyPatch.context() as m:
+        for settings in (BEFORE_RC12, AFTER_RC12):
+            m.setattr(module.profiles, "PROFILES", settings)
+            for name in PROFILES:
+                pipe = base.with_config(profile_config(name))
+                assert job.served(name) == (pipe.det_ref.checkpoint_sha256, pipe.rec_ref.checkpoint_sha256,
+                                            config_fingerprint(pipe.cfg), pipe.partners_sha256, pipe.layout_sha256)
+
+
 def test_several_partners_are_read_with_and_named(artifacts, pagetext, tmp_path):
     from strataocr.cli.main import build_parser
     from strataocr.core.errors import NotFound, ProvenanceError
     from strataocr.evaluation.pagetext_eval import evaluate_pages
-    from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig
     from strataocr.pipeline.profiles import profile_config
     from strataocr.registry.registry import ModelRegistry
 
@@ -288,6 +314,11 @@ def test_several_partners_are_read_with_and_named(artifacts, pagetext, tmp_path)
         expected = {"recognizer_partner": bb.name} if path is bb else {"recognizer_partner": a.name,
                                                                        "recognizer_partner_2": bb.name}
         assert names(OCRPipeline.from_registry(artifacts, device="cpu")) == expected
+    one = PipelineConfig(max_partners=1)
+    assert names(OCRPipeline.from_registry(artifacts, device="cpu", config=one)) == {"recognizer_partner": a.name}
+    both = OCRPipeline.from_registry(artifacts, device="cpu", config=one, partner_ref=[str(bb), str(a)])
+    assert list(names(both).values()) == [bb.name, a.name]  # partners named by hand all read
+    _after_rc_knows_what_is_served(artifacts)
     assert names(OCRPipeline.from_registry(artifacts, device="cpu", partner_ref=str(bb))) == {
         "recognizer_partner": bb.name}
     assert names(OCRPipeline.from_registry(artifacts, device="cpu", config=profile_config("fast"))) == {}

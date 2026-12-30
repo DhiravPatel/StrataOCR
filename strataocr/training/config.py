@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from strataocr.core.errors import ValidationFailed
+
+SHARES_TOLERANCE = 1e-6
 
 
 class _Cfg(BaseModel):
@@ -65,6 +68,27 @@ class DataCfg(_Cfg):
     augment_probability: float = Field(0.0, ge=0, le=1)
     extra_train: list[DataSource] = Field(default_factory=list, description="additional training sources")
     extra_validation: list[DataSource] = Field(default_factory=list, description="additional validation sources")
+    language_shares: dict[str, float] | None = Field(
+        None, description="part of each epoch drawn from a language, e.g. {en: 0.18}; languages that are not named "
+                          "share the rest by their record counts. An epoch keeps its length.")
+
+    @model_validator(mode="after")
+    def _shares(self) -> DataCfg:
+        shares = self.language_shares
+        if shares is not None:
+            if not shares or not all(0 < s <= 1 for s in shares.values()):
+                raise ValueError("data.language_shares must name at least one language, each with a share in (0, 1]")
+            if math.fsum(shares.values()) > 1 + SHARES_TOLERANCE:
+                raise ValueError("data.language_shares add up to more than 1")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Without shares the dump, and so the config's hash, is that of older versions: their runs still resume."""
+        out = handler(self)
+        if self.language_shares is None:
+            out.pop("language_shares", None)
+        return out
 
 
 class TrainingCfg(_Cfg):

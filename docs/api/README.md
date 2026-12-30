@@ -242,6 +242,11 @@ ADR-0028), re-measured 2026-12-09 with the RC8 recognizer, word clean-up and joi
 Times come from one process on a shared Apple M4 host (session 25) and are indicative only. `fast` gives no layout block types and no learned tables. No profile changes the models, and none
 uses a language model.
 
+Settings for the time after release candidate 12 are prepared and **not active** (ADR-0028 amendment): strips and joined line
+ends in `balanced`, these with a third reader and the second look in `accurate`, `fast` unchanged. `/capabilities` always
+shows the settings in use. After the switch a result has the warning `profile_incomplete` when its profile was read without a partner
+recognizer or the word counts it was measured with.
+
 Idempotency: the same `Idempotency-Key` in the same workspace returns the original job (even if it
 has finished); with a different `document_id` it returns 409 `conflict`. Keys are per workspace. A request
 rejected with `queue_full` does not consume its key.
@@ -354,9 +359,15 @@ pipeline (`PipelineConfig` in Python, `--set` of `strataocr evaluate-pages`), no
 | `outside_page_ignored` (2026-12-25, ADR-0045) | marks on a dark area that reaches the edge of the image (scanner background, but also a dark header bar or sidebar of the page itself), and the cut-off lines of a facing page at the side of the scan | `skip_outside_page: false` |
 | `noise_lines_dropped` (2026-12-25, ADR-0045) | lines whose mean word score is below 0.5, usually drawings, borders or stains | `min_line_score: null` |
 | `edge_marks_dropped` (2026-12-25, ADR-0045) | marks without a letter or digit, scored below 0.7, at the start or end of a line: usually specks and rules read as punctuation, but also a lone `-` in the first or last column of a table | `edge_mark_score: null` |
+| `stray_marks_dropped` (2026-12-28, ADR-0045) | only with `stray_mark_score` set: lines made only of dandas, bars and dashes whatever they score (page borders, ornaments, dirt; also a printed dash or danda on a line of its own), and in other lines marks and one or two stray Latin letters that score below it; tables found by the layout model are left alone | off by default (`stray_mark_score: null`) |
+| `drawn_rules_dropped` (2026-12-28) | upright lines of a frame or a column rule that were read as a danda or a dash. Only given when `drawn_rule_height` is set, which is not the default | `drawn_rule_height: null` |
 
 `dark_areas_inverted` (ADR-0050) leaves nothing out: it says how many dark areas with light text were inverted to read
 them. It is only given when `dark_ground_area` is set, which is not the default.
+
+`loose_marks_added` (2026-12-30, ADR-0045) leaves nothing out either: it says in how many places punctuation that
+was printed beside a word, outside every word box, was added. It is only given when `loose_marks` is set, which is not
+the default.
 
 `no_text_detected` is also given when everything found on the page was left out this way.
 

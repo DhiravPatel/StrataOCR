@@ -9,7 +9,7 @@ import itertools
 import json
 import math
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -27,6 +27,7 @@ from strataocr.preprocessing.input import read_gray
 from strataocr.recognition.model import TIME_STRIDE
 from strataocr.recognition.tokenizer import Tokenizer
 from strataocr.synthetic.degrade import DegradationConfig, degrade
+from strataocr.training.config import SHARES_TOLERANCE
 
 PAD_VALUE = 1.0  # white paper
 
@@ -333,15 +334,70 @@ def collate_lines(samples: list[LineSample]) -> Batch:
     )
 
 
-class BucketBatchSampler(Sampler[list[int]]):
-    """Shuffle, then group similar widths to reduce padding. Deterministic per (seed, epoch)."""
+class LanguageShares:
+    """Which samples an epoch holds when languages have fixed shares of it (``data.language_shares``). An epoch is as
+    long as the training set. Each language goes through its samples in random order, again and again, and the next
+    epoch goes on where this one stopped: no sample is drawn a second time before all others of its language were drawn.
+    The draw depends only on the seed, the epoch, the language and the number of its samples."""
 
-    def __init__(self, widths: list[int], batch_size: int, seed: int, shuffle: bool = True, bucket_factor: int = 50):
+    def __init__(self, languages: Sequence[str], shares: Mapping[str, float], seed: int):
+        self.seed = seed
+        by_language: dict[str, list[int]] = {}
+        for i, language in enumerate(languages):
+            by_language.setdefault(language, []).append(i)
+        self.samples = {k: np.asarray(by_language[k], dtype=np.int64) for k in sorted(by_language)}
+        self.quotas = self._quotas({k: len(v) for k, v in self.samples.items()}, shares)
+
+    @staticmethod
+    def _quotas(counts: dict[str, int], shares: Mapping[str, float]) -> dict[str, int]:
+        """Samples per epoch of each language; they add up to the number of samples (largest remainders)."""
+        if missing := sorted(set(shares) - set(counts)):
+            raise ValidationFailed(f"data.language_shares names languages without training samples: {missing}")
+        total, rest = sum(counts.values()), 1.0 - math.fsum(shares.values())
+        others = sum(n for k, n in counts.items() if k not in shares)
+        if others and rest <= SHARES_TOLERANCE:
+            raise ValidationFailed("data.language_shares leave nothing for "
+                                   f"{sorted(set(counts) - set(shares))}; name every language or leave room")
+        if not others and abs(rest) > SHARES_TOLERANCE:
+            raise ValidationFailed("data.language_shares name every language, so they must add up to 1")
+        part = {k: shares[k] if k in shares else rest * n / others for k, n in counts.items()}
+        whole = math.fsum(part.values())  # 1 but for rounding, which is several samples in two million
+        exact = {k: total * p / whole for k, p in part.items()}
+        quotas = {k: math.floor(v) for k, v in exact.items()}
+        by_remainder = sorted(exact, key=lambda k: (quotas[k] - exact[k], k))
+        for k in by_remainder[: total - sum(quotas.values())]:
+            quotas[k] += 1
+        return quotas
+
+    def _draw(self, language: str, epoch: int) -> np.ndarray:
+        samples, quota = self.samples[language], self.quotas[language]
+        first, last = epoch * quota, (epoch + 1) * quota
+        parts = [np.empty(0, dtype=np.int64)]
+        for turn in range(first // len(samples), math.ceil(last / len(samples))):
+            order = np.random.default_rng([self.seed, *language.encode(), turn]).permutation(samples)
+            start = turn * len(samples)
+            parts.append(order[max(0, first - start) : last - start])
+        return np.concatenate(parts)
+
+    def __call__(self, epoch: int) -> list[int]:
+        return np.concatenate([self._draw(k, epoch) for k in self.samples]).tolist()
+
+    def __len__(self) -> int:
+        return sum(self.quotas.values())
+
+
+class BucketBatchSampler(Sampler[list[int]]):
+    """Shuffle, then group similar widths to reduce padding. Deterministic per (seed, epoch). ``draw`` chooses the
+    samples of an epoch; without it an epoch is every sample once."""
+
+    def __init__(self, widths: list[int], batch_size: int, seed: int, shuffle: bool = True, bucket_factor: int = 50,
+                 draw: LanguageShares | None = None):
         self.widths = widths
         self.batch_size = batch_size
         self.seed = seed
         self.shuffle = shuffle
         self.bucket = batch_size * bucket_factor
+        self.draw = draw
         self.epoch = 0
 
     def set_epoch(self, epoch: int) -> None:
@@ -355,6 +411,9 @@ class BucketBatchSampler(Sampler[list[int]]):
             return
         g = torch.Generator().manual_seed(self.seed * 1000 + self.epoch)
         perm = torch.randperm(n, generator=g).tolist()
+        if self.draw is not None:  # as many samples as the training set has
+            drawn = self.draw(self.epoch)
+            perm = [drawn[i] for i in perm]
         batches: list[list[int]] = []
         for start in range(0, n, self.bucket):
             chunk = sorted(perm[start : start + self.bucket], key=lambda i: self.widths[i])

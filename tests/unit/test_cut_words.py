@@ -27,8 +27,9 @@ def artifacts(tmp_path_factory):
     out.mkdir(parents=True)
     (out / "en.tsv").write_text("the\t500\nof\t300\nsat\t20\ngaberlunzie\t9\n", encoding="utf-8")
     (out / "te.tsv").write_text("మరియు\t500\nఆ\t300\nఈ\t300\nగ్రంథాలయోద్యమము\t9\n", encoding="utf-8")
+    (out / "ta.tsv").write_text("ஒரு\t500\nகொடுத்தான்\t9\n", encoding="utf-8")
     atomic_write_json(out / "counts.json", {"format": FORMAT, "files": {
-        lang: {"sha256": sha256_file(out / f"{lang}.tsv")} for lang in ("en", "te")}})
+        lang: {"sha256": sha256_file(out / f"{lang}.tsv")} for lang in ("en", "te", "ta")}})
     return root
 
 
@@ -147,3 +148,23 @@ def test_words_do_not_join_over_a_line_end_or_a_hyphen(artifacts):
     assert _read(artifacts, rows).text.split() == [w[0] for w in rows]
     hyphen = [("మరియు", 10, 50, 40), ("గ్రంథాలయో-", 58, 120, 40), ("ద్యమము", 121, 180, 40)]
     assert _read(artifacts, hyphen).text == "మరియు గ్రంథాలయో- ద్యమము"
+
+
+def test_the_halves_of_one_vowel_sign_become_one_letter(artifacts, lm):
+    """A cut between the two parts of a Tamil o: the joined word is NFC, known to the counts, and has a score for each
+    of its code points."""
+    left, right = "க\u0bc6", "\u0bbeடுத்தான்"
+    assert lm.join_gain(left, right) > 10
+    assert len(left + right) == len("கொடுத்தான்") + 1
+    page = _read(artifacts, [("ஒரு", 10, 50, 40), (left, 58, 80, 40), (right, 81, 180, 40), ("ஒரு", 188, 230, 40)])
+    assert page.text == "ஒரு கொடுத்தான் ஒரு"
+    line = page.blocks[0].lines[0]
+    assert line.words[1].text == "கொடுத்தான்" and line.words[1].min_char_score == line.min_token_score == 0.8
+
+
+def test_a_joined_word_stays_on_the_page(artifacts):
+    """The box around two halves at different heights is tilted, and its corner must not leave the page."""
+    page = _read(artifacts, [("గ్రంథాలయో", 0, 200, 0), ("ద్యమము", 201, 400, 6)])
+    word = page.blocks[0].lines[0].words[0]
+    assert word.text == "గ్రంథాలయోద్యమము"
+    assert np.asarray(word.polygon).min() >= 0

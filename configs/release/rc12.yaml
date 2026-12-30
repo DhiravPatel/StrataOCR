@@ -2,16 +2,18 @@
 # waits for the results the plan rests on, checks what can be known before, and goes on after a stop. By hand:
 #   strataocr release build-rc --plan configs/release/rc12.yaml [--commit <commit, to go on after newer commits>]
 # With --commit this plan is read from that commit, not from the checkout.
-# Round 3 of real words and worn print (T-113, T-115, T-120): the wide recognizer (rec-v20-wide recipe) and a second
-# reader trained on the same words. If rec-v20-wide does not beat rec-v19-wide on REAL validation, change the base first.
+# Round 3 of real words and worn print (T-113, T-115, T-120, T-133): the wide recognizer trained on single words and on strips
+# of 2 to 6 words (rec-v22-strips recipe), and a second reader trained on the same words. On REAL validation (2026-12-30)
+# rec-v22-strips reads better than rec-v20-wide with two readers, -0.0013 [-0.0023, -0.0003], and finds more words in the best
+# setup too, +0.0043 [+0.0025, +0.0062]; its page CER there is within noise, -0.0006 [-0.0015, +0.0001].
 # The partner is trained first: it is shorter, no experiment has shown yet what it gains, and it can be tried beside
-# rec-v20-wide (evaluate-pages --recognizer --partner) while the recognizer trains. It is judged last, beside the new one.
+# rec-v22-strips (evaluate-pages --recognizer --partner) while the recognizer trains. It is judged last, beside the new one.
 # Both sides of each REAL validation are read with the word counts that will be served (ADR-0047). A significantly worse
 # model is never activated.
 # OWNER, partner: against the served RC9 partner (0.030 on generated words) RC11's was +0.0150 worse at most, and Malayalam
 # went from 5 to 11 wrong characters of 1,102. Either one keeps a partner back although it reads real pages better. To let
 # real pages decide, set BOTH below: non_inferiority_margin: 0.02 and block_on_collapse: false.
-# strata-synth-crops-v7-worn and the real training words are used as they are in the main checkout.
+# strata-synth-crops-v7-worn, the real training words and the strips are used as they are in the main checkout.
 # AFTER activation: activate the word counts, refit the calibration, time the pages on a quiet host, read test ONCE on both
 # versions of the references (ADR-0049).
 name: rc12
@@ -50,7 +52,7 @@ models:
       - {dataset: strata-synth-crops-v4-r9, split: test}
       - {manifest: datasets/synthetic/strata-synth-lines-multiscript-smoke/manifest.yaml, split: test}
   - name: recognizer
-    base: configs/recognition/v20-wide.yaml
+    base: configs/recognition/v22-strips.yaml
     non_inferiority_margin: 0.01
     evaluate: *held_out
 pipeline_evaluation:

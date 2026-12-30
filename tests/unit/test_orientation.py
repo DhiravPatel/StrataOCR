@@ -96,7 +96,7 @@ def test_negative_letter_count_is_refused():
 
 
 def _pick_read(read: float, sample: float = 0.0, turned: dict[int, float] | None = None,
-               unseen: int = 0) -> tuple[int, list, list]:
+               unseen: int = 0, letters: dict[int, int] | None = None, **cfg) -> tuple[int, list, list]:
     """Rotation of a page whose words have all been read already, with the mean score ``read``; its sample read on its
     own scores ``sample``, and that of each turn ``turned[k]``. Only the language model gave ``unseen`` of the 24 words
     a text. Also returns the turns tried and the samples read."""
@@ -114,9 +114,10 @@ def _pick_read(read: float, sample: float = 0.0, turned: dict[int, float] | None
     def score(img, bx):
         sampled.append(turn(img))
         s = {0: sample, **(turned or {})}[turn(img)]
-        return s, LETTERS, LETTERS * s
+        n = (letters or {}).get(turn(img), LETTERS)
+        return s, n, n * s
 
-    fake = SimpleNamespace(cfg=PipelineConfig(), _lock=threading.Lock(), _sample_score=score,
+    fake = SimpleNamespace(cfg=PipelineConfig(**cfg), _lock=threading.Lock(), _sample_score=score,
                            _detect=lambda img: tried.append(turn(img)) or boxes)
     fake._score_from = lambda b, r: OCRPipeline._score_from(fake, b, r)
     recs = [RecognitionOutput("थी", s, s, [s, s]) for s in [read - 0.001, read + 0.001] * 12]
@@ -148,6 +149,16 @@ def test_close_calls_are_settled_by_the_sample_on_its_own():
     assert _pick_read(0.50, sample=0.47, turned={**near, 180: 0.50}) == (180, [90, 180, 270], [90, 180, 0, 270])
 
 
+def test_the_confident_text_of_the_upright_sample_is_looked_up_only_when_a_turn_wins():
+    near = {90: 0.1, 180: 0.6, 270: 0.1}
+    few = {0: 80, 180: 25}  # a sparse title page: marks at its edges read a little better upside down than its text
+    assert _pick_read(0.50, sample=0.5, turned=near, letters=few) == (180, [90, 180, 270], [90, 180, 270])
+    assert _pick_read(0.50, sample=0.5, turned=near, letters=few, orientation_min_letters=1) == (
+        0, [90, 180, 270], [90, 180, 0, 270])
+    assert _pick_read(0.50, sample=0.5, turned=near, letters={0: 25, 180: 80}, orientation_min_letters=1)[0] == 180
+    assert _pick_read(0.90, turned={180: 0.5}, orientation_min_letters=1) == (0, [180], [180])  # no more work
+
+
 def test_only_pages_that_look_upright_are_read_before_their_direction_is_known():
     def ahead(sizes: list[tuple[int, int]], **cfg) -> bool:
         boxes = [SimpleNamespace(polygon=np.array([[0, 0], [w, 0], [w, h], [0, h]], float)) for w, h in sizes]
@@ -160,6 +171,6 @@ def test_only_pages_that_look_upright_are_read_before_their_direction_is_known()
     assert not ahead([wide, wide, wide, tall]) and ahead([wide, wide, wide, tall], tall_words="rotate")
     assert not ahead([wide] * 4, detect_orientation=False)
     assert not ahead([wide] * 4, orientation_candidates="axis")
-    assert not ahead([wide] * 4, orientation_min_letters=20)
+    assert ahead([wide] * 4, orientation_min_letters=20)  # the letters are only looked up when a turn wins
     assert not ahead([wide] * 4, orientation_sample=0)
     assert not ahead([wide] * 4, word_merge_gap=0.1)

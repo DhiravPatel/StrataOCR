@@ -21,6 +21,12 @@
 6. `strataocr models promote <ver> --to stable --yes`. This is audited, and the previous stable version is archived.
 7. Rollback: `strataocr models rollback <family> --yes`.
 
+**After a candidate's models are active** (ADR-0028 amendment), `.venv/bin/python scripts/after_rc.py --look` says what is done and
+what is open; it changes nothing. Without `--look` it does the open steps in order: activate the word counts, fit the calibration on
+validation, time the recognizer and every profile on a quiet host. Rerun it at any time; exit code 75 means "not now" (on battery,
+GPU in use, or not quiet). It never activates a model and stops before the test split. A running server uses
+new word counts from its next job, so until the calibration is fitted `calibrated_confidence` is `null`.
+
 Gate list and rationale: `strataocr/release/gates.py` and spec §12.
 
 ## 2. Deployment

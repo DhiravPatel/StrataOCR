@@ -520,6 +520,8 @@ export interface Line {
   low_confidence_spans?: ScoreSpan[];
   /** Mean calibrated word confidence (schema 1.3); null without an applicable calibration. */
   calibrated_confidence?: number | null;
+  /** The whole word when the line's last word goes on in the next line (schema 1.7). */
+  whole_word?: string | null;
 }
 
 /** Reference to a source word: `pages[].blocks[].lines[id=line_id].words[word_index]`. */

@@ -81,6 +81,7 @@ def fit_calibration(manifest_path: str | Path, split: str = "validation", *, che
         fit_platt,
     )
     from strataocr.pipeline.ocr import OCRPipeline
+    from strataocr.pipeline.profiles import DEFAULT_PROFILE, profile_config
 
     if split == "test":
         raise ValidationFailed("fit the calibration on validation; the test split only checks it (check_split)")
@@ -102,7 +103,7 @@ def fit_calibration(manifest_path: str | Path, split: str = "validation", *, che
         text = safe_join(root, manifest.splits[sp].annotations).read_text(encoding="utf-8")
         return [PageTextRecord.model_validate(json.loads(ln)) for ln in text.split("\n") if ln.strip()]
 
-    pipe = OCRPipeline.from_registry(artifacts, device=device)
+    pipe = OCRPipeline.from_registry(artifacts, device=device, config=profile_config(DEFAULT_PROFILE))
     scores, labels, langs = _word_samples(pipe, root, records(split))
     if len(scores) < 200 or labels.min() == labels.max():
         raise ValidationFailed("too few words, or no errors/no correct words, to fit a calibration")

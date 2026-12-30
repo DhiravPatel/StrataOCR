@@ -218,3 +218,115 @@ Rule 13, replay without a model on pages of the round-3 validation split, withou
   Malayalam and Tamil better, no language significantly worse. 6.0 is the setting to switch on, together with the strips. Judge Malayalam, and every page whose transcription keeps line ends, by looking at the joined places and not by the error count alone.
 - Known limits of rule 13: a word cut at the end of a column, block or page stays cut; a word over three lines is joined only in part; a suspended hyphen ("two- and three-fold") and a dash printed close to a word are joined to the next word with their hyphen; a full stop at a line end is lost when both sides also make one word ("here. | after"); when one region covers two columns, only lines at the outer margin are joined.
 - `WordLanguageModel.join_gain` (rules 12 and 13) no longer fails on an unknown word of about 70 letters or more. Other values are unchanged.
+
+## Amendment (2026-12-28): spaces that ink and word counts agree on
+
+14. `word_spaces` (off; chosen value 5.0, `pipeline/word_spaces.py`): `evidence` = `WordLanguageModel.join_gain` (log ratio of one word to two) less 20 for every
+    word height of white between the inked columns, at most half a word height.
+    - Lines not in Tamil, Telugu, Kannada or Malayalam: a word is split at white of at least 0.12 word heights when the evidence is below -`word_spaces`. The place in the text is the
+      likeliest cut within 1.3 letters (12 % of a long word) of where the white is, never before a sign or after a virama, and never beside a mark or digit.
+    - Tamil, Telugu, Kannada and Malayalam lines: two words are joined when the evidence is above 1. This comes after rule 12, which looks at the gap between the boxes only.
+    - Parts of a split word get their own box, per-character scores and word score (the mean of the characters). Not in tables or sideways lines; no effect without word counts.
+      Part of the calibration fingerprint when it is on.
+
+### Evidence
+
+Space errors in the best stored reading of real validation (`kn-q-v20-three-strips-ends6`, references 0.3.0, 220 pages, 120 books): 2,521 of 10,194 errors, 1.05 of 4.23 points.
+
+- Settings chosen by replay on 200 held-out training pages (validation split of round 3, 53 books, an older reading): -0.073 points [-0.112, -0.044], 84 pages better, 17 worse.
+  Flat around the choice.
+- Real validation, replay with the chosen setting: page CER 0.0423 -> 0.0418, **-0.049 points [-0.068, -0.032]**, 69 pages better, 16 worse, 189 places. Splits -0.022 [-0.035, -0.010]
+  (Punjabi, Hindi, English, Gujarati), joins -0.028 [-0.044, -0.014] (Telugu, Malayalam, Kannada, Tamil). Marathi one error worse, Bengali unchanged.
+  Word recall 85.12 -> 85.47 % (+0.35 [+0.20, +0.51]), precision 85.05 -> 85.44 % (+0.39 [+0.22, +0.56]).
+- Tried and left out: cutting unseen words into known ones by the counts alone (worse at every setting, +0.01 to +1.56 points); joining at any distance by the counts alone (worse); a space
+  after a mark inside a word (-0.009 [-0.018, +0.001]) and joining lone marks to the word before
+  ("॥" gave -0.023 points on the held-out pages and +0.031 on validation, the others nothing sure: books and transcribers differ).
+
+- `_process_page` on 50 held-out page images with stored words in place of the models: with the option off the same output as before the change; with it on 26 pages change, in spaces only;
+  median time per page without the models 56 -> 84 ms. **A run with the real models has not been made yet**; do one before switching it on.
+
+### Consequences
+
+- About a twentieth of the space errors go. Much of the rest is lone marks, words the transcriber wrote apart or together differently from the print, and garbled words.
+- A reading is judged against the transcription: a split that follows the print can count as an error.
+
+## Amendment (2026-12-29): rows that hold when the word boxes change
+
+The detector trained on real pages (`det-v6-real`) finds more words, but a few pages lost their reading order. Its boxes are higher (median height 1.10 x the served detector's on 105
+held-out training pages), every limit in the reading order is a multiple of that height, and a row still broke when one box reached into the next row or some words were not found.
+
+15. `row_tall_words` (off; chosen 1.9): a box more than this x the median height does not decide what is a row. It joins the row whose centre is nearest, the words after it are compared
+    with the last word of ordinary height, and it bridges the gap in the other rows it covers. For columns and blocks it is cut to the height of its row; the output keeps the word's own box.
+16. `row_hole_white` (off; chosen 1.0): two pieces of a row in running text, at least 2 x the median height apart, are joined when the gap holds print and no white stretch in it is wider
+    than this x the median height. Such words were not detected (pen strokes, stains). A gutter is white, also with a drawn rule in it.
+17. `row_box_height` (off; 0.9 for `det-v6-real`, not for the served detector): rows, columns and blocks are found with boxes this x as high. It is the inverse of the height ratio above,
+    not a value fitted to errors.
+
+`orientation_min_letters: 1` now means only "a turn needs some confident text, and no less than the upright sample". The upright sample is looked up only when a turn would win, so pages
+that are clearly upright are still read once. The default stays 0. Rules 15 to 17 count for the calibration fingerprint when they are on.
+
+### Evidence
+
+All numbers are replays: stored words, boxes and layout regions through the reading-order code, without running the recognizers again. Points of page CER, bootstrap over books.
+
+- Rules 15 and 16 chosen on 200 held-out training pages (53 books, served detector, an older reading): -0.295 [-0.769, -0.030], 19 pages better, 3 worse. Flat for 1.7 to 2.6 and 0.8 to 1.3.
+- New detector on 27 held-out training pages (22 books; its boxes, words taken from the older reading): rules 15 and 16 -0.356 [-0.644, -0.084]; with rule 17 -0.485 [-0.780, -0.171].
+- Real validation, 217 of 220 pages (without the three pages that a detector's run turned): served detector, rules 15 and 16: -0.089 [-0.166, -0.026], 11 better, 0 worse. New detector: rules 15 and 16
+  -0.225 [-0.613, +0.008]; with rule 17 -0.313 [-0.723, -0.021], 13 better, 4 worse.
+- **The gain with the new detector on real validation comes from pages that were looked at while the rules were made.** Without these: +0.003 [-0.023, +0.034], with rule 17 -0.010 [-0.038, +0.024].
+  Served detector without them: -0.061 [-0.132, -0.013].
+- Rule 17 with the served detector: +0.042 [-0.096, +0.263] on real validation, one page 221 errors worse. Do not switch it on there.
+
+### Consequences
+
+- Switched off, 47 of 47 replayed pages give exactly the result of the code before. Switched on they cost 1 to 2 ms per page.
+- An index printed in two columns whose transcription runs across both (`ws-ml-22fc47c197468d36`) is read column by column with the new detector and counts 229 errors; no rule was made for it.
+- Before switching on: an official `evaluate-pages` run with both detectors, and a new calibration.
+
+## Amendment (2026-12-30): marks printed beside a word
+
+871 marks of the references were missing in the best stored reading of real validation (`r1-all`, references 0.3.0) although the letters around them were read: 274 quotes, 259 of `.,;:`,
+120 dandas, 107 dashes, 111 others. For 56 % there is ink as small as a mark beside the word and in none of the boxes kept.
+
+18. `loose_marks` (off by default, on in the settings after RC12; chosen 3.0, `pipeline/loose_marks.py`): such ink within 1.3 word heights of a word is taken into the word's crop, and all recognizers read that crop. They only say
+    which marks were added before or after the word: marks are added one at a time, up to four, as long as each makes the reading likelier by 3 (log of the ratio, mean over the
+    recognizers). The letters stay as they were read, so dirt has to look like a mark to all of them together. Boxes that rule 2, `stray_mark_score` or `drawn_rule_height` left out count
+    as free ink, so a real mark next to a word can come back. The mark joins its word without a space, takes the word's lowest character score and leaves the word score alone.
+    An opening quote that old books print again before every line of a long quotation is added once per block (`repeats_quote`). The crops are read before words are joined and cut
+    (rules 12 and 14), the marks are put in after that, so a mark does not change what is one word. Ink between two lines counts once, for the nearer word (`only_once`). Not in tables or sideways lines. Part of the calibration fingerprint when it is on.
+
+### Evidence
+
+Why the 871 marks were missed:
+
+| Cause | Share |
+|---|---|
+| Ink beside the word that no detector box covers | about 36 % |
+| Ink beside the word with a detector box over it: read as nothing, or dropped by the rules for marks | about 20 % |
+| No such ink, none of the three recognizers sees the mark in the word's own crop | 35 % |
+| No such ink, at least one of them sees it, but the joint reading lacks it | 9 % (two or more: 5 %) |
+
+The first two are split by the detector's boxes on the 429 of 484 cases on pages that are not skewed. In 120 random cases looked at by eye (without "others"), 15 of the 55 without ink beside
+the word are not in the print or are only written in another way, 9 are ditto marks and dashes far off in another column, and 31 are in the crop.
+
+- The gain was chosen by replay on 200 held-out training pages (validation split of round 3, 53 books, an older reading): 3.0 gives page CER -0.098 points [-0.155, -0.057], marks in 463
+  places, 89 pages better, 19 worse, none by more than 3 errors. Flat from 2 to 4.
+- Real validation, replay with 3.0 on `r1-all` (220 pages, 120 books): page CER 0.0404 -> 0.0398, **-0.062 points [-0.085, -0.042]**, 87 pages better, 18 worse, none by more than 3
+  errors. Better in Bengali, Gujarati, Kannada, Malayalam, Marathi and Punjabi; English +0.009 [-0.020, +0.039], the others not sure. Word recall +0.10 [-0.02, +0.23].
+  Missed marks 1,062 -> 779, wrongly added ones 213 -> 257, marks read as another one 693 -> 761 (mostly quotes that the reference writes in another form).
+  The first version, without the rule for repeated quotes, gave -0.064; that rule came from a held-out page, where the full pipeline had lost 22 errors.
+- **Full pipeline with the real models on the CPU**, off against on: 40 random pages of real validation (36 books) 0.0369 -> 0.0362, -0.074 points [-0.117, -0.039], 21 pages better,
+  1 worse; 21 held-out training pages 2,092 -> 2,084 errors, 7 better, 5 worse (nothing sure). Letters and their order are the same on all of them. Switched off, 25 of 25 pages gave
+  exactly the earlier result (4 of these were read with the code before this change). Median cost 0.9 s a page (22 s without), at most 11 s.
+- **Second check, with the best setup so far** (new detector and row rules, `r2-det6-rows17`), same replay: 9,549 -> 9,508 errors, page CER 0.03965 -> 0.03948, **-0.017 points
+  [-0.030, -0.005]**, 43 pages better, 21 worse, word recall -0.05 [-0.13, +0.04]; missed marks 793 -> 658, wrongly added ones 230 -> 259. The new detector finds most of these marks itself,
+  so about a quarter of the gain is left. On `r1-all` the check gave the numbers above again. A page with much dirt has over 100 crops to read and took about 40 % longer on the CPU.
+- 46 additions that raised the error count on real validation were looked at: about 17 are dirt, three are closing quotes given to the next word, the others are in the print.
+- Tried and left out: the found mark as a word of its own when it stands apart (-192 errors instead of -253 on the held-out pages), and adding a mark that the recognizers see in the word's own crop but the
+  joint reading lacks (13 held-out pages, 9 cases: 1 to 5 errors more at every setting).
+
+### Consequences
+
+- Ditto marks and dashes in a column of their own stay missed, and so do marks inside the box that no recognizer reads: that needs training, not a rule.
+- **Official run (2026-12-30, 220 pages, references 0.2.0 / 0.3.0, served detector, three readers):** with `rec-v22-strips` 0.0521 -> 0.0515 / 0.0398 -> 0.0391, -0.0007 [-0.0009, -0.0005], seven
+  languages better, none worse; with `rec-v20-wide` -0.0006 [-0.0008, -0.0004]. Word recall +0.0010 [-0.0002, +0.0020]; Kannada -0.0040 [-0.0069, -0.0012]. It is in `profiles.AFTER_RC12`; a new calibration is still needed.

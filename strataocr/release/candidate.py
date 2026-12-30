@@ -507,6 +507,7 @@ class RCBuild:
                 "orchestrator_checkout_dirty_files": dirty.splitlines()[:200],
             }
         )
+        self._refuse_other_plan()
         atomic_write_text(self.rc_dir / "plan.yaml", self.plan_text)
         self.save()
         self.log(f"RC {self.plan['name']} at commit {self.commit}")
@@ -532,11 +533,21 @@ class RCBuild:
         for other in sorted((self.artifacts / "rc").glob(f"{self.plan['name']}-*")):
             if other == self.rc_dir or not (other / "experiments").is_dir():
                 continue
-            state = json.loads((other / "state.json").read_text(encoding="utf-8"))
-            if "finished_at" not in state:
-                commit = state["commit"][:8]
+            name, commit = other.name.rsplit("-", 1)
+            file = other / "state.json"  # moved away: all steps run again (_refuse_other_plan)
+            state = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+            if "finished_at" not in state and name == self.plan["name"]:  # "rc1-*" also finds rc1-x
                 raise ValidationFailed(f"{other.name} has trainings and is not finished. Go on with it: --commit "
                                        f"{commit}. Start again from the newest commit: --commit HEAD")
+
+    def _refuse_other_plan(self) -> None:
+        """Finished steps are not repeated, so the rest of the build must follow the plan they were made with."""
+        stored = self.rc_dir / "plan.yaml"
+        if (self.state.get("steps") and stored.is_file()
+                and yaml.safe_load(stored.read_text(encoding="utf-8")) != self.plan):
+            raise ValidationFailed(f"{self.rc_dir.name} has finished steps of another plan ({stored}). Go on with that "
+                                   "plan, or move state.json away to repeat all steps with the new one (trainings with "
+                                   "an unchanged recipe are kept)")
 
     def _take_lock(self) -> None:
         """One build per RC directory. Every step inherits the lock: a training that outlived its build holds it."""
@@ -871,7 +882,10 @@ class RCBuild:
         settings = [x for k, v in options.items() for x in ("--set", f"{k}={json.dumps(v)}")]
         split = spec.get("split", "validation")
         reports = {}
-        for arm, extra in (("active", []), ("rc", swap)):
+        # A profile may leave out the second partner; with it named on one side, the other side must read with it too.
+        now = self._partners_with() if partner else []
+        both = [x for ref in now for x in ("--partner", ref)] if len(now) > 1 else []
+        for arm, extra in (("active", both), ("rc", swap)):
             label = f"{name}-{arm}"
             self.cli("--json", "evaluate-pages", "--manifest", manifest, "--split", split, "--label", label,
                      "--out-dir", str(out), *settings, *extra, log_name=f"real-{name}-{arm}")
@@ -932,6 +946,7 @@ class RCBuild:
 import json
 from pathlib import Path
 from strataocr.pipeline.ocr import OCRPipeline
+from strataocr.pipeline.profiles import DEFAULT_PROFILE, profile_config
 from strataocr.evaluation.e2e_eval import evaluate_end_to_end
 from strataocr.evaluation.fields_eval import evaluate_fields
 from strataocr.tables.evaluate import evaluate_tables_end_to_end, evaluate_table_structure
@@ -940,7 +955,7 @@ art = {str(self.artifacts)!r}
 out = Path({str(out_dir)!r}); out.mkdir(parents=True, exist_ok=True)
 p = OCRPipeline.from_registry(art, recognizer_ref={refs.get("recognizer")!r}, detector_ref={refs.get("detector")!r},
                               layout_ref={refs.get("layout")!r}, partner_ref={partners!r},
-                              table_ref={refs.get("table")!r})
+                              table_ref={refs.get("table")!r}, config=profile_config(DEFAULT_PROFILE))
 lay = {str(self.dataset_dir(pe["layout_dataset"]) / "manifest.yaml")!r}
 pages = {str(self.dataset_dir(pe["pages_dataset"]) / "manifest.yaml")!r}
 tables = {str(self.dataset_dir(pe["tables_dataset"]) / "manifest.yaml")!r}

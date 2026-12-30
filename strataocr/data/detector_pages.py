@@ -122,11 +122,12 @@ def _finished(path: Path) -> list[dict[str, Any]]:
 
 def _same_run(stored: dict[str, Any], settings: dict[str, Any]) -> bool:
     """True when a run started with ``stored`` may continue with ``settings``. Optional pipeline stages that are off
-    in both do not count, so a stage added to the pipeline since then stops the run only when it is on."""
+    in both do not count, so a stage added to the pipeline since then stops the run only when it is on. Runs from before
+    the checksums were stored are told apart by the versions of their readers alone."""
     from strataocr.pipeline.calibration import settings_in_use
 
     a, b = ({**s, "pipeline": settings_in_use(s["pipeline"])} for s in (stored, settings))
-    return a == b
+    return a == (b if "checksums" in a else {k: v for k, v in b.items() if k != "checksums"})
 
 
 def _place(src: Path, dst: Path) -> None:
@@ -167,10 +168,16 @@ def build_detector_pages(pages_manifest: Path, out: Path, pipe: OCRPipeline, dat
         raise ValidationFailed(f"{out} exists; choose a new directory or version")
     readers = {k: v.version for k, v in (("recognizer", pipe.rec_ref), ("detector", pipe.det_ref)) if v}
     readers |= {k.removeprefix("recognizer_"): v.version for k, v in pipe.partner_refs.items()}
+    checksums: dict[str, str | None] = {
+        k: v.checkpoint_sha256 for k, v in (("recognizer", pipe.rec_ref), ("detector", pipe.det_ref)) if v}
+    checksums |= {k: v.checkpoint_sha256 for k, v in pipe.partner_refs.items()}
+    counts = pipe.word_counts_ref
+    checksums |= {"layout": pipe.layout_sha256, "word_counts": counts.sha256 if counts is not None else None}
     # through JSON, so that it can be compared with the stored copy
     settings = json.loads(json.dumps({
         "source": sha256_file(pages_manifest), "evaluation": sha256_file(evaluation_manifest),
-        "pages_per_language": pages_per_language, "shard": shard, "readers": readers, "pipeline": asdict(pipe.cfg),
+        "pages_per_language": pages_per_language, "shard": shard, "readers": readers, "checksums": checksums,
+        "pipeline": asdict(pipe.cfg),
         "rules": LABEL_RULES, "skip": [sha256_file(m) for m in skip_manifests]}, default=str))
     part = out.parent / f".{out.name}.partial"
     part.mkdir(parents=True, exist_ok=True)

@@ -31,14 +31,17 @@ _EPS = 1e-4
 # turns calibrated_confidence off in the served pipeline.
 _FINGERPRINT_IGNORE = ("limits", "document_timeout_s", "rec_batch_size",
                        "join_line_ends",  # changes the running text only: words, lines and scores stay as printed
-                       "use_partner")  # the partners that were used are compared by their checksums instead
+                       "use_partner", "max_partners")  # the partners used are compared by their checksums instead
 
 # Optional stages added after a calibration was fitted: switched off (None or "") they read exactly as before, so they
 # are left out and the stored calibration stays valid. Switched on, they count. A running pipeline has replaced
 # word_counts "active" by the name of the set (or "" without one), so "active" only occurs in unused settings.
-# join_line_ends never counts for a calibration. It is here as well for label-pages, which compares stored settings too.
+# join_line_ends and max_partners never count for a calibration. They are here as well for label-pages, which compares
+# stored settings too.
 _FINGERPRINT_OMIT_UNSET = ("vertical_min_aspect", "lm_weight", "word_counts", "lm_letters", "second_look_pad",
-                           "second_look_max_score", "dark_ground_area", "strip_words", "join_line_ends")
+                           "second_look_max_score", "dark_ground_area", "strip_words", "join_line_ends",
+                           "max_partners", "stray_mark_score", "loose_marks", "word_spaces", "drawn_rule_height",
+                           "row_tall_words", "row_hole_white", "row_box_height")
 
 
 def settings_in_use(settings: dict[str, Any]) -> dict[str, Any]:

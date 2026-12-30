@@ -83,8 +83,9 @@ def _write(root, rows_by_split, purpose_training=True):
 class _Reader:
     """Stands in for the pipeline: returns the boxes the page was printed with."""
 
-    rec_ref = det_ref = SimpleNamespace(version="1")
+    rec_ref = det_ref = SimpleNamespace(version="1", checkpoint_sha256="1")
     partner_refs: ClassVar[dict] = {}
+    layout_sha256 = word_counts_ref = None
     cfg = PipelineConfig()
 
     def __init__(self, pages, stop_after=None):
@@ -166,8 +167,10 @@ def test_a_run_from_before_a_new_optional_stage_continues_while_the_stage_is_off
         _build(source, _Reader(source.pages, stop_after=1))
     path = source.tmp / ".out.partial/settings.json"
     stored = json.loads(path.read_text("utf-8"))
-    for name in ("second_look_pad", "second_look_max_score", "vertical_min_aspect", "lm_letters", "join_line_ends"):
+    for name in ("second_look_pad", "second_look_max_score", "vertical_min_aspect", "lm_letters", "join_line_ends",
+                 "word_spaces"):
         del stored["pipeline"][name]  # the version that started the run did not know them; word counts are off
+    del stored["checksums"]  # nor these
     without = {k: v for k, v in stored["pipeline"].items() if k != "gutter_short_side"}  # this one is on now
     cut = PipelineConfig(second_look_pad=0.3)
     for old, cfg in ((stored["pipeline"] | {"second_look_pad": 0.3}, PipelineConfig()), (without, PipelineConfig()),
@@ -181,6 +184,19 @@ def test_a_run_from_before_a_new_optional_stage_continues_while_the_stage_is_off
     path.write_text(json.dumps(stored), "utf-8")
     again = _Reader(source.pages)
     assert validate_dataset(_build(source, again)).passed and len(again.read) == 3
+
+
+@pytest.mark.parametrize("changed", [
+    {"rec_ref": SimpleNamespace(version="1", checkpoint_sha256="2")}, {"layout_sha256": "2"},
+    {"word_counts_ref": SimpleNamespace(name="old", sha256="2")}])
+def test_a_run_does_not_go_on_with_other_model_files(source, changed):
+    """The labels of one set come from one set of models: versions alone do not tell files apart."""
+    with pytest.raises(KeyboardInterrupt):
+        _build(source, _Reader(source.pages, stop_after=1))
+    reader = _Reader(source.pages)
+    vars(reader).update(changed)
+    with pytest.raises(ValidationFailed, match="other settings or models"):
+        _build(source, reader)
 
 
 def test_a_book_of_the_evaluation_set_is_refused(source):

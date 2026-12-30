@@ -144,6 +144,10 @@ def test_a_new_commit_does_not_silently_start_the_trainings_again(tmp_path):
     again = start(old[:8])
     assert (again.commit, again.done("dataset:x")) == (old, True)
     assert start("HEAD").commit == new
+    state = started.rc_dir / "state.json"
+    state.rename(tmp_path / "old-state.json")  # to repeat all steps: its trainings are still there
+    with pytest.raises(ValidationFailed, match=f"--commit {old[:8]}"):
+        start(None)
     started.state["finished_at"] = "now"
     started.save()
     assert start(None).commit == new
@@ -170,6 +174,43 @@ def test_a_named_commit_is_built_with_its_own_plan(tmp_path):
     assert named.plan["name"] == "newer" and "newer" in (named.rc_dir / "plan.yaml").read_text(encoding="utf-8")
     with pytest.raises(ValidationFailed, match="nowhere is not a commit"):
         start("nowhere")
+
+
+def test_finished_steps_are_not_mixed_with_another_plan(tmp_path):
+    repo, _ = _repository(tmp_path / "repo")
+
+    def start(**plan) -> RCBuild:
+        build = _build(tmp_path, plan)
+        build.repo = repo
+        try:
+            build.preflight()
+        finally:
+            os.close(build.lock)
+        return build
+
+    start(replacement_rule="strict")
+    first = start(replacement_rule="real_first")  # nothing is finished yet
+    first.mark("dataset:x")
+    with pytest.raises(ValidationFailed, match="finished steps of another plan"):
+        start(replacement_rule="strict")
+    assert "real_first" in (first.rc_dir / "plan.yaml").read_text(encoding="utf-8")
+    assert start(replacement_rule="real_first").done("dataset:x")
+    (first.rc_dir / "state.json").rename(tmp_path / "old-state.json")
+    assert not start(replacement_rule="strict").done("dataset:x")
+
+
+def test_a_plan_with_a_longer_name_does_not_block_this_one(tmp_path):
+    repo, (old, new) = _repository(tmp_path / "repo")
+
+    def start(name: str, commit: str | None = None) -> RCBuild:
+        build = _build(tmp_path, {"name": name}, commit=commit)
+        build.repo = repo
+        build.preflight()
+        os.close(build.lock)
+        return build
+
+    (start("rc0-wide", old).rc_dir / "experiments").mkdir()
+    assert start("rc0").commit == new
 
 
 def _with_recipe(tmp_path: Path, real: dict | None = None) -> RCBuild:

@@ -29,6 +29,22 @@ provenance, and model card) and registers it as **experimental**. Nothing is pro
 Interrupting with Ctrl-C saves `last.pt` and exits cleanly. A second Ctrl-C aborts immediately.
 Resuming requires the identical config, because the config hash is pinned in the checkpoint.
 
+### Language shares
+
+`data.language_shares` sets which part of each epoch is drawn from a language. Languages that are not named share the
+rest by their record counts:
+
+```yaml
+data:
+  language_shares: {en: 0.175}
+```
+
+An epoch keeps its length, so a larger share for one language shows less of the others. Within a language no sample comes
+a second time before all others of it were drawn, also across epochs. A sample drawn twice in one epoch looks the same
+both times, also with `augment_probability`. The draw depends only on the seed and the data.
+`events.jsonl` records the samples per epoch. Without the option nothing changes, not even the config hash.
+No gain in accuracy has been measured for it yet; compare a run with shares to one without, with nothing else changed.
+
 ## Detection (StrataDetNet)
 
 ```bash

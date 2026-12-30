@@ -15,6 +15,7 @@ from strataocr.core.device import KEEP_BYTES
 from strataocr.core.errors import Cancelled
 from strataocr.pipeline.calibration import config_fingerprint
 from strataocr.pipeline.ocr import OCRPipeline, PipelineConfig, _check_config, crop_word
+from strataocr.recognition import inference
 from strataocr.recognition.inference import Recognizer, SecondLook
 from strataocr.recognition.language_model import WordLanguageModel
 from strataocr.recognition.model import TIME_STRIDE
@@ -112,6 +113,19 @@ def test_the_second_look_reads_only_uncertain_words_again():
     assert read(main, images, second_look=SecondLook(crop, max_score=0.7)) == ["7", "9", "", "9"]
 
 
+def test_a_page_of_many_uncertain_words_gets_its_second_look_in_parts(monkeypatch):
+    """Their readings wait in memory: thousands of wide boxes would need 10 GB."""
+    main, asked, before = reader({"4": 0.6, "9": 0.4}, {"9": 0.95, "4": 0.05}), [], []
+    look = SecondLook(lambda i: asked.append(i) or before.append(len(main.model.calls)) or image(OTHER))
+    images = [image()] * 9
+    assert read(main, images, batch_size=2, second_look=look) == ["9"] * 9
+    assert set(before) == {5}  # an ordinary page: once, after all its batches
+    del asked[:], before[:], main.model.calls[:]
+    monkeypatch.setattr(inference, "SECOND_LOOK_BYTES", 3 * 8 * len(TOK.tokens) * 4)  # three words of 8 time steps
+    assert read(main, images, batch_size=2, second_look=look) == ["9"] * 9
+    assert sorted(asked) == list(range(9)) and max(before.count(n) for n in before) == 4
+
+
 def test_the_second_look_counts_every_reader_and_may_have_another_width():
     main, second = reader({"4": 0.6, "9": 0.4}, {"4": 0.6, "9": 0.4}), reader({"4": 0.6, "9": 0.4}, {"9": 0.99})
     wide = SecondLook(lambda i: np.full((48, 20), OTHER, np.uint8))
@@ -176,6 +190,36 @@ def test_the_pipeline_names_every_partner_and_can_leave_them_out():
         off = pipe.with_config(cfg)
         assert (off.partners, off.partner_refs, off.partners_sha256) == ((), {}, None)
     assert _pipeline(a, partners=[c]).partner_refs.keys() == {"recognizer_partner"}
+
+
+def test_a_profile_can_leave_out_the_third_reader():
+    a, b, c = (reader({"4": 1.0}, sha=s) for s in ("sa", "sb", "sc"))
+    pipe = _pipeline(a, partner=b, partners=[c])
+    one = pipe.with_config(replace(pipe.cfg, max_partners=1))
+    assert one.partners == (b,) and list(one.partner_refs) == ["recognizer_partner"] and one.partners_sha256 == "sb"
+    assert pipe.with_config(replace(pipe.cfg, max_partners=2)).partners == pipe.partners == (b, c)
+    assert config_fingerprint(one.cfg) == config_fingerprint(pipe.cfg)  # the partners are compared by their checksums
+    assert _pipeline(a, one.cfg).partners == ()
+    with pytest.raises(ValueError, match="max_partners"):
+        _pipeline(a, replace(pipe.cfg, max_partners=0))
+
+
+def test_a_result_says_what_its_profile_lacks(monkeypatch):
+    from strataocr.pipeline import profiles
+
+    a, b = reader({"4": 1.0}), reader({"4": 1.0})
+    cfg = PipelineConfig(word_counts="")
+
+    def warned(pipe: OCRPipeline) -> list[str]:
+        return [w.message for w in pipe.process_pages([], source={}).warnings if w.code == "profile_incomplete"]
+
+    monkeypatch.setattr(profiles, "PROFILES", profiles.BEFORE_RC12)
+    assert warned(_pipeline(a, cfg)) == []
+    monkeypatch.setattr(profiles, "PROFILES", profiles.AFTER_RC12)
+    lacks = "profile balanced was read without {}; it was measured with them"
+    assert warned(_pipeline(a, cfg)) == [lacks.format("1 of 1 partner recognizer(s) and word counts")]
+    assert warned(_pipeline(a, cfg, partner=b)) == [lacks.format("word counts")]
+    assert warned(_pipeline(a, replace(cfg, profile="fast"))) == []
 
 
 def test_every_reading_of_a_page_uses_all_partners_and_can_be_cancelled():

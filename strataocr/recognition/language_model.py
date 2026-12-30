@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from strataocr.core.unicode import LANGUAGE_SCRIPTS, char_script
+from strataocr.core.unicode import LANGUAGE_SCRIPTS, char_script, normalize
 
 if TYPE_CHECKING:
     from strataocr.recognition.word_counts import WordCounts
@@ -512,7 +512,8 @@ class WordLanguageModel:
         scripts = {char_script(c) for c in left + right} - {"Common", "Inherited"}
         if self._counts is None or len(scripts) != 1 or any(c.isdigit() for c in left + right):
             return None
-        first, second, whole = words_of(left), words_of(right), words_of(left + right)
+        # the two halves of one vowel sign can meet at the cut
+        first, second, whole = words_of(left), words_of(right), words_of(normalize(left + right))
         model = self._script_model(next(iter(scripts)))
         if (not isinstance(model, _CountModel) or not first or not second
                 or len(whole) != len(first) + len(second) - 1):

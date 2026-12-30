@@ -12,10 +12,13 @@ need the planned learned layout model.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
+
+from strataocr.core.unicode import char_script, script_histogram
 
 
 @dataclass
@@ -48,11 +51,15 @@ class LineGroup:
     box: Box | None = None
 
 
-def group_lines(boxes: list[Box], gap_factor: float = 2.5) -> list[LineGroup]:
+def group_lines(boxes: list[Box], gap_factor: float = 2.5, tall: float | None = None) -> list[LineGroup]:
+    """Words grouped into lines (rule 1 of the module). ``tall``: see ``_group_around_tall``; None = every word counts
+    alike."""
     if not boxes:
         return []
     med_h = float(np.median([b.h for b in boxes])) or 1.0
     order = sorted(range(len(boxes)), key=lambda i: boxes[i].x0)
+    if tall is not None:
+        return _group_around_tall(boxes, order, gap_factor * med_h, 0.5 * med_h, tall * med_h)
     lines: list[LineGroup] = []
     for i in order:
         b = boxes[i]
@@ -76,6 +83,118 @@ def group_lines(boxes: list[Box], gap_factor: float = 2.5) -> list[LineGroup]:
     return lines
 
 
+def _group_around_tall(boxes: list[Box], order: list[int], max_gap: float, max_overlap: float,
+                       tall: float) -> list[LineGroup]:
+    """``group_lines`` for pages where some boxes reach into the rows above or below: a word with a pen stroke or a
+    stain on it, a drop cap, a high vowel sign that touches the row above (ADR-0045, rule 15).
+
+    Such a box (higher than ``tall`` pixels) overlaps two rows completely. It used to join whichever came first, the
+    words after it were then compared with it alone and went on in the wrong row, and the row it really belongs to
+    broke off. Here it joins the row whose centre is nearest, the words after it are compared with the last word of
+    ordinary height, and it bridges the gap in every other row it covers."""
+    lines: list[LineGroup] = []
+    level: list[Box] = []  # per line: the last word of ordinary height (the last word when there is none)
+    end: list[float] = []  # per line: right end of its words of ordinary height (of all when there is none)
+    reach: list[float] = []  # per line: right end of its words and of the tall boxes that cover it
+    for i in order:
+        b = boxes[i]
+        high = b.h > tall
+        fits: list[tuple[float, float, int]] = []
+        for n, ref in enumerate(level):
+            ratio = (min(b.y1, ref.y1) - max(b.y0, ref.y0)) / max(1e-6, min(b.h, ref.h))
+            if ratio >= 0.5 and b.x0 - end[n] >= -max_overlap and b.x0 - reach[n] < max_gap:
+                fits.append((0.0, abs(b.cy - ref.cy), n) if high else (float(ref.h > tall), -ratio, n))
+        if not fits:
+            lines.append(LineGroup([i], b))
+            level.append(b)
+            end.append(b.x1)
+            reach.append(b.x1)
+            continue
+        n = min(fits)[2]
+        line = lines[n]
+        line.word_indices.append(i)
+        line.box = line.box.union(b) if line.box else b
+        only_tall = level[n].h > tall
+        if not high or only_tall:
+            end[n] = b.x1 if only_tall and not high else max(end[n], b.x1)
+            level[n] = b
+        for _, _, k in fits if high else [(0, 0, n)]:
+            reach[k] = max(reach[k], b.x1)
+    return lines
+
+
+def row_boxes(groups: list[LineGroup], boxes: list[Box], tall: float) -> list[Box]:
+    """``boxes`` where a word higher than ``tall`` x the median is cut to the height of the other words of its line, and
+    the boxes of ``groups`` to match (ADR-0045, rule 15). Otherwise one stroke makes a line two or three rows high, and
+    it is read before or after the wrong neighbours. Lines of such words only stay as they are."""
+    out = list(boxes)
+    if not groups:
+        return out
+    limit = tall * float(np.median([boxes[k].h for g in groups for k in g.word_indices]))
+    for g in groups:
+        usual = [boxes[k] for k in g.word_indices if boxes[k].h <= limit]
+        if usual and len(usual) < len(g.word_indices):
+            y0, y1 = min(b.y0 for b in usual), max(b.y1 for b in usual)
+            for k in g.word_indices:
+                if boxes[k].h > limit:
+                    out[k] = Box(boxes[k].x0, y0, boxes[k].x1, y1)
+            g.box = _union([out[k] for k in g.word_indices])
+    return out
+
+
+def join_over_holes(groups: list[LineGroup], boxes: list[Box], ink: np.ndarray, max_white: float,
+                    eligible: Sequence[bool] | None = None, min_gap: float = 2.0) -> list[LineGroup]:
+    """Join two pieces of a row when the wide gap between them holds print that has no word box (ADR-0045, rule 16).
+
+    Words under a pen stroke or a stain can stay undetected. The gap they leave is wider than any gutter, the row falls
+    apart, and when that happens in several rows of a paragraph their right ends are read as a column of their own. A
+    real gutter or an indent is white. ``ink``: the page's ink (> 0) in the frame of ``boxes``. Joined are neighbours in
+    a row, at least ``min_gap`` x the median word height apart, when no white stretch between them (looked at over the
+    middle half of the row) is wider than ``max_white`` x that height. ``eligible`` as in ``split_at_gutters``."""
+    if len(groups) < 2:
+        return groups
+    med_h = float(np.median([b.h for b in boxes])) or 1.0
+    order = sorted((n for n, g in enumerate(groups) if g.box is not None and (eligible is None or eligible[n])),
+                   key=lambda n: min(boxes[k].x0 for k in groups[n].word_indices))
+    into: dict[int, int] = {}  # line -> the line at its left that it goes on from
+    taken: set[int] = set()
+    for n in order:
+        first = boxes[groups[n].word_indices[0]]
+        near: tuple[float, int, Box] | None = None
+        for m in order:
+            last = boxes[groups[m].word_indices[-1]]
+            shared = min(first.y1, last.y1) - max(first.y0, last.y0)
+            if m != n and last.x1 <= first.x0 and shared >= 0.5 * min(first.h, last.h) and (
+                    near is None or last.x1 > near[0]):
+                near = (last.x1, m, last)
+        if near is None or near[1] in taken or first.x0 - near[0] < min_gap * med_h:
+            continue
+        last = near[2]
+        y0, y1 = max(first.y0, last.y0), min(first.y1, last.y1)
+        band = ink[max(0, round(y0 + (y1 - y0) / 4)):max(0, round(y1 - (y1 - y0) / 4)),
+                   max(0, round(last.x1)):max(0, round(first.x0))]
+        if band.size == 0:
+            continue
+        marks = np.flatnonzero((band > 0).any(axis=0))
+        white = np.diff(np.concatenate(([-1], marks, [band.shape[1]]))) - 1
+        if white.max() <= max_white * med_h:
+            into[n] = near[1]
+            taken.add(near[1])
+    if not into:
+        return groups
+    follows = {m: n for n, m in into.items()}
+    out: list[LineGroup] = []
+    for n, g in enumerate(groups):
+        if n in into:
+            continue
+        ids, k = list(g.word_indices), n
+        while k in follows:
+            k = follows[k]
+            ids += groups[k].word_indices
+        out.append(g if k == n else _line(ids, boxes))
+    return out
+
+
 def drop_noise_lines(groups: list[LineGroup], scores: list[float], min_score: float) -> tuple[list[LineGroup], int]:
     """Lines whose mean word score is at least ``min_score``, and how many were dropped (ADR-0045). A page that would
     lose more than three quarters of its words keeps everything: there the page is hard to read, not noisy."""
@@ -83,6 +202,28 @@ def drop_noise_lines(groups: list[LineGroup], scores: list[float], min_score: fl
     if 4 * sum(len(g.word_indices) for g in keep) < sum(len(g.word_indices) for g in groups):
         return groups, 0
     return keep, len(groups) - len(keep)
+
+
+def drawn_rules(boxes: list[Box], texts: list[str], min_height: float, min_aspect: float = 2.0) -> set[int]:
+    """Words that are a drawn upright line (the frame of a page or a picture, a column rule) read as a danda or a dash.
+
+    Such a stroke stands beside many rows of text. It joins the line of one of them, whose box then covers all these
+    rows, and the reading order falls apart. A word is one when it holds no letter, digit or bracket, is at least
+    ``min_height`` x as tall as the median word with a letter or digit and ``min_aspect`` x as tall as wide, and has no
+    word with a letter or digit of at least half its height beside it: the danda of a large heading has one."""
+    letters = [any(c.isalnum() for c in t) for t in texts]
+    if not any(letters):
+        return set()  # no text to compare with
+    med_h = float(np.median([b.h for b, has in zip(boxes, letters, strict=True) if has])) or 1.0
+
+    def beside(a: Box, b: Box) -> bool:
+        return (2 * b.h >= a.h and min(a.y1, b.y1) - max(a.y0, b.y0) >= 0.5 * b.h
+                and max(a.x0, b.x0) - min(a.x1, b.x1) <= a.h)
+
+    return {i for i, b in enumerate(boxes)
+            if b.h >= min_height * med_h and b.h >= min_aspect * (b.x1 - b.x0) and not letters[i]
+            and not any(unicodedata.category(c) in ("Ps", "Pe") for c in texts[i])
+            and not any(letters[k] and beside(b, o) for k, o in enumerate(boxes))}
 
 
 def trim_edge_marks(groups: list[LineGroup], boxes: list[Box], texts: list[str], scores: list[float],
@@ -107,6 +248,51 @@ def trim_edge_marks(groups: list[LineGroup], boxes: list[Box], texts: list[str],
         elif hi > lo:
             out.append(_line(ids[lo:hi], boxes))
     return out, removed
+
+
+STROKES = frozenset("।॥|¦-‐‑–—―_")  # what page borders and rules are read as
+
+
+def drop_stray_marks(groups: list[LineGroup], boxes: list[Box], texts: list[str], scores: list[float],
+                     min_score: float, keep: Sequence[bool]) -> tuple[list[LineGroup], int]:
+    """The lines without page borders, ornaments and dirt that were read as marks (ADR-0045), and how many words went.
+
+    * A line made only of dandas, bars and dashes goes, whatever its score: a border reads as a sure danda, a rule as a
+      sure dash. Lines of other marks ("* * *", "}", "$") only lose words by the next rule; one with a star stays whole.
+    * In the other lines a word of one or two characters that scores below ``min_score`` goes when it holds no letter,
+      sign or digit, or only Latin letters while the rest of the line has letters and none of them is Latin.
+
+    ``keep``: lines that are left alone, such as those of tables, where a lone dash means "none"."""
+    def stray(k: int, group: LineGroup) -> bool:
+        if len(texts[k]) > 2 or scores[k] >= min_score:
+            return False
+        if not _readable(texts[k]):
+            return True
+        if not all(char_script(c) == "Latin" for c in texts[k] if _readable(c)) or any(c.isdigit() for c in texts[k]):
+            return False
+        rest = script_histogram(" ".join(texts[n] for n in group.word_indices if n != k))
+        return bool(rest) and "Latin" not in rest
+
+    out: list[LineGroup] = []
+    removed = 0
+    for g, kept in zip(groups, keep, strict=True):
+        text = "".join(texts[k] for k in g.word_indices)
+        ids = g.word_indices
+        if not kept and STROKES.issuperset(text):
+            ids = []
+        elif not kept and (_readable(text) or "*" not in text):
+            ids = [k for k in ids if not stray(k, g)]
+        removed += len(g.word_indices) - len(ids)
+        if len(ids) == len(g.word_indices):
+            out.append(g)
+        elif ids:
+            out.append(_line(ids, boxes))
+    return out, removed
+
+
+def _readable(text: str) -> bool:
+    """True when ``text`` holds a letter, a sign or a digit."""
+    return any(unicodedata.category(c)[0] in "LMN" for c in text)
 
 
 def split_at_gutters(
@@ -218,15 +404,18 @@ def split_at_known_gutters(groups: list[LineGroup], boxes: list[Box], *, min_wit
     while changed:
         changed = False
         seen: list[tuple[float, float, float]] = []  # (gap start, gap end, height on the page)
-        for g in out:
-            right = [o.box for o in out if g.box is not None and o.box is not None and o.box.x0 >= g.box.x1
-                     and min(o.box.y1, g.box.y1) - max(o.box.y0, g.box.y0) >= 0.5 * min(o.box.h, g.box.h)]
-            if right and g.box is not None:
-                near = min(right, key=lambda b: b.x0)
-                if near.x0 - g.box.x1 <= 3 * med_h and min(near.x1 - near.x0, g.box.x1 - g.box.x0) >= min_side * med_h:
-                    seen.append((g.box.x1, near.x0, (g.box.cy + near.cy) / 2))
+        placed = [g.box for g in out if g.box is not None]
+        x0s, y0s, x1s, y1s = np.array([(b.x0, b.y0, b.x1, b.y1) for b in placed], np.float64).reshape(-1, 4).T
+        for box in placed:
+            level = np.minimum(y1s, box.y1) - np.maximum(y0s, box.y0) >= 0.5 * np.minimum(y1s - y0s, box.y1 - box.y0)
+            right = np.flatnonzero((x0s >= box.x1) & level)
+            if len(right):
+                near = placed[right[np.argmin(x0s[right])]]
+                if near.x0 - box.x1 <= 3 * med_h and min(near.x1 - near.x0, box.x1 - box.x0) >= min_side * med_h:
+                    seen.append((box.x1, near.x0, (box.cy + near.cy) / 2))
         if len(seen) < min_witnesses:
             break
+        from_x, to_x, at_y = np.array(seen, np.float64).T
         nxt: list[LineGroup] = []
         nxt_flags: list[bool] = []
         for g, ok in zip(out, flags, strict=True):
@@ -240,9 +429,11 @@ def split_at_known_gutters(groups: list[LineGroup], boxes: list[Box], *, min_wit
                     if b - a < min_gap * med_h or more < min_side * med_h or (
                             short and (short_side is None or less < short_side * med_h)):
                         continue
-                    need, share, size = (short_witnesses, 0.6, max) if short else (min_witnesses, 0.5, min)
-                    hits = sum(abs(y - g.box.cy) <= reach * med_h
-                               and min(b, x1) - max(a, x0) >= share * size(b - a, x1 - x0) for x0, x1, y in seen)
+                    need, share = (short_witnesses, 0.6) if short else (min_witnesses, 0.5)
+                    size = np.maximum if short else np.minimum
+                    hits = np.count_nonzero(
+                        (np.abs(at_y - g.box.cy) <= reach * med_h)
+                        & (np.minimum(b, to_x) - np.maximum(a, from_x) >= share * size(b - a, to_x - from_x)))
                     if hits >= need:
                         cut = n
                         break

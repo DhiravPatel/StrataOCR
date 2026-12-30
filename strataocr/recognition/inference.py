@@ -33,8 +33,13 @@ PREPROCESSING_VERSION = "rec-pre-v1"  # grayscale, [0,1], resize to height keepi
 # Batches are padded up to these widths and row counts. The MPS backend compiles and keeps a program for every input
 # shape it meets and never frees it: with free shapes memory grew by about 20 MB per batch in a test, and to 23 GB
 # after about 1,000 pages of word cutting; compiling also cost time. A few shapes are compiled once and reused.
+# Other devices only use the widths: a word's reading depends a little on the white beside it, but on empty rows only
+# in rounding.
 BATCH_WIDTHS = (64, 96, 128, 192, 256, 384, 512, 768, 1024)
 BATCH_ROWS = (8, 16, 32, 64)
+# Readings kept for the second look. An ordinary page stays far below it; a page made of thousands of wide boxes would
+# need 10 GB, so its words get their second look in parts.
+SECOND_LOOK_BYTES = 1 << 30
 
 
 def batch_shape(rows: int, width: int) -> tuple[int, int]:
@@ -131,7 +136,22 @@ class Recognizer:
         readers = (self, *partners)
         results: list[RecognitionOutput | None] = [None] * len(images)
         again: list[tuple[int, Decoded, list[torch.Tensor]]] = []  # words for the second look, with their first rows
-        for idx, log_probs, lens in self._log_probs(readers, images, batch_size, cancel):
+        kept = 0  # bytes of these rows
+
+        def look_again() -> None:
+            nonlocal kept
+            if again and second_look is not None and language_model is not None:
+                crops = [second_look.crop(i) for i, _, _ in again]
+                for idx, log_probs, lens in self.log_probs(readers, crops, batch_size, cancel):
+                    for b, k in enumerate(idx):
+                        i, d, rows = again[k]
+                        seen = bool(d.text.strip())
+                        d = self._rerank(d, [*rows, *(x[: int(lens[b]), b] for x in log_probs)], language_model)
+                        results[i] = RecognitionOutput(d.text, d.score, d.min_score, d.char_scores, seen)
+            again.clear()
+            kept = 0
+
+        for idx, log_probs, lens in self.log_probs(readers, images, batch_size, cancel):
             decoded: list[Decoded]
             if beam_width > 1:
                 decoded = beam_decode(log_probs[0], lens, self.tok, beam_width)
@@ -153,17 +173,13 @@ class Recognizer:
                         rows.append(extra)
                     if second_look is not None and (second_look.max_score is None or d.score < second_look.max_score):
                         again.append((i, d, [r.clone() for r in rows]))  # a copy: the batch itself can be freed
+                        kept += sum(r.nbytes for r in rows)
                         continue
                     d = self._rerank(d, rows, language_model)
                 results[i] = RecognitionOutput(d.text, d.score, d.min_score, d.char_scores, seen)
-        if again and second_look is not None and language_model is not None:
-            crops = [second_look.crop(i) for i, _, _ in again]
-            for idx, log_probs, lens in self._log_probs(readers, crops, batch_size, cancel):
-                for b, k in enumerate(idx):
-                    i, d, rows = again[k]
-                    seen = bool(d.text.strip())
-                    d = self._rerank(d, [*rows, *(x[: int(lens[b]), b] for x in log_probs)], language_model)
-                    results[i] = RecognitionOutput(d.text, d.score, d.min_score, d.char_scores, seen)
+            if kept > SECOND_LOOK_BYTES:
+                look_again()
+        look_again()
         return [r for r in results if r is not None]
 
     @torch.no_grad()
@@ -171,15 +187,16 @@ class Recognizer:
              cancel: threading.Event | None = None) -> Iterator[tuple[int, torch.Tensor]]:
         """This recognizer's (time, tokens) log-probabilities for every image, on the CPU, with the image's number, in
         no special order. Each is a view into its batch: copy what is kept."""
-        for idx, log_probs, lens in self._log_probs((self,), images, batch_size, cancel):
+        for idx, log_probs, lens in self.log_probs((self,), images, batch_size, cancel):
             for b, i in enumerate(idx):
                 yield i, log_probs[0][: int(lens[b]), b]
 
     def _text(self, row: torch.Tensor, allowed_scripts: frozenset[str] | None) -> str:
         return script_consistent_decode(row[:, None], torch.tensor([len(row)]), self.tok, allowed_scripts)[0].text
 
-    def _log_probs(self, readers: Sequence[Recognizer], images: list[np.ndarray], batch_size: int,
-                   cancel: threading.Event | None) -> Iterator[tuple[list[int], torch.Tensor, torch.Tensor]]:
+    @torch.no_grad()
+    def log_probs(self, readers: Sequence[Recognizer], images: list[np.ndarray], batch_size: int,
+                  cancel: threading.Event | None) -> Iterator[tuple[list[int], torch.Tensor, torch.Tensor]]:
         """Read ``images`` in batches of similar width: the indexes of a batch, its log-probabilities on the CPU
         (reader, time, image, token) and the time steps of every image."""
         prepared = [prepare_line_image(im, self.height, self.max_width) for im in images]
@@ -189,6 +206,8 @@ class Recognizer:
                 raise Cancelled("job cancelled")
             idx = order[start : start + batch_size]
             rows, wmax = batch_shape(len(idx), max(prepared[i].shape[1] for i in idx))
+            if self.device != "mps":  # only that backend keeps a program for every shape; empty rows cost time
+                rows = len(idx)
             batch = np.full((rows, 1, self.height, wmax), PAD_VALUE, dtype=np.float32)
             for k, i in enumerate(idx):
                 batch[k, 0, :, : prepared[i].shape[1]] = prepared[i]

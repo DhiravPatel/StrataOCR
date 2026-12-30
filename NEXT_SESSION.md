@@ -1,5 +1,17 @@
 # NEXT_SESSION
 
+## Plan since 2026-12-28 (HEAD `242b67d`; seven checked pieces are merged and uncommitted: T-130 to T-136)
+1. Done (2026-12-29, `rules.log`): `stray_mark_score` 0.7, `word_spaces` 5.0 and `drawn_rule_height` 2.0 together -0.0020 [-0.0034, -0.0011], nine languages better, none worse.
+   **New best: page CER 0.0527 (0.0404 on references 0.3.0), word recall 0.854.** The new detector on top of it is within noise and Malayalam gets worse: not used.
+   Row rules 15 to 17 (`rules2.log`) are judged too: not proven, off (T-137).
+2. Done (2026-12-30, `v22.log`): `rec-v22-strips` beats `rec-v20-wide` with two readers, -0.0013 [-0.0023, -0.0003]; in the best setup word recall +0.0043, CER within noise (T-133).
+   Done (`marks.log`): `loose_marks` 3.0 is better, -0.0007 [-0.0009, -0.0005], and in `AFTER_RC12` (T-138). Box height of the new detector is closed, no v7 (T-116).
+   **New best: page CER 0.0515 (0.0391 on references 0.3.0), word recall 0.859**; against the best before -0.0013 [-0.0021, -0.0005].
+   The default profile after RC12 (`balanced`, two readers, `default.log`) is as good: 0.0519 (0.0394), word recall 0.860.
+3. **Next: RC12** with the rec-v22-strips recipe (`rc12.yaml` is changed). It needs a new commit by the owner; put it into `artifacts/logs/rc12.env` and start `run-rc12.sh`. Then `scripts/after_rc.py`.
+- New detector (T-116) with the row rules (T-137): page CER 0.0527 -> 0.0516, -0.0011 [-0.0031, +0.0014], word recall 0.854 -> 0.861, Malayalam worse: not in RC12.
+- Afterwards delete: the round-3 pages once no detector work needs them.
+
 ## Results of 2026-12-27 (judge of v20; real validation, 120 books; page CER on references 0.2.0 / 0.3.0)
 | Setup (page rules, word counts, RC11 partner) | CER | Word recall |
 |---|---|---|

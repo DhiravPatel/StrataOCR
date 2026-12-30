@@ -16,6 +16,7 @@ machine had 41 GB of swap in use, and every job on it slowed down, the page pipe
 ## Decision
 1. `recognition/inference.py`: batches are padded up to one of 9 widths (64 to 1024) and 4 row counts (8 to 64);
    padding rows are cut off the output. The model already masks by true width.
+   Since 2026-12-28 only MPS gets the row counts; other devices get the widths alone (ADR-0028 amendment).
 2. `core/device.py`: `trim_device_cache` returns unused buffers when the allocator holds more than 1.5 GB beyond what is
    in use. The detector calls it after each page. With more than one partner (ADR-0041) the limit is 1.5 GB per
    partner, because every recognizer works in buffers of its own. It is checked when the next page starts, so a page can

@@ -309,7 +309,8 @@ def test_a_new_partner_is_judged_beside_the_other_active_partner(monkeypatch, tm
         (tmp_path / f"reports/real/x-validation-p-{arm}.json").write_text(json.dumps({"models": models}), "utf-8")
     with pytest.raises(KeyError):  # reports without pages cannot be compared
         build.real_check("p", {"family": second, "artifact": "new"}, None)
-    assert "--partner" not in ran[0] and ran[1][-4:] == ("--partner", "a", "--partner", "new")
+    assert ran[0][-4:] == ("--partner", "a", "--partner", "b")  # a profile may use fewer partners than are active
+    assert ran[1][-4:] == ("--partner", "a", "--partner", "new")
 
     # the evaluation of the finished candidate
     build.plan = {"models": [{"name": "partner"}], "pipeline_evaluation": dict.fromkeys(

@@ -520,6 +520,21 @@ def cmd_dataset_align_pages(args) -> int:
     return 0 if vr.passed else 4
 
 
+def cmd_dataset_cut_strips(args) -> int:
+    from strataocr.data.validate import validate_dataset
+    from strataocr.data.word_strips import build_strips
+
+    manifest = build_strips(Path(args.manifest), [Path(x) for x in args.words], Path(args.out), args.id, args.version,
+                            evaluation_manifests=[Path(x) for x in args.evaluation_manifest],
+                            vocabulary=Path(args.vocabulary), seed=args.seed, shard=_shard(args.shard),
+                            max_pages=args.max_pages, workers=args.workers)
+    vr = validate_dataset(manifest, purpose="training-commercial")
+    print(f"manifest: {manifest}  validation (training-commercial purpose): {'PASS' if vr.passed else 'FAIL'}")
+    for issue in vr.issues[:20]:
+        print(f"  {issue}")
+    return 0 if vr.passed else 4
+
+
 def _pipeline_options(items: list[str] | None) -> dict:
     """``--set key=value`` pairs; values are YAML scalars (0.2, true, null)."""
     import yaml
@@ -1352,6 +1367,26 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--artifacts", default="artifacts")
     ap.add_argument("--device", default="auto")
     ap.set_defaults(fn=cmd_dataset_align_pages)
+    cs = ds.add_parser("cut-strips",
+                       help="cut strips of 2 to 6 neighbouring words with one label from training pages that "
+                            "align-pages has read (no model, ADR-0051)")
+    cs.add_argument("--manifest", required=True, help="dataset made with import-wikisource --training")
+    cs.add_argument("--words", action="append", required=True, metavar="MANIFEST",
+                    help="word-crop dataset cut from its pages with align-pages (repeatable; a page may be in only "
+                         "one of them)")
+    cs.add_argument("--out", required=True)
+    cs.add_argument("--id", required=True)
+    cs.add_argument("--version", default="0.1.0")
+    cs.add_argument("--evaluation-manifest", action="append", required=True, metavar="MANIFEST",
+                    help="its books, and pages that share text with it, are left out (repeatable: name every "
+                         "evaluation set)")
+    cs.add_argument("--vocabulary", default="configs/recognition/vocab-v1.json",
+                    help="strips with other characters are left out")
+    cs.add_argument("--seed", type=int, default=42)
+    cs.add_argument("--shard", default="0/1", help="k/n: only every n-th page, starting at k")
+    cs.add_argument("--max-pages", type=int, metavar="N", help="only N pages of each split, a fair sample")
+    cs.add_argument("--workers", type=int, default=0, help="processes; the result does not depend on it")
+    cs.set_defaults(fn=cmd_dataset_cut_strips)
     lp = ds.add_parser("label-pages",
                        help="word boxes for detector training from a training page-text dataset (ADR-0042); rerun the "
                             "same command to continue a stopped run")
